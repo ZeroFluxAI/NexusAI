@@ -51,6 +51,7 @@ class PodmanWorkerSupervisor:
         *,
         supervisor_id: str,
         signing_key: bytes,
+        database_key: bytes | None = None,
         mount_resolver: Callable[[str], str | Path] | None = None,
         podman_binary: str = "podman",
         command_timeout: int = 15,
