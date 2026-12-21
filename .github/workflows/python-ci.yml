@@ -23,7 +23,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install package and test dependencies
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[test,secure-storage,encrypted-db]"
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test,secure-storage,encrypted-db,auth]"
       - name: Run test suite
         run: python -m pytest -q
 
@@ -59,7 +59,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install package, test dependencies and pip-audit
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[test,secure-storage,encrypted-db]" "pip-audit>=2.9,<3"
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test,secure-storage,encrypted-db,auth]" "pip-audit>=2.9,<3"
       - name: Audit installed dependency environment
         run: pip-audit
 
