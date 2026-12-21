@@ -97,6 +97,9 @@ class JobStore:
             path, timeout=5.0, encryption_key=encryption_key, check_same_thread=False
         )
         self._lock = RLock()
+        self._audit_cache_sequence = -1
+        self._audit_cache_digest = None
+        self._audit_cache_data_version = None
         with self._lock:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA busy_timeout = 5000")
@@ -222,7 +225,7 @@ class JobStore:
         # an already-corrupt chain and make the corruption harder to diagnose.
         # Callers invoke _append_event inside their write transaction; raising
         # here rolls their preceding state update back atomically.
-        if not self.verify_audit_chain():
+        if not self._audit_chain_valid_for_write():
             raise InvalidTransition(
                 "Job-event audit chain is invalid; refusing to append an event."
             )
@@ -982,8 +985,41 @@ class JobStore:
             for row in rows
         )
 
+    def _audit_chain_valid_for_write(self) -> bool:
+        with self._lock:
+            data_version = self._connection.execute("PRAGMA data_version").fetchone()[0]
+            latest = self._connection.execute(
+                "SELECT sequence,event_digest FROM job_events ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+            sequence = int(latest["sequence"]) if latest else 0
+            digest = latest["event_digest"] if latest else None
+            if data_version == self._audit_cache_data_version:
+                if sequence == self._audit_cache_sequence and digest == self._audit_cache_digest:
+                    return True
+                if sequence == self._audit_cache_sequence + 1:
+                    row = self._connection.execute(
+                        "SELECT * FROM job_events WHERE sequence=?", (sequence,)
+                    ).fetchone()
+                    fields = {
+                        "event_id": row["event_id"], "engagement_id": row["engagement_id"],
+                        "job_id": row["job_id"], "event_type": row["event_type"],
+                        "actor": row["actor"], "occurred_at": row["occurred_at"],
+                        "correlation_id": row["correlation_id"],
+                        "payload_digest": row["payload_digest"],
+                        "previous_event_digest": self._audit_cache_digest,
+                    }
+                    if (
+                        row["previous_event_digest"] == self._audit_cache_digest
+                        and sha256_digest(fields) == row["event_digest"]
+                    ):
+                        self._audit_cache_sequence = sequence
+                        self._audit_cache_digest = row["event_digest"]
+                        return True
+            return self.verify_audit_chain()
+
     def verify_audit_chain(self) -> bool:
         previous = None
+        sequence = 0
         for event in self.list_events():
             fields = {
                 "event_id": event.event_id,
@@ -996,11 +1032,17 @@ class JobStore:
                 "payload_digest": event.payload_digest,
                 "previous_event_digest": previous,
             }
-            if event.previous_event_digest != previous:
-                return False
-            if sha256_digest(fields) != event.event_digest:
+            if event.previous_event_digest != previous or sha256_digest(fields) != event.event_digest:
+                self._audit_cache_sequence = -1
+                self._audit_cache_digest = None
+                self._audit_cache_data_version = None
                 return False
             previous = event.event_digest
+            sequence = event.sequence
+        with self._lock:
+            self._audit_cache_sequence = sequence
+            self._audit_cache_digest = previous
+            self._audit_cache_data_version = self._connection.execute("PRAGMA data_version").fetchone()[0]
         return True
 
     def backup_to(self, destination: str | Path) -> str:
