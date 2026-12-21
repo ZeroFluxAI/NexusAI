@@ -692,6 +692,46 @@ class EngagementStore:
                 raise
         return self.get_approval(approval_id)
 
+    @staticmethod
+    def _approval_from_row(row) -> ApprovalRequest:
+        try:
+            summary = json.loads(
+                row["request_summary_json"],
+                object_pairs_hook=EngagementStore._strict_object,
+                parse_constant=EngagementStore._reject_json_constant,
+            )
+        except (TypeError, ValueError, json.JSONDecodeError):
+            raise EngagementConflict("Approval request summary is malformed.") from None
+        if not isinstance(summary, dict) or sha256_digest(summary) != row["request_summary_digest"]:
+            raise EngagementConflict("Approval request summary integrity check failed.")
+        return ApprovalRequest(
+            approval_id=row["approval_id"],
+            engagement_id=row["engagement_id"],
+            request_digest=row["request_digest"],
+            requester=row["requester"],
+            designated_approver=row["designated_approver"],
+            status=row["status"],
+            reason_digest=row["reason_digest"],
+            created_at=row["created_at"],
+            expires_at=row["expires_at"],
+            decided_at=row["decided_at"],
+            decision_reason_digest=row["decision_reason_digest"],
+            request_summary=summary,
+        )
+
+    @staticmethod
+    def _strict_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate approval summary key.")
+            result[key] = value
+        return result
+
+    @staticmethod
+    def _reject_json_constant(_value):
+        raise ValueError("Non-standard approval summary JSON constant.")
+
     def list_pending_approvals(
         self, approver: str, *, limit: int = 100,
     ) -> tuple[ApprovalRequest, ...]:
@@ -709,20 +749,14 @@ class EngagementStore:
                    ORDER BY a.created_at,a.approval_id LIMIT ?""",
                 (approver, now, approver, limit),
             ).fetchall()
-        return tuple(ApprovalRequest(*(row[key] for key in (
-            "approval_id","engagement_id","request_digest","requester","designated_approver",
-            "status","reason_digest","created_at","expires_at","decided_at","decision_reason_digest",
-        ))) for row in rows)
+        return tuple(self._approval_from_row(row) for row in rows)
 
     def get_approval(self, approval_id: str) -> ApprovalRequest:
         self._uuid(approval_id, "approval_id")
         row = self._db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
         if row is None:
             raise EngagementNotFound(approval_id)
-        return ApprovalRequest(*(row[key] for key in (
-            "approval_id","engagement_id","request_digest","requester","designated_approver",
-            "status","reason_digest","created_at","expires_at","decided_at","decision_reason_digest"
-        )))
+        return self._approval_from_row(row)
 
     def record_policy_event(self, engagement_id: str, actor: str, event_type: str, payload_digest: str) -> None:
         self._uuid(engagement_id, "engagement_id")
