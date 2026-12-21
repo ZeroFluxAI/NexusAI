@@ -24,7 +24,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Callable, Mapping
 
-from nexusai.core.sqlite_security import prepare_private_sqlite_path
+from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
+from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.evidence.encrypted_file_store import EncryptedFileBlobStore
 from nexusai.runtime.contracts import (
     IsolationAttestation,
@@ -78,8 +79,8 @@ class PodmanWorkerSupervisor:
         state = Path(state_path).expanduser()
         state.parent.mkdir(parents=True, exist_ok=True)
         self._state_path = prepare_private_sqlite_path(state)
-        self._db = sqlite3.connect(self._state_path, timeout=5, isolation_level=None, check_same_thread=False)
-        self._db.row_factory = sqlite3.Row
+        self._database_key = database_key
+        self._db = connect_database(self._state_path, timeout=5, encryption_key=database_key, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("PRAGMA trusted_schema=OFF")
