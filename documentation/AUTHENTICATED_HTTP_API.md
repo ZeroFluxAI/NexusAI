@@ -175,7 +175,9 @@ or authorized lab testing.
 ## Approval and membership administration
 
 - `GET /api/approvals` returns only unexpired pending approvals assigned to
-  the authenticated reviewer/admin. It does not expose other engagements'
+  the authenticated reviewer/admin, including an integrity-checked safe request
+  summary (capability, targets, operations, side effects, budget and a strict
+  allowlist of non-secret parameters). It does not expose other engagements'
   approval queues.
 - `POST /api/approvals` accepts the same policy request fields as job
   submission plus `designated_approver`, `reason`, and optional `ttl_seconds`.
