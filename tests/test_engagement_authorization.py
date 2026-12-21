@@ -235,3 +235,15 @@ def test_verified_principal_from_untrusted_issuer_is_denied(tmp_path):
     )
     with pytest.raises(EngagementAccessDenied, match="verified authenticated principal"):
         service.bind(foreign, make_request(engagement_id))
+
+
+def test_engagement_service_rejects_malformed_trusted_issuer_url(tmp_path):
+    store, engine, jobs, _, _ = setup_services(tmp_path)
+    with pytest.raises(ValueError, match="trusted_issuers"):
+        EngagementAuthorizationService(
+            store, engine, JobCoordinator(engine, jobs),
+            role_capabilities=engine.role_capabilities,
+            trusted_issuers=frozenset({"https://identity.example.test:invalid"}),
+        )
+    jobs.close()
+    store.close()
