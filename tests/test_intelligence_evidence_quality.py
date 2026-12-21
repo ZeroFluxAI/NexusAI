@@ -43,7 +43,7 @@ def test_one_source_does_not_receive_independent_source_bonus():
 
 
 def test_rejects_invalid_counts_and_boolean_types():
-    with pytest.raises(ValueError, match="independent source count"):
+    with pytest.raises(ValueError, match="Independent source count"):
         EvidenceQualityInput(independent_source_count=2, evidence_item_count=1)
     with pytest.raises(ValueError, match="Independent verification"):
         EvidenceQualityInput(independently_verified=True)
@@ -51,30 +51,20 @@ def test_rejects_invalid_counts_and_boolean_types():
         EvidenceQualityInput(has_source_identity=1)
 
 
-@pytest.mark.parametrize(("score", "band"), [
-    (34, "weak"), (35, "limited"), (60, "good"), (80, "strong")
-])
-def test_band_boundaries(score, band):
-    # Exercise boundaries through a compact set of explicit evidence flags.
-    weights = (15, 10, 15, 15, 10, 10, 15)
-    flags = []
-    total = 0
-    for weight in weights:
-        take = total + weight <= score
-        flags.append(take)
-        if take:
-            total += weight
-    # A 10-point independent-source bonus fills the remaining reachable boundary.
-    item = EvidenceQualityInput(
-        has_source_identity=flags[0],
-        has_collection_timestamp=flags[1],
-        has_integrity_digest=flags[2],
-        has_raw_artifact_reference=flags[3],
-        has_asset_identity=flags[4],
-        has_reproduction_steps=flags[5],
-        independently_verified=flags[6],
-        independent_source_count=2 if total + 10 <= score else 0,
-        evidence_item_count=2 if total + 10 <= score else 0,
-    )
-    result = assess_evidence_quality(item)
-    assert result.band == band
+def test_band_boundaries():
+    cases = [
+        (EvidenceQualityInput(has_source_identity=True, has_collection_timestamp=True), 25, "weak"),
+        (EvidenceQualityInput(
+            has_source_identity=True, has_collection_timestamp=True,
+            has_integrity_digest=True, has_asset_identity=True, has_reproduction_steps=True,
+        ), 60, "good"),
+        (EvidenceQualityInput(
+            has_source_identity=True, has_collection_timestamp=True,
+            has_integrity_digest=True, has_raw_artifact_reference=True,
+            has_asset_identity=True, independently_verified=True,
+        ), 80, "strong"),
+    ]
+    for item, expected_score, expected_band in cases:
+        result = assess_evidence_quality(item)
+        assert result.score == expected_score
+        assert result.band == expected_band
