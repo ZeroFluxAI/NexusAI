@@ -87,6 +87,10 @@ class JobCoordinator:
             job_id, actor=actor, policy_version=self._policy.policy_version
         )
 
+    def list_running_jobs(self) -> tuple[JobRecord, ...]:
+        """List jobs whose worker ownership or cleanup may need reconciliation."""
+        return self._jobs.list_running_jobs()
+
     def dispatch_authorization(self, job_id: str) -> DispatchAuthorization:
         """Return a dispatch snapshot sourced from the durable job record.
 
