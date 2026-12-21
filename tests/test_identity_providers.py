@@ -265,3 +265,30 @@ def test_identity_membership_edges_require_successful_provider_outcomes():
         "targetResources": [{"id": "u1", "type": "User"}, {"id": "g1", "type": "Group"}],
     }
     assert len(parse_entra_directory_audit_json(json.dumps({"value": [entra]}))) == 1
+
+
+def test_identity_ip_hmac_is_stable_across_importers_only_with_shared_key():
+    key = b"Q" * 32
+    okta = {
+        "uuid": "cross-source-1", "eventType": "user.session.start",
+        "published": "2026-12-21T12:00:00Z", "actor": {"id": "okta-user"},
+        "client": {"ipAddress": "192.0.2.77"},
+        "outcome": {"result": "SUCCESS"}, "target": [],
+    }
+    okta_signal = parse_okta_system_log_jsonl(
+        json.dumps(okta), pseudonymization_key=key
+    )[0]
+    entra_payload = (
+        "Date (UTC),User ID,Application,Status,IP Address\n"
+        "2026-12-21T12:00:00Z,entra-user,Portal,Success,192.0.2.77\n"
+    )
+    entra_signal = parse_entra_signin_csv(
+        entra_payload, pseudonymization_key=key
+    )[0]
+    okta_hmac = dict(okta_signal.attributes)["source_ip_hmac"]
+    entra_hmac = dict(entra_signal.attributes)["source_ip_hmac"]
+    assert okta_hmac == entra_hmac
+    other_key_signal = parse_okta_system_log_jsonl(
+        json.dumps(okta), pseudonymization_key=b"Z" * 32
+    )[0]
+    assert dict(other_key_signal.attributes)["source_ip_hmac"] != okta_hmac
