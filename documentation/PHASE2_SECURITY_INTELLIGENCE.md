@@ -1,0 +1,53 @@
+# Phase 2 — Security intelligence foundation
+
+## Implemented in this branch
+
+### Exact-key cross-domain correlation
+- Groups observations only when the normalized asset key and weakness key match.
+- Preserves observation IDs, source names, domain labels, and evidence IDs.
+- Marks a group independently sourced only when more than one distinct source
+  contributed observations.
+- Rejects duplicate observation IDs and untyped input.
+- Does not merge findings, validate tool output, or infer attack paths.
+
+### Explainable prioritization
+The `nexusai-priority-v1` score is a NexusAI triage heuristic, not CVSS and
+not a probability of exploitation.
+
+Raw score:
+- Severity: informational 2, low 10, medium 25, high 40, critical 50,
+  unknown 0.
+- Internet exposure: +20 when explicitly true.
+- Asset criticality: 0-5, two points per level.
+- Exploitability: 0-5, two points per level.
+- Confidence multiplier: unknown 0.50, low 0.60, medium 0.80, high 1.00.
+- Final score is rounded and capped at 100.
+
+Bands: informational (0), low (1-34), moderate (35-59), high (60-79),
+critical (80-100).
+
+Every result includes factor strings and the methodology version. Inputs must
+come from explicit assessment context; the scorer does not discover exposure,
+asset criticality, or exploitability. Missing/unknown confidence reduces the
+score rather than increasing it.
+
+## Security and trust boundaries
+- Correlation is a prioritization aid, not proof of a vulnerability.
+- Multiple observations from one source do not count as independent sourcing.
+- Tool-reported observations remain tool-reported.
+- No scanner, network integration, cloud connector, Kubernetes component,
+  identity engine, or threat-modeling engine is installed or executed here.
+- No attack path is inferred by this exact-key correlator.
+- Human or independent-tool validation requirements in the finding lifecycle
+  remain unchanged.
+
+## Planned Phase 2 increments
+1. Domain-specific ingestion contracts for network telemetry, cloud posture,
+   Kubernetes/runtime, and identity relationship data.
+2. Asset identity resolution with explicit confidence and collision handling.
+3. Evidence-backed relationship graph and attack-path candidates with
+   provenance and uncertainty.
+4. Risk model calibration, explainable remediation prioritization, and
+   lifecycle integration.
+5. Cross-domain fixtures, migration/security tests, and authorized lab
+   validation once an isolated execution environment is available.
