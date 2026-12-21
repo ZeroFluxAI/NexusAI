@@ -92,7 +92,8 @@ control has been installed or verified.
 - [ ] Live cloud posture collection, additional provider/version compatibility fixtures, and richer normalized resource details.
 - [x] Offline Kubernetes posture report ingestion: kube-bench JSON exports.
 - [x] Offline Falco JSON alert ingestion (bounded JSONL import; no live collection).
-- [ ] Kubescape/Tetragon report formats and live Kubernetes/runtime collection.
+- [x] Offline Tetragon process-event JSONL ingestion (bounded import; no live collection).
+- [ ] Kubescape report formats and live Kubernetes/runtime collection.
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
