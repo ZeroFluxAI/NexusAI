@@ -132,8 +132,13 @@ integrations/. They are not activated by this catalogue. Each requires its
 documented source/security/licence gates. Pentest-AI's AUP has not been accepted.
 
 ## Validation status
-Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
-3.13. Phase 2 head `651e5e522a4cbe852139f6c2101525f58cb342d8` passed 160 tests
-on Python 3.11, 3.12, and 3.13, plus the intelligence Ruff lint job:
-https://github.com/ZeroFluxAI/NexusAI/actions/runs/50786428635.
-No external scanner has been launched, and no end-to-end scan is claimed complete.
+- Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
+  3.13.
+- Phase 2 commit `38e5564566b30186077d0156cb5b80adfa1de7d2` passed all four CI
+  jobs (Python 3.11, 3.12, 3.13, and Ruff); Python 3.11 reported 223 passing
+  tests: https://github.com/ZeroFluxAI/NexusAI/actions/runs/50794374775.
+- Later commits add further input validation and documentation; their CI must
+  pass before the current branch head is considered verified.
+- Offline integration tests use synthetic fixtures and mocked HTTP. No live
+  DefectDojo/Faraday credentials were supplied, no external scanner has been
+  launched, and no authorized lab validation or end-to-end live scan is claimed.
