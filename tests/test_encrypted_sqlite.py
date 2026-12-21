@@ -94,3 +94,20 @@ def test_persistent_metadata_encryption_can_be_required(tmp_path, monkeypatch):
     memory = connect_database(":memory:")
     memory.execute("SELECT 1")
     memory.close()
+
+
+
+def test_production_environment_requires_encrypted_metadata_and_vault_provider(tmp_path, monkeypatch):
+    from nexusai.core.encrypted_sqlite import CallbackKeyProvider
+
+    monkeypatch.setenv("NEXUSAI_ENV", "production")
+    with pytest.raises(EncryptedDatabaseError, match="mandatory"):
+        connect_database(tmp_path / "production.db")
+    provider = CallbackKeyProvider(lambda key_id: b"R" * 32 if key_id == "nexusai-prod" else b"")
+    db = connect_database_with_provider(
+        tmp_path / "vault.db", key_provider=provider, key_id="nexusai-prod"
+    )
+    db.execute("CREATE TABLE marker(value TEXT)")
+    db.execute("INSERT INTO marker VALUES('encrypted')")
+    db.close()
+    assert not (tmp_path / "vault.db").read_bytes().startswith(b"SQLite format 3")
