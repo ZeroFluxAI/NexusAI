@@ -63,3 +63,25 @@ def test_no_paths_are_invented_when_edges_do_not_connect():
         source_by_observation_id={"obs-1": "one", "obs-2": "two"},
     )
     assert result == ()
+
+
+def test_attack_path_analysis_bounds_edges_start_targets_and_source_map():
+    oversized_edges = tuple(
+        AssetRelationship(f"source-{i}", f"target-{i}", "edge", f"obs-{i}", ("evidence",))
+        for i in range(10_001)
+    )
+    with pytest.raises(ValueError, match="exceeds 10000 relationships"):
+        analyze_evidence_backed_attack_paths(
+            oversized_edges, start_assets=("source",), target_assets=("target",),
+            source_by_observation_id={},
+        )
+    with pytest.raises(ValueError, match="start_assets"):
+        analyze_evidence_backed_attack_paths(
+            (), start_assets=tuple(f"s-{i}" for i in range(10_001)),
+            target_assets=("target",), source_by_observation_id={},
+        )
+    with pytest.raises(TypeError, match="sequence"):
+        analyze_evidence_backed_attack_paths(
+            (), start_assets="start", target_assets=("target",),
+            source_by_observation_id={},
+        )
