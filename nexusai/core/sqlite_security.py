@@ -60,6 +60,12 @@ def backup_sqlite_connection(
     import tempfile
 
     target = Path(destination).expanduser()
+    encryption_required = (
+        os.environ.get("NEXUSAI_REQUIRE_ENCRYPTED_DB") == "1"
+        or os.environ.get("NEXUSAI_ENV", "").strip().lower() == "production"
+    )
+    if encryption_required:
+        raise ValueError("Plaintext SQLite backups are disabled when metadata encryption is required.")
     if str(destination) == ":memory:":
         raise ValueError("Backup destination must be a filesystem path.")
     if target.is_symlink():
