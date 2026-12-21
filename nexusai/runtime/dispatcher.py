@@ -109,7 +109,7 @@ class WorkerDispatcher:
         except Exception as exc:
             self._stop_or_raise(verified.handle, exc)
             try:
-                current = self._coordinator._jobs.get_job(spec.job_id)
+                current = self._coordinator.get_job(spec.job_id)
                 if current.status == JobStatus.RUNNING:
                     cancelled = current.cancel_requested or not guard()
                     self._coordinator.finish(
@@ -139,7 +139,7 @@ class WorkerDispatcher:
         output_limit = min(spec.limits.output_bytes, spec.budget.max_output_bytes)
         if result.output_bytes > output_limit:
             raise WorkerDispatchError("Worker result exceeded the authorized output limit.")
-        if result.status == "succeeded" and result.exit_code not in (0, None):
+        if result.status == "succeeded" and result.exit_code != 0:
             raise WorkerDispatchError("Successful worker result has a non-zero exit code.")
         if result.status in {"failed", "timed_out"} and not result.error_code:
             raise WorkerDispatchError("Failed worker result must include a stable error code.")
