@@ -485,6 +485,7 @@ class JobStore:
         *,
         actor: str,
         reason: str,
+        policy_version: str | None = None,
     ) -> JobRecord:
         job_id = self._validate_uuid(job_id, "job_id")
         if not isinstance(new_status, JobStatus):
@@ -507,6 +508,8 @@ class JobStore:
                 if current == JobStatus.RUNNING and new_status == JobStatus.SUCCEEDED:
                     if row["cancel_requested"]:
                         raise InvalidTransition("A cancellation request is pending.")
+                    if not isinstance(policy_version, str) or policy_version != row["policy_version"]:
+                        raise InvalidTransition("Policy version changed; job cannot be marked successful.")
                     if not row["policy_expires_at"] or datetime.fromisoformat(row["policy_expires_at"]) <= datetime.now(timezone.utc):
                         raise InvalidTransition("Policy execution lease expired; job cannot succeed.")
                 payload_digest = sha256_digest({
