@@ -2,6 +2,7 @@
 
 from .service import AuthenticatedPrincipal, AuthorizedRequest, EngagementAuthorizationService
 from .oidc import OIDCAuthenticationError, OIDCAuthenticator
+from .oidc_flow import OIDCAuthorizationFlow, OIDCAuthorizationRequest, OIDCFlowError
 from .store import (
     ApprovalRequest,
     EngagementAccessDenied,
@@ -17,4 +18,5 @@ __all__ = [
     "EngagementAccessDenied", "EngagementAuthorizationService",
     "EngagementConflict", "EngagementNotFound", "EngagementRecord",
     "EngagementStore", "Membership", "OIDCAuthenticationError", "OIDCAuthenticator",
+    "OIDCAuthorizationFlow", "OIDCAuthorizationRequest", "OIDCFlowError",
 ]

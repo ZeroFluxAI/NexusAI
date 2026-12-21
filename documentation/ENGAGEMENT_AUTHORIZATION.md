@@ -30,9 +30,15 @@ nonce, optional ACR and required AMR. It rejects unknown/duplicate JWKS key IDs,
 remote key URLs and unsupported JWT headers. It returns a principal containing
 only subject, issuer and authentication context; email and group claims are not
 copied. Install with the auth extra. The deployment must provide a TLS-verified
-JWKS callback, generate/validate the authorization nonce and handle JWKS refresh.
-SAML/session authentication and live OIDC provider tests remain outstanding.
-Do not expose the Python service directly to untrusted clients.
+JWKS callback and handle JWKS refresh. OIDCAuthorizationFlow adds a process-local
+PKCE S256 authorization-code transaction coordinator: it creates state and nonce,
+pins the exact HTTPS redirect URI, expires and consumes state once, and delegates
+token exchange to a deployment-supplied callback. That callback must use TLS
+verification, reject redirects and bound token responses. This coordinator is
+not shared across worker processes and does not create browser sessions. Session
+cookies, durable shared transaction storage, CSRF, logout/revocation and live
+OIDC provider tests remain outstanding. Do not expose the Python service directly
+to untrusted clients.
 
 ## Two-person approvals
 
@@ -62,7 +68,7 @@ at submission time.
 
 ## Remaining integration gates
 
-- Wire OIDCAuthenticator into an HTTP authorization-code flow with state/nonce/session storage, CSRF protection, refresh/revocation policy and live issuer/JWKS rotation tests.
+- Replace the process-local OIDC transaction store with a protected shared/durable store for multi-worker deployments; implement the HTTPS token-exchange callback, browser session cookies, CSRF, logout/revocation policy and live issuer/JWKS rotation tests.
 - Add SAML and non-OIDC session authentication only if required by the deployment.
 - Expose authenticated engagement/job APIs with CSRF, rate limits, request-size
   limits and role-aware response filtering.
