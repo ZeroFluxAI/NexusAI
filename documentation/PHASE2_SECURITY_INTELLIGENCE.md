@@ -124,6 +124,19 @@ score rather than increasing it.
 - This is a threat-model import, not proof that a threat is exploitable or a
   vulnerability has been observed. No Threat Dragon server connection occurs.
 
+### BloodHound OpenGraph identity importer
+
+- Parse the documented OpenGraph JSON envelope into identity asset signals and
+  explicit identity-edge signals, preserving node IDs, kinds, relationship
+  kinds, source identity, and report-level evidence digest.
+- Resolve edge endpoints only through declared node IDs and require
+  `match_by="id"`; name/property matching is rejected to avoid ambiguous joins.
+- Edges become graph relationships only through the existing explicit
+  `relationship_from_signal` conversion path. No missing edge is inferred.
+- Import is offline and bounded. This supports the documented OpenGraph
+  interchange shape, not every native BloodHound/SharpHound collection export
+  or a live BloodHound API connection.
+
 ### Finding lifecycle foundation
 - Generate a deterministic exact-key finding fingerprint from normalized asset and weakness identifiers; this does not perform fuzzy matching.
 - Validate append-only lifecycle events across observed, triaged, validated, accepted-risk, remediation-planned, remediated, dismissed, closed, and reopened states.
