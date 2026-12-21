@@ -85,7 +85,7 @@ class OIDCAuthenticator:
             if (
                 algorithm not in self._ALGORITHMS
                 or not isinstance(kid, str) or not kid or len(kid) > 256
-                or header.get("crit") or header.get("jku") or header.get("x5u")
+                or set(header) - {"alg", "kid", "typ"}
                 or header.get("typ", "JWT") != "JWT"
             ):
                 raise OIDCAuthenticationError("OIDC token header is not permitted.")
