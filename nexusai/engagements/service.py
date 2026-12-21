@@ -293,6 +293,20 @@ class EngagementAuthorizationService:
             approval_id=approval_id, idempotency_key=idempotency_key,
         )
 
+    def get_approval(
+        self, principal: AuthenticatedPrincipal, approval_id: str,
+    ) -> ApprovalRequest:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        approval = self._store.get_approval(approval_id)
+        if principal.subject not in {approval.requester, approval.designated_approver}:
+            raise EngagementAccessDenied("Approval is not visible to this principal.")
+        try:
+            self._store.membership(approval.engagement_id, principal.subject)
+        except Exception:
+            raise EngagementAccessDenied("Current engagement membership is required.") from None
+        return approval
+
     def list_pending_approvals(
         self, principal: AuthenticatedPrincipal, *, limit: int = 100,
     ):
