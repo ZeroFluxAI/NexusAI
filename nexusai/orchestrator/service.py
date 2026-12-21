@@ -172,7 +172,7 @@ class JobCoordinator:
     def start(self, job_id: str, *, actor: str) -> JobRecord:
         """Move an authorized job to running only with a fresh lease and membership."""
         job = self._jobs.get_job(job_id)
-        if actor != job.requested_by or not self._authorization_permitted(job):
+        if not self._authorization_permitted(job):
             raise InvalidTransition("Current engagement membership no longer authorizes this job.")
         return self._jobs.start_job(
             job_id, actor=actor, policy_version=self._policy.policy_version
@@ -229,7 +229,7 @@ class JobCoordinator:
             job = self._jobs.get_job(job_id)
         except KeyError:
             return False
-        if actor != job.requested_by or not self._authorization_permitted(job):
+        if not self._authorization_permitted(job):
             return False
         return self._jobs.check_execution_guard(
             job_id, actor=actor, policy_version=self._policy.policy_version
