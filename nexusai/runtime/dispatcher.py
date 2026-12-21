@@ -91,6 +91,8 @@ class WorkerDispatcher:
         )
         verifier = self._coordinator.verify_dispatch_authorization
         verified: VerifiedWorker | None = None
+        start_gate_failed = False
+        worker_started = False
         worker_finished = False
         try:
             if not self._host_limits.permits(spec.limits, spec.budget):
@@ -132,15 +134,21 @@ class WorkerDispatcher:
                 raise WorkerDispatchError(
                     "Manifest, durable authorization or execution guard changed before worker start."
                 )
-            start_verified_worker(
-                self._supervisor,
-                verified,
-                spec,
-                authorization,
-                current_policy_version=authorization.policy_version,
-                execution_guard=guard,
-                authorization_verifier=verifier,
-            )
+            try:
+                start_verified_worker(
+                    self._supervisor,
+                    verified,
+                    spec,
+                    authorization,
+                    current_policy_version=authorization.policy_version,
+                    execution_guard=guard,
+                    authorization_verifier=verifier,
+                )
+            except Exception:
+                # The start gate owns cleanup for every failure inside its boundary.
+                start_gate_failed = True
+                raise
+            worker_started = True
             self._coordinator.record_runtime_event(
                 spec.job_id,
                 "worker.started",
@@ -239,7 +247,11 @@ class WorkerDispatcher:
             )
         except Exception as exc:
             cleanup_audit_error = None
-            if not worker_finished and verified is not None:
+            if (
+                not worker_finished
+                and verified is not None
+                and not start_gate_failed
+            ):
                 try:
                     self._stop_or_raise(verified.handle, exc)
                 except WorkerDispatchError:
