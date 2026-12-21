@@ -68,8 +68,39 @@ class FilesystemMount:
 
 
 @dataclass(frozen=True, slots=True)
+class EgressDestination:
+    """One resolved address and its narrowly allowed destination ports."""
+
+    address: str
+    ports: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        try:
+            parsed = ipaddress.ip_address(self.address)
+        except ValueError as exc:
+            raise WorkerContractError("Egress destination must be an IP address literal.") from exc
+        if parsed.compressed != self.address:
+            raise WorkerContractError("Egress address must use canonical compressed formatting.")
+        blocked_metadata = {
+            ipaddress.ip_address("169.254.169.254"),
+            ipaddress.ip_address("169.254.170.2"),
+            ipaddress.ip_address("100.100.100.200"),
+            ipaddress.ip_address("168.63.129.16"),
+            ipaddress.ip_address("fd00:ec2::254"),
+        }
+        if parsed in blocked_metadata or parsed.is_loopback or parsed.is_link_local or parsed.is_multicast or parsed.is_unspecified or parsed.is_reserved:
+            raise WorkerContractError("Special-use and metadata IP destinations are prohibited.")
+        if not isinstance(self.ports, tuple) or not self.ports or len(self.ports) > 32:
+            raise WorkerContractError("Each egress destination requires 1-32 explicit ports.")
+        if any(type(port) is not int or not 1 <= port <= 65535 for port in self.ports):
+            raise WorkerContractError("Egress ports must be integers from 1 through 65535.")
+        if len(set(self.ports)) != len(self.ports):
+            raise WorkerContractError("Egress ports must be unique.")
+
+
+@dataclass(frozen=True, slots=True)
 class NetworkEgressPolicy:
-    allowed_destinations: tuple[str, ...] = ()
+    allowed_destinations: tuple[EgressDestination, ...] = ()
     allow_dns: bool = False
     allow_control_plane: bool = False
     redirect_revalidation_required: bool = True
@@ -78,17 +109,11 @@ class NetworkEgressPolicy:
     def __post_init__(self) -> None:
         if not isinstance(self.allowed_destinations, tuple):
             raise WorkerContractError("allowed_destinations must be an immutable tuple.")
-        if any(not isinstance(item, str) for item in self.allowed_destinations):
-            raise WorkerContractError("Egress destinations must be IP address literals.")
-        if len(self.allowed_destinations) > 128 or len(set(self.allowed_destinations)) != len(self.allowed_destinations):
+        if any(not isinstance(item, EgressDestination) for item in self.allowed_destinations):
+            raise WorkerContractError("Egress destinations must be validated EgressDestination values.")
+        addresses = [item.address for item in self.allowed_destinations]
+        if len(self.allowed_destinations) > 128 or len(set(addresses)) != len(addresses):
             raise WorkerContractError("Egress destinations must be unique and limited to 128.")
-        for item in self.allowed_destinations:
-            try:
-                address = ipaddress.ip_address(item)
-            except ValueError as exc:
-                raise WorkerContractError("Egress allowlists must use resolved IP literals, never hostnames or broad CIDRs.") from exc
-            if address.compressed != item:
-                raise WorkerContractError("Egress IP literals must use canonical compressed formatting.")
         if any(type(flag) is not bool for flag in (
             self.allow_dns, self.allow_control_plane,
             self.redirect_revalidation_required, self.destination_pinning_required,
@@ -184,7 +209,10 @@ class WorkerLaunchSpec:
             },
             "mounts": [{"source_ref": m.source_ref, "destination": m.destination, "access": m.access} for m in self.mounts],
             "network": {
-                "allowed_destinations": list(self.network.allowed_destinations),
+                "allowed_destinations": [
+                    {"address": item.address, "ports": list(item.ports)}
+                    for item in self.network.allowed_destinations
+                ],
                 "allow_dns": self.network.allow_dns,
                 "allow_control_plane": self.network.allow_control_plane,
                 "redirect_revalidation_required": self.network.redirect_revalidation_required,
