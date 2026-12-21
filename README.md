@@ -19,7 +19,7 @@ A read-only metadata CLI and offline report importer/exporter are available:
 
 These commands inspect metadata or parse existing output; they do not run scanners.
 
-See documentation/PHASE1_INTEGRATION_MATRIX.md, documentation/PHASE1_COMPLETION_GATES.md,
+A loopback-only catalogue and offline report-import dashboard is available with\n\`python -m nexusai.web.dashboard --host 127.0.0.1 --port 8766\` (requires\n\`NEXUSAI_API_TOKEN\` for report imports). See documentation/LOCAL_DASHBOARD.md.\n\nSee documentation/PHASE1_INTEGRATION_MATRIX.md, documentation/PHASE1_COMPLETION_GATES.md,
 documentation/ROADMAP.md,
 and documentation/ADAPTER_CONTRACT.md.
 
