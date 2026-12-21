@@ -186,7 +186,7 @@ def _builders() -> dict[str, ToolCommandPolicy]:
     add("testssl", "/usr/local/bin/testssl.sh", lambda d: (("--jsonfile", "/output/testssl.json", "--quiet", _target(d["target"])), "json"), required=("target",))
     add("ffuf", "/usr/local/bin/ffuf", lambda d: (("-u", _url(d["url"]), "-w", _path(d["wordlist"]), "-of", "json", "-o", "/output/ffuf.json"), "json"), required=("url","wordlist"))
     add("feroxbuster", "/usr/local/bin/feroxbuster", lambda d: (("-u", _url(d["url"]), "--json", "--output", "/output/ferox.json"), "json"), required=("url",))
-    add("schemathesis", "/usr/local/bin/schemathesis", lambda d: (("run", _url(d["schema_url"]), "--report", "junit", "--report-dir", "/output"), "junit"), required=("schema_url",))
+    add("schemathesis", "/usr/local/bin/schemathesis", lambda d: (("run", _url(d["schema_url"], allow_path=True), "--report", "junit", "--report-junit-path", "/output/schemathesis.xml"), "junit"), required=("schema_url",))
     add("wafw00f", "/usr/local/bin/wafw00f", lambda d: (("-a", "-o", "/output/waf.json", "-f", "json", _url(d["url"])), "json"), required=("url",))
     add("semgrep", "/usr/local/bin/semgrep", lambda d: (("scan", "--json", "--metrics=off", "--output", "/output/semgrep.json", _path(d["input_path"])), "json"), required=("input_path",))
     add("gitleaks", "/usr/local/bin/gitleaks", lambda d: (("dir", _path(d["input_path"]), "--report-format", "json", "--report-path", "/output/gitleaks.json", "--no-banner"), "json"), required=("input_path",))
