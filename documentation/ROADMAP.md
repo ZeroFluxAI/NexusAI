@@ -114,7 +114,7 @@ control has been installed or verified.
 - [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
 - [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
 - [ ] Remediation previews, authenticated multi-user service APIs, and deployment-grade storage.
-- [ ] Additional network formats (including Wireshark/tshark exports), native identity-provider formats, broader integration/security tests, and authorized lab validation.
+- [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).\n- [ ] Native identity-provider formats, broader integration/security tests, and authorized lab validation.
 
 See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 
@@ -138,7 +138,7 @@ documented source/security/licence gates. Pentest-AI's AUP has not been accepted
 See [Phase 2 implementation notes](PHASE2_SECURITY_INTELLIGENCE.md) and the [authorized lab validation plan](PHASE2_LAB_VALIDATION.md).
 - Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
   3.13.
-- Current Phase 2 head `95b2bb9502654560d8fd4703cc6ac76bce3a06bc` passed all five CI
+- Previous Phase 2 head `95b2bb9502654560d8fd4703cc6ac76bce3a06bc` passed all five CI
   jobs (Python 3.11, 3.12, 3.13, Ruff, and Bandit high-severity static checks);
   247 tests passed on each Python version:
   https://github.com/ZeroFluxAI/NexusAI/actions/runs/50798786925.
