@@ -158,7 +158,8 @@ score rather than increasing it.
   including resource-scoped `results[].controls[]` and report metadata.
 - Normalize only explicit `failed` controls as Kubernetes configuration signals;
   passed, skipped, and excluded controls are not converted into vulnerabilities.
-- Preserve cluster/report identity, resource ID, control ID, Kubescape/format
+- Preserve cluster/report identity, the result resource ID and raw-resource
+  ID separately, control ID, nested status/substatus/info, Kubescape/format
   versions, and a SHA-256 report evidence reference.
 - Bound report bytes, result counts, controls per resource, and normalized
   signal counts; reject duplicate JSON keys and unknown control states.
