@@ -323,6 +323,13 @@ def rotate_encrypted_database_key(
         verified = connect_database(temporary, encryption_key=new_key)
         _integrity_check(verified)
         verified.close()
+        # WAL sidecars remain while another process/connection still has the
+        # database open. Replacing the main file in that state can split
+        # readers and writers across different database inodes.
+        if Path(str(source_path) + "-wal").exists() or Path(str(source_path) + "-shm").exists():
+            raise EncryptedDatabaseError(
+                "Key rotation requires an offline database with no open connections or WAL sidecars."
+            )
         os.replace(temporary, source_path)
         if os.name == "posix":
             os.chmod(source_path, 0o600)
