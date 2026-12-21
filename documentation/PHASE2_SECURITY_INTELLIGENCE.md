@@ -236,6 +236,7 @@ score rather than increasing it.
 from nexusai.intelligence import (
     analyze_evidence_backed_attack_paths,
     parse_bloodhound_opengraph_json,
+    parse_sharphound_json,
     DefectDojoReadOnlyClient,
     FaradayReadOnlyClient,
     parse_defectdojo_findings_json,
@@ -246,6 +247,7 @@ from nexusai.intelligence import (
 
 kubescape_signals = parse_kubescape_json(kubescape_report_json)
 bloodhound_signals = parse_bloodhound_opengraph_json(bloodhound_export_json)
+sharphound_signals = parse_sharphound_json((users_json, groups_json, computers_json))
 defectdojo_signals = parse_defectdojo_findings_json(defectdojo_findings_json)
 faraday_signals = parse_faraday_vulnerabilities_json(faraday_vulnerabilities_json)
 threat_model = parse_threat_dragon_json(threat_dragon_export_json)
