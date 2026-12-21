@@ -1,7 +1,8 @@
 """Lifecycle coordinator for policy-bound isolated workers.
 
-This module coordinates an injected trusted supervisor. It does not implement
-containerization, process creation, firewall rules, or security-tool adapters.
+This module coordinates an injected trusted supervisor and administrator-
+controlled adapter manifest registry. It does not implement containerization,
+process creation, firewall rules, or security-tool adapters.
 """
 from __future__ import annotations
 
@@ -16,11 +17,11 @@ from nexusai.runtime.contracts import (
     WorkerSupervisor,
 )
 from nexusai.runtime.dispatch_gate import (
-    DispatchAuthorization,
     VerifiedWorker,
     prepare_verified_worker,
     start_verified_worker,
 )
+from nexusai.runtime.manifest import AdapterManifestRegistry
 
 
 class WorkerDispatchError(RuntimeError):
@@ -34,53 +35,55 @@ class DispatchOutcome:
 
 
 class WorkerDispatcher:
-    """Run one already-planned worker through the fail-closed lifecycle."""
+    """Run one job through manifest validation and the fail-closed worker gates."""
 
     def __init__(
         self,
         coordinator: JobCoordinator,
         supervisor: WorkerSupervisor,
+        manifest_registry: AdapterManifestRegistry,
         *,
-        launch_spec_validator: Callable[[WorkerLaunchSpec, DispatchAuthorization], bool],
         actor: str = "nexusai-runtime",
     ) -> None:
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required.")
-        if not callable(launch_spec_validator):
-            raise TypeError("launch_spec_validator is required and must be callable.")
+        if not isinstance(manifest_registry, AdapterManifestRegistry):
+            raise TypeError("An administrator-controlled AdapterManifestRegistry is required.")
         self._coordinator = coordinator
         self._supervisor = supervisor
-        self._launch_spec_validator = launch_spec_validator
+        self._manifests = manifest_registry
         self._actor = actor
 
     def dispatch(self, spec: WorkerLaunchSpec) -> DispatchOutcome:
-        """Authorize, attest, start, wait, validate and finalize one job.
+        """Validate, attest, start, wait, validate and finalize one job.
 
-        The job must already be RUNNING in the durable store. This method
-        cannot create policy approval and accepts no authorization from an AI
-        response. The supervisor is a trusted deployment dependency.
+        The job must already be RUNNING in the durable store. Manifest
+        validation and a live durable-authorization check occur before any
+        worker is provisioned. The supervisor is a trusted deployment
+        dependency; this class does not claim to implement isolation.
         """
         if not isinstance(spec, WorkerLaunchSpec):
             raise TypeError("spec must be a WorkerLaunchSpec.")
 
+        authorization = self._coordinator.dispatch_authorization(spec.job_id)
+        if self._manifests.validate(spec, authorization) is not True:
+            raise WorkerDispatchError(
+                "Worker launch specification is not authorized by a trusted adapter manifest."
+            )
         guard: Callable[[], bool] = lambda: self._coordinator.execution_guard(
             spec.job_id, actor=self._actor
         )
+        verifier = self._coordinator.verify_dispatch_authorization
         verified: VerifiedWorker | None = None
         started = False
         try:
-            authorization = self._coordinator.dispatch_authorization(spec.job_id)
-            if self._launch_spec_validator(spec, authorization) is not True:
-                raise WorkerDispatchError(
-                    "Launch specification is not approved by the trusted adapter manifest validator."
-                )
             verified = prepare_verified_worker(
                 self._supervisor,
                 spec,
                 authorization,
                 current_policy_version=authorization.policy_version,
                 execution_guard=guard,
-                authorization_verifier=self._coordinator.verify_dispatch_authorization,
+                authorization_verifier=verifier,
             )
             start_verified_worker(
                 self._supervisor,
@@ -89,7 +92,7 @@ class WorkerDispatcher:
                 authorization,
                 current_policy_version=authorization.policy_version,
                 execution_guard=guard,
-                authorization_verifier=self._coordinator.verify_dispatch_authorization,
+                authorization_verifier=verifier,
             )
             started = True
 
@@ -101,8 +104,6 @@ class WorkerDispatcher:
                 ),
                 execution_guard=guard,
             )
-            self._confirm_stopped(verified.handle)
-            started = False
             self._validate_result(result, spec, verified.attestation.worker_id)
             if result.status == "succeeded" and guard() is not True:
                 raise WorkerDispatchError(
@@ -165,24 +166,6 @@ class WorkerDispatcher:
             raise WorkerDispatchError("Successful worker result must have exit code zero.")
         if result.status in {"failed", "timed_out"} and not result.error_code:
             raise WorkerDispatchError("Failed worker result must include a stable error code.")
-
-    def _confirm_stopped(self, handle: str) -> None:
-        """Require confirmed process-tree cleanup after the supervisor wait."""
-        try:
-            if self._supervisor.terminate(handle, reason="worker_completed") is True:
-                return
-        except Exception:
-            pass
-        try:
-            if self._supervisor.kill(handle, reason="worker_completed") is True:
-                return
-        except Exception as kill_error:
-            raise WorkerDispatchError(
-                "CRITICAL: completed worker cleanup could not be confirmed."
-            ) from kill_error
-        raise WorkerDispatchError(
-            "CRITICAL: completed worker cleanup could not be confirmed."
-        )
 
     def _stop_or_raise(self, handle: str, cause: Exception) -> None:
         try:
