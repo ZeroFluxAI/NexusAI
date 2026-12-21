@@ -4,6 +4,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+MAX_RELATIONSHIPS = 10_000
+MAX_START_TARGETS = 10_000
+MAX_PATH_EXPANSIONS = 100_000
+
 
 @dataclass(frozen=True, slots=True)
 class AssetRelationship:
@@ -22,10 +26,22 @@ class AssetRelationship:
             raise ValueError("Self-referential relationships are not supported.")
         if len(self.source_asset) > 512 or len(self.target_asset) > 512:
             raise ValueError("Asset identifiers exceed the 512-character limit.")
-        if len(self.relationship_type) > 100:
-            raise ValueError("relationship_type exceeds the 100-character limit.")
-        if not self.evidence_ids:
-            raise ValueError("Relationships require at least one evidence reference.")
+        if len(self.relationship_type) > 100 or len(self.observation_id) > 128:
+            raise ValueError("Relationship type or observation ID exceeds its size limit.")
+        if any(ord(char) < 32 for value in (
+            self.source_asset, self.target_asset, self.relationship_type, self.observation_id,
+        ) for char in value):
+            raise ValueError("Relationship identifiers must not contain control characters.")
+        if (
+            not isinstance(self.evidence_ids, tuple)
+            or not 1 <= len(self.evidence_ids) <= 64
+            or any(
+                not isinstance(item, str) or not item.strip() or len(item) > 128
+                or any(ord(char) < 32 for char in item)
+                for item in self.evidence_ids
+            )
+        ):
+            raise ValueError("Relationships require 1 to 64 bounded evidence references.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("Relationship evidence IDs must be unique.")
 
@@ -51,16 +67,30 @@ def enumerate_explicit_paths(
         raise ValueError("max_depth must be an integer from 1 to 8.")
     if type(max_paths) is not int or not 1 <= max_paths <= 100:
         raise ValueError("max_paths must be an integer from 1 to 100.")
-    starts = tuple(sorted(set(start_assets)))
-    targets = frozenset(target_assets)
+    def bounded_identifiers(values: Iterable[str], field: str) -> tuple[str, ...]:
+        if isinstance(values, (str, bytes)):
+            raise TypeError(f"{field} must be an iterable of identifiers, not a string.")
+        collected: set[str] = set()
+        for value in values:
+            if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                raise ValueError(f"{field} identifiers must be non-empty strings up to 512 characters.")
+            if any(ord(char) < 32 for char in value):
+                raise ValueError(f"{field} identifiers must not contain control characters.")
+            collected.add(value)
+            if len(collected) > MAX_START_TARGETS:
+                raise ValueError(f"{field} exceeds {MAX_START_TARGETS} identifiers.")
+        return tuple(sorted(collected))
+
+    starts = bounded_identifiers(start_assets, "start_assets")
+    targets = frozenset(bounded_identifiers(target_assets, "target_assets"))
     if not starts or not targets:
         raise ValueError("At least one start and target asset are required.")
-    if any(not isinstance(x, str) or not x.strip() for x in (*starts, *targets)):
-        raise ValueError("Start and target asset identifiers must be non-empty strings.")
 
     adjacency: dict[str, list[AssetRelationship]] = {}
     edge_keys: set[tuple[str, str, str, str]] = set()
-    for edge in relationships:
+    for count, edge in enumerate(relationships, start=1):
+        if count > MAX_RELATIONSHIPS:
+            raise ValueError(f"Relationship graph exceeds {MAX_RELATIONSHIPS} edges.")
         if not isinstance(edge, AssetRelationship):
             raise TypeError("All relationships must be AssetRelationship instances.")
         key = (edge.source_asset, edge.target_asset, edge.relationship_type, edge.observation_id)
@@ -72,6 +102,7 @@ def enumerate_explicit_paths(
         edges.sort(key=lambda e: (e.target_asset, e.relationship_type, e.observation_id))
 
     results: list[RelationshipPath] = []
+    expansions = 0
 
     def walk(
         current: str,
@@ -80,6 +111,7 @@ def enumerate_explicit_paths(
         observations: tuple[str, ...],
         evidence: tuple[str, ...],
     ) -> None:
+        nonlocal expansions
         if len(results) >= max_paths:
             return
         if current in targets and len(assets) > 1:
@@ -93,6 +125,9 @@ def enumerate_explicit_paths(
         if len(types) >= max_depth:
             return
         for edge in adjacency.get(current, ()):
+            expansions += 1
+            if expansions > MAX_PATH_EXPANSIONS:
+                raise ValueError(f"Relationship path search exceeds {MAX_PATH_EXPANSIONS} expansions.")
             if edge.target_asset in assets:
                 continue
             walk(
