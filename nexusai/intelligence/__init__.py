@@ -57,6 +57,8 @@ from nexusai.intelligence.risk_calibration import (
     RiskBenchmarkCase,
     RiskCalibrationReport,
     evaluate_risk_calibration,
+    evaluate_risk_calibration_json,
+    parse_risk_benchmark_json,
     score_to_band_index,
 )
 from nexusai.intelligence.triage import TriageAssessment, assess_quality_aware_triage
@@ -113,6 +115,8 @@ __all__ = [
     "correlate_observations",
     "enumerate_explicit_paths",
     "evaluate_risk_calibration",
+    "evaluate_risk_calibration_json",
+    "parse_risk_benchmark_json",
     "finding_fingerprint",
     "parse_falco_json_record",
     "parse_falco_jsonl",
