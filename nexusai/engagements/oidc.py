@@ -69,7 +69,7 @@ class OIDCAuthenticator:
         max_token_age_seconds: int = 3600,
         clock_skew_seconds: int = 30,
         jwks_cache_ttl_seconds: int = 300,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         for name, value in (("issuer", issuer), ("client_id", client_id)):
             if not isinstance(value, str) or not value or len(value) > 512 or value != value.strip():
