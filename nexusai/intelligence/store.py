@@ -146,10 +146,9 @@ class SQLiteFindingStore:
             if "sequence" not in event_columns:
                 # v1 used event_id as the primary key and had no stable append order.
                 # Preserve the existing row insertion order while upgrading.
-                self._connection.execute(
-                    "ALTER TABLE lifecycle_events RENAME TO lifecycle_events_legacy_v1"
-                )
                 self._connection.executescript("""
+                    BEGIN IMMEDIATE;
+                    ALTER TABLE lifecycle_events RENAME TO lifecycle_events_legacy_v1;
                     CREATE TABLE lifecycle_events (
                         sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                         event_id TEXT NOT NULL UNIQUE,
@@ -161,14 +160,13 @@ class SQLiteFindingStore:
                         occurred_at TEXT NOT NULL,
                         evidence_json TEXT NOT NULL
                     );
-                """)
-                self._connection.execute(
-                    """INSERT INTO lifecycle_events
+                    INSERT INTO lifecycle_events
                     (event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json)
                     SELECT event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json
-                    FROM lifecycle_events_legacy_v1 ORDER BY rowid"""
-                )
-                self._connection.execute("DROP TABLE lifecycle_events_legacy_v1")
+                    FROM lifecycle_events_legacy_v1 ORDER BY rowid;
+                    DROP TABLE lifecycle_events_legacy_v1;
+                    COMMIT;
+                """)
 
             self._connection.executescript("""
                 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status);
