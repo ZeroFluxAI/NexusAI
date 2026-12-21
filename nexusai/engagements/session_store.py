@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
-import sqlite3
+import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -107,8 +106,8 @@ class OIDCSessionStore:
             raise OIDCSessionError("A verified OIDC principal is required.")
         if type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 86_400:
             raise ValueError("ttl_seconds must be between 60 and 86400.")
-        session_token = __import__("secrets").token_urlsafe(32)
-        csrf_token = __import__("secrets").token_urlsafe(32)
+        session_token = secrets.token_urlsafe(32)
+        csrf_token = secrets.token_urlsafe(32)
         now = int(self._clock())
         expires_at = now + ttl_seconds
         with self._lock:
@@ -142,13 +141,18 @@ class OIDCSessionStore:
     def verify_csrf(self, session_token: str, csrf_token: str) -> bool:
         token = self._validate_token(session_token, "Session token")
         csrf = self._validate_token(csrf_token, "CSRF token")
-        self.authenticate(token)
         with self._lock:
             row = self._db.execute(
-                "SELECT csrf_hash FROM oidc_sessions WHERE token_hash=?",
+                """SELECT csrf_hash,expires_at,revoked_at FROM oidc_sessions
+                   WHERE token_hash=?""",
                 (self._digest(token),),
             ).fetchone()
-        return row is not None and hmac.compare_digest(row["csrf_hash"], self._digest(csrf))
+        if (
+            row is None or row["revoked_at"] is not None
+            or int(row["expires_at"]) <= int(self._clock())
+        ):
+            return False
+        return hmac.compare_digest(row["csrf_hash"], self._digest(csrf))
 
     def revoke(self, session_token: str) -> bool:
         token = self._validate_token(session_token, "Session token")
@@ -174,6 +178,7 @@ class OIDCSessionStore:
             raise TypeError("credentials must be OIDCSessionCredentials.")
         if type(max_age) is not int or not 60 <= max_age <= 86_400:
             raise ValueError("max_age must be between 60 and 86400.")
+        OIDCSessionStore._validate_token(credentials.session_token, "Session token")
         return (
             f"__Host-nexusai_session={credentials.session_token}; Path=/; "
             f"Max-Age={max_age}; Secure; HttpOnly; SameSite=Strict"
@@ -185,6 +190,7 @@ class OIDCSessionStore:
             raise TypeError("credentials must be OIDCSessionCredentials.")
         if type(max_age) is not int or not 60 <= max_age <= 86_400:
             raise ValueError("max_age must be between 60 and 86400.")
+        OIDCSessionStore._validate_token(credentials.csrf_token, "CSRF token")
         return (
             f"__Host-nexusai_csrf={credentials.csrf_token}; Path=/; "
             f"Max-Age={max_age}; Secure; SameSite=Strict"
