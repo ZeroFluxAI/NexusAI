@@ -6,8 +6,10 @@ weights.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+import json
+
 
 
 _BANDS = ("informational", "low", "moderate", "high", "critical")
@@ -86,3 +88,55 @@ def evaluate_risk_calibration(cases: Iterable[RiskBenchmarkCase]) -> RiskCalibra
         mean_signed_band_error=signed_error / count,
         confusion_matrix=tuple(tuple(row) for row in matrix),
     )
+
+
+
+def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
+    """Parse a bounded offline JSON benchmark dataset.
+
+    Expected shape: {"cases": [{"case_id": "...", "predicted_score": 42,
+    "observed_band": "moderate"}, ...]}. A direct list is also accepted.
+    """
+    if not isinstance(payload, str):
+        raise TypeError("Risk benchmark payload must be a string.")
+    if len(payload.encode("utf-8")) > 10 * 1024 * 1024:
+        raise ValueError("Risk benchmark JSON exceeds the 10 MiB limit.")
+
+    def reject_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"Duplicate JSON object key: {key!r}.")
+            result[key] = value
+        return result
+
+    try:
+        root = json.loads(payload, object_pairs_hook=reject_duplicates)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("Risk benchmark must be valid JSON.") from exc
+    if isinstance(root, Mapping):
+        cases = root.get("cases")
+    else:
+        cases = root
+    if not isinstance(cases, list) or not cases or len(cases) > 100_000:
+        raise ValueError("Risk benchmark cases must be a non-empty list of at most 100000 entries.")
+    parsed: list[RiskBenchmarkCase] = []
+    for index, value in enumerate(cases):
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Risk benchmark case {index} must be an object.")
+        try:
+            parsed.append(RiskBenchmarkCase(
+                case_id=value["case_id"],
+                predicted_score=value["predicted_score"],
+                observed_band=value["observed_band"],
+            ))
+        except KeyError as exc:
+            raise ValueError(f"Risk benchmark case {index} is missing {exc.args[0]}.") from exc
+    if len({case.case_id for case in parsed}) != len(parsed):
+        raise ValueError("Risk benchmark case_id values must be unique.")
+    return tuple(parsed)
+
+
+def evaluate_risk_calibration_json(payload: str) -> RiskCalibrationReport:
+    """Parse and evaluate a caller-supplied labeled JSON benchmark dataset."""
+    return evaluate_risk_calibration(parse_risk_benchmark_json(payload))
