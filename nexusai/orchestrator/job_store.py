@@ -380,6 +380,18 @@ class JobStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
+    def list_jobs(self, engagement_id: str, *, limit: int = 100) -> tuple[JobRecord, ...]:
+        """Return a bounded, newest-first job page for one engagement."""
+        self._validate_uuid(engagement_id, "engagement_id")
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("Job list limit must be between 1 and 1000.")
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM jobs WHERE engagement_id=? ORDER BY created_at DESC, job_id LIMIT ?",
+                (engagement_id, limit),
+            ).fetchall()
+        return tuple(self._record(row) for row in rows)
+
     def get_job(self, job_id: str) -> JobRecord:
         job_id = self._validate_uuid(job_id, "job_id")
         with self._lock:
