@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import stat
 import tempfile
 from pathlib import Path
 from typing import Callable, Protocol
@@ -65,10 +66,12 @@ def connect_database(
     if encryption_key is None:
         if os.environ.get("NEXUSAI_REQUIRE_ENCRYPTED_DB") == "1" and str(database_path) != ":memory:":
             raise EncryptedDatabaseError("Persistent metadata encryption is mandatory in this deployment.")
-        return sqlite3.connect(
+        connection = sqlite3.connect(
             str(database_path), timeout=timeout, isolation_level=None,
             check_same_thread=check_same_thread,
         )
+        connection.row_factory = sqlite3.Row
+        return connection
     key = _validate_key(encryption_key)
     driver = _sqlcipher()
     path = str(database_path)
@@ -82,7 +85,7 @@ def connect_database(
             flags |= getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(expanded, flags, 0o600)
         try:
-            if not os.path.isfile(expanded):
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise ValueError("Encrypted database path must be a regular file.")
             if os.name == "posix":
                 os.fchmod(descriptor, 0o600)
@@ -154,6 +157,8 @@ def backup_encrypted_database(
         target_connection = connect_database(temporary, encryption_key=destination_key)
         source_connection.backup(target_connection)
         _integrity_check(target_connection)
+        target_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        target_connection.execute("PRAGMA journal_mode=DELETE")
         target_connection.close()
         target_connection = None
         os.replace(temporary, target)
@@ -197,6 +202,8 @@ def rotate_encrypted_database_key(
         target_connection = connect_database(temporary, encryption_key=new_key)
         source_connection.backup(target_connection)
         _integrity_check(target_connection)
+        target_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        target_connection.execute("PRAGMA journal_mode=DELETE")
         target_connection.close()
         target_connection = None
         # Reopen with the new key before replacing the only live copy.
