@@ -32,16 +32,15 @@ class AssetRelationship:
             self.source_asset, self.target_asset, self.relationship_type, self.observation_id,
         ) for char in value):
             raise ValueError("Relationship identifiers must not contain control characters.")
-        if (
-            not isinstance(self.evidence_ids, tuple)
-            or not 1 <= len(self.evidence_ids) <= 64
-            or any(
-                not isinstance(item, str) or not item.strip() or len(item) > 128
-                or any(ord(char) < 32 for char in item)
-                for item in self.evidence_ids
-            )
-        ):
+        if not isinstance(self.evidence_ids, tuple) or not 1 <= len(self.evidence_ids) <= 64:
             raise ValueError("Relationships require 1 to 64 bounded evidence references.")
+        if any(
+            not isinstance(item, str) or not item.strip() or len(item) > 128
+            for item in self.evidence_ids
+        ):
+            raise ValueError("Relationship evidence references must be bounded non-empty strings.")
+        if any(ord(char) < 32 for item in self.evidence_ids for char in item):
+            raise ValueError("Relationship evidence references must not contain control characters.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("Relationship evidence IDs must be unique.")
 
