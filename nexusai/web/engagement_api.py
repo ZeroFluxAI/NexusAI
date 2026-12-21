@@ -7,10 +7,16 @@ driven and requires an application-specific PolicyRequest builder.
 from __future__ import annotations
 
 import json
+import ipaddress
 import secrets
+import ssl
+import stat
 import uuid
+from pathlib import Path
 from dataclasses import asdict, is_dataclass
 from http.server import BaseHTTPRequestHandler
+
+from nexusai.web.dashboard import BoundedThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from nexusai.core.models import ResourceBudget, ScopeRule
@@ -357,3 +363,45 @@ def authenticated_api_handler(
             return
 
     return Handler
+
+
+def serve_authenticated_api(
+    handler,
+    *,
+    certfile: str | Path,
+    keyfile: str | Path,
+    host: str = "127.0.0.1",
+    port: int = 8767,
+) -> None:
+    """Serve the authenticated API over TLS 1.2+ with bounded concurrency.
+
+    For internet-facing deployments, bind to loopback behind a correctly
+    configured TLS reverse proxy, or provide a dedicated certificate/key.
+    Forwarded headers are not trusted by this application.
+    """
+    if not isinstance(handler, type) or not issubclass(handler, BaseHTTPRequestHandler):
+        raise TypeError("handler must be a BaseHTTPRequestHandler subclass.")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise ValueError("API host must be an IP address literal.") from exc
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("port must be between 1 and 65535.")
+    certificate, private_key = Path(certfile), Path(keyfile)
+    for path in (certificate, private_key):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("TLS certificate and private key must be existing regular non-symlink files.")
+    if private_key.stat().st_mode & 0o077:
+        raise ValueError("TLS private key permissions must exclude group and other access.")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.options |= ssl.OP_NO_COMPRESSION
+    context.set_alpn_protocols(["http/1.1"])
+    context.load_cert_chain(certfile=str(certificate), keyfile=str(private_key))
+    server = BoundedThreadingHTTPServer((str(address), port), handler)
+    try:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        print(f"NexusAI authenticated API listening on https://{address}:{port}")
+        server.serve_forever()
+    finally:
+        server.server_close()
