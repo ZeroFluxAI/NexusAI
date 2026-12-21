@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from nexusai.core.sqlite_security import prepare_private_sqlite_path
+from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.core.encrypted_sqlite import (
     CallbackKeyProvider,
     EncryptedDatabaseError,
@@ -171,3 +171,14 @@ def test_production_path_preparation_refuses_to_create_plaintext_file(tmp_path, 
     database.execute("CREATE TABLE protected(value TEXT)")
     database.close()
     assert not path.read_bytes().startswith(b"SQLite format 3")
+
+
+
+def test_production_mode_disables_plaintext_sqlite_backup(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUSAI_ENV", "production")
+    connection = sqlite3.connect(":memory:")
+    destination = tmp_path / "plaintext-backup.sqlite"
+    with pytest.raises(ValueError, match="Plaintext SQLite backups are disabled"):
+        backup_sqlite_connection(connection, destination)
+    assert not destination.exists()
+    connection.close()
