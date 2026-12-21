@@ -114,7 +114,7 @@ def test_api_client_rejects_duplicate_json_keys_and_non_json_content_type():
             client.fetch_findings()
 
     response = FakeResponse({"results": [], "next": None})
-    response.headers["Content-Type"] = "text/html"
+    response.headers.replace_header("Content-Type", "text/html")
     fake = FakeOpener([response], requests)
     with patch("nexusai.intelligence.api_clients.build_opener", return_value=fake):
         client = DefectDojoReadOnlyClient("https://dojo.example", "token")
@@ -122,7 +122,7 @@ def test_api_client_rejects_duplicate_json_keys_and_non_json_content_type():
             client.fetch_findings()
 
 
-def test_api_client_rejects_base_url_with_path_or_invalid_port():
-    for value in ("https://dojo.example/prefix", "https://dojo.example:bad"):
+def test_api_client_rejects_base_url_path_traversal_or_invalid_port():
+    for value in ("https://dojo.example/a/../b", "https://dojo.example:bad"):
         with pytest.raises(ValueError):
             DefectDojoReadOnlyClient(value, "token")
