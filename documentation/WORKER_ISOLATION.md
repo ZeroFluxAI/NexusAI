@@ -43,11 +43,13 @@ minimum boundary; it is not evidence that a deployment has implemented it.
 - Separate worker process/container/VM from the control plane.
 - Network namespace or equivalent isolation; deny egress by default.
 - Explicit IP-and-port allowlist enforced outside the worker.
-- The supervisor resolves and validates targets before launch, then supplies only
-  canonical IP-and-port pairs to the worker's egress allowlist. Worker DNS and
-  control-plane egress are disabled; metadata, loopback, link-local, multicast
-  and reserved IPs are rejected. Destination pinning and redirect revalidation
-  are mandatory.
+- The policy decision's resolved IP addresses are persisted with the job.
+  The launch gate requires every worker egress IP to be in that approved set,
+  while the trusted adapter manifest restricts destination ports. The supervisor
+  independently enforces canonical IP-and-port pairs. Worker DNS and control-plane
+  egress are disabled; metadata, loopback, link-local, multicast and reserved IPs
+  are rejected. Destination pinning and redirect revalidation are mandatory.
+  CIDR-only requests do not produce resolved IPs and cannot authorize worker egress.
 - Read-only root filesystem and explicit, minimal mounts.
 - No host Docker socket, host PID namespace, host network or unrestricted
   host filesystem access.
