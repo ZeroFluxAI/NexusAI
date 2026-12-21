@@ -309,11 +309,17 @@ class WorkerSupervisor(Protocol):
     def start(self, worker_handle: str, spec: WorkerLaunchSpec) -> bool:
         """Start the exact executable/argv only after the runtime verifies attestation."""
 
-    def attest(self, worker_handle: str) -> IsolationAttestation:
-        """Return a signed, short-lived attestation for the launched worker."""
+    def attest(self, worker_handle: str, *, challenge: str) -> IsolationAttestation:
+        """Return a signed attestation containing the caller's one-time challenge."""
 
-    def verify_attestation(self, attestation: IsolationAttestation) -> bool:
-        """Verify signature, trusted key, supervisor identity and freshness."""
+    def verify_attestation(
+        self,
+        attestation: IsolationAttestation,
+        *,
+        worker_handle: str,
+        challenge: str,
+    ) -> bool:
+        """Verify signature, trusted key, worker binding, challenge and freshness."""
 
     def wait(
         self,
