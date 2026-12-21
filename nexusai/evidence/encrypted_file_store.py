@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import stat
 import struct
 import tempfile
@@ -55,6 +56,8 @@ class EncryptedFileBlobStore:
             os.chmod(directory, 0o700)
         self._root = directory.resolve()
         self._cipher = AESGCM(key)
+        import hashlib
+        self._key_fingerprint = hashlib.sha256(key).digest()
         self._invalid_tag = InvalidTag
         self._max_bytes = max_bytes
 
@@ -115,6 +118,81 @@ class EncryptedFileBlobStore:
             return storage_ref
         finally:
             temporary.unlink(missing_ok=True)
+
+    def _put_with_reference(self, storage_ref: str, content: bytes, media_type: str) -> None:
+        self._blob_path(storage_ref)
+        if not isinstance(content, bytes) or len(content) > self._max_bytes:
+            raise ValueError("Encrypted blob content exceeds the configured limit.")
+        if not isinstance(media_type, str) or not _MEDIA_TYPE.fullmatch(media_type):
+            raise ValueError("media_type must be a simple MIME type.")
+        media_bytes = media_type.encode("ascii")
+        if len(media_bytes) > _MAX_MEDIA_TYPE_BYTES:
+            raise ValueError("media_type exceeds the 255-byte limit.")
+        nonce = os.urandom(_NONCE_BYTES)
+        header = _HEADER.pack(_MAGIC, len(media_bytes)) + media_bytes + nonce
+        payload = header + self._cipher.encrypt(nonce, content, header)
+        destination = self._root / self._blob_path(storage_ref)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".nexusai-rotate-", suffix=".tmp", dir=self._root,
+        )
+        temporary = Path(temporary_name)
+        try:
+            if os.name == "posix":
+                os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, destination)
+            if os.name == "posix":
+                os.chmod(destination, 0o600)
+            self._fsync_directory()
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def reencrypt_to(self, destination_root: str | Path, new_key: bytes) -> "EncryptedFileBlobStore":
+        """Copy every blob to a fresh store under a new key, preserving opaque refs.
+
+        The source is never modified. Callers switch their configured root only
+        after the returned store has been verified and durably backed up.
+        """
+        if not isinstance(new_key, bytes) or len(new_key) != 32:
+            raise ValueError("New AES-256-GCM key must contain exactly 32 bytes.")
+        import hashlib
+        if hashlib.sha256(new_key).digest() == self._key_fingerprint:
+            raise ValueError("New encryption key must differ from the current key.")
+        destination = Path(destination_root).expanduser()
+        if destination.exists():
+            raise ValueError("Re-encryption destination must not already exist.")
+        resolved = destination.resolve(strict=False)
+        if resolved == self._root or resolved.is_relative_to(self._root) or self._root.is_relative_to(resolved):
+            raise ValueError("Re-encryption destination must not overlap the source store.")
+        new_store = EncryptedFileBlobStore(destination, new_key, max_bytes=self._max_bytes)
+        try:
+            for source_path in self._root.glob("*.blob"):
+                if source_path.is_symlink() or not source_path.is_file():
+                    raise ValueError("Encrypted blob directory contains an unsafe entry.")
+                storage_ref = source_path.stem
+                payload = source_path.read_bytes()
+                if len(payload) > self._max_bytes + 1024 or len(payload) < _HEADER.size + _NONCE_BYTES + 16:
+                    raise ValueError("Encrypted blob is outside the configured size bounds.")
+                magic, media_length = _HEADER.unpack(payload[:_HEADER.size])
+                if magic != _MAGIC or not 1 <= media_length <= _MAX_MEDIA_TYPE_BYTES:
+                    raise ValueError("Encrypted blob header is invalid.")
+                header_end = _HEADER.size + media_length + _NONCE_BYTES
+                header = payload[:header_end]
+                media_type = payload[_HEADER.size:_HEADER.size + media_length].decode("ascii")
+                if not _MEDIA_TYPE.fullmatch(media_type):
+                    raise ValueError("Encrypted blob media type is invalid.")
+                nonce = payload[header_end - _NONCE_BYTES:header_end]
+                plaintext = self._cipher.decrypt(nonce, payload[header_end:], header)
+                new_store._put_with_reference(storage_ref, plaintext, media_type)
+                if new_store.get(storage_ref) != plaintext:
+                    raise ValueError("Re-encrypted blob verification failed.")
+            return new_store
+        except Exception:
+            shutil.rmtree(new_store._root, ignore_errors=True)
+            raise
 
     def get(self, storage_ref: str) -> bytes:
         path = self._root / self._blob_path(storage_ref)
