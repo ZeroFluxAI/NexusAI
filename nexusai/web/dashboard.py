@@ -232,7 +232,7 @@ def _handler(token: str | None):
                 if len(raw_body) != length:
                     self._json(400, {"error": "incomplete_request_body"})
                     return
-                payload = json.loads(raw_body)
+                payload = json.loads(raw_body.decode("utf-8"), object_pairs_hook=_strict_object, parse_constant=_reject_json_constant)
                 if not isinstance(payload, dict):
                     raise ValueError("request body must be an object")
                 tool_id, output_format, content = payload.get("tool_id"), payload.get("format"), payload.get("content")
