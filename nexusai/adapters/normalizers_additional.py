@@ -181,3 +181,17 @@ def normalize_sbom_json(
             "informational", "unknown", f"{name}@{version}", purl or (), package,
         ))
     return tuple(out)
+
+
+def normalize_generic_jsonl(
+    tool_id: str, content: str, *, max_bytes: int = 10 * 1024 * 1024,
+    max_records: int = 100_000,
+) -> tuple[ToolObservation, ...]:
+    """Normalize bounded JSONL using the conservative generic JSON mapper."""
+    records = parse_jsonl(content, max_bytes=max_bytes, max_records=max_records)
+    if not records:
+        return ()
+    return normalize_generic_json(
+        tool_id, json.dumps(records, ensure_ascii=False), max_bytes=max_bytes,
+        max_records=max_records,
+    )
