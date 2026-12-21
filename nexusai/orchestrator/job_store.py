@@ -457,6 +457,74 @@ class JobStore:
             return False
         return current == authorization
 
+    def record_runtime_event(
+        self,
+        job_id: str,
+        event_type: str,
+        *,
+        actor: str,
+        payload_digest: str,
+    ) -> JobEvent:
+        """Append an allowlisted worker lifecycle event to the durable hash chain."""
+        job_id = self._validate_uuid(job_id, "job_id")
+        allowed_events = {
+            "worker.attested",
+            "worker.started",
+            "worker.completed",
+            "worker.output_captured",
+            "worker.observation_linked",
+            "worker.termination_confirmed",
+        }
+        if event_type not in allowed_events:
+            raise ValueError("Runtime event type is not allowlisted.")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        self._validate_digest(payload_digest)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                status = JobStatus(row["status"])
+                if event_type == "worker.observation_linked":
+                    if status not in _TERMINAL:
+                        raise InvalidTransition("Observation linkage requires a terminal job.")
+                elif status != JobStatus.RUNNING:
+                    raise InvalidTransition("Worker lifecycle events require a running job.")
+                self._append_event(
+                    engagement_id=row["engagement_id"],
+                    job_id=job_id,
+                    event_type=event_type,
+                    actor=actor,
+                    correlation_id=job_id,
+                    payload_digest=payload_digest.lower(),
+                    occurred_at=now,
+                )
+                event = self._connection.execute(
+                    "SELECT * FROM job_events WHERE sequence=last_insert_rowid()"
+                ).fetchone()
+                self._connection.execute("COMMIT")
+                return JobEvent(
+                    sequence=event["sequence"],
+                    event_id=event["event_id"],
+                    engagement_id=event["engagement_id"],
+                    job_id=event["job_id"],
+                    event_type=event["event_type"],
+                    actor=event["actor"],
+                    occurred_at=event["occurred_at"],
+                    correlation_id=event["correlation_id"],
+                    payload_digest=event["payload_digest"],
+                    previous_event_digest=event["previous_event_digest"],
+                    event_digest=event["event_digest"],
+                )
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
     def authorize_job(
         self,
         job_id: str,
