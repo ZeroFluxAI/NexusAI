@@ -369,7 +369,15 @@ class JobStore:
             raise InvalidTransition("Persisted policy authorization has expired.")
         return DispatchAuthorization(
             job_id=row["job_id"],
+            engagement_id=row["engagement_id"],
+            capability_id=row["capability_id"],
             request_digest=row["request_digest"],
+            budget=ResourceBudget(
+                timeout_seconds=row["timeout_seconds"],
+                max_operations=row["max_operations"],
+                max_output_bytes=row["max_output_bytes"],
+                max_concurrency=row["max_concurrency"],
+            ),
             policy_decision_id=row["policy_decision_id"],
             policy_version=row["policy_version"],
             policy_expires_at=expires_at,
