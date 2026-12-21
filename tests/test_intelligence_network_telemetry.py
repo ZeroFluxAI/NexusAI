@@ -113,3 +113,10 @@ def test_jsonl_rejects_non_object_invalid_and_oversized_lines():
         list(iter_jsonl_records(["{"]))
     with pytest.raises(ValueError, match="exceeds 1 MiB"):
         list(iter_jsonl_records([" " * (1_048_577)]))
+
+
+def test_suricata_jsonl_importer_normalizes_multiple_flow_records():
+    rows = [json.dumps(eve_record()), json.dumps(eve_record(flow_id=586497171462736))]
+    parsed = parse_suricata_eve_jsonl(rows, max_records=2)
+    assert len(parsed) == 2
+    assert all(item.source == "suricata.eve" for item in parsed)
