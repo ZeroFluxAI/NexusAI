@@ -23,6 +23,7 @@ NetworkPolicyResolver = Callable[
 MountResolver = Callable[
     [DispatchAuthorization, Mapping[str, object]], tuple[FilesystemMount, ...],
 ]
+ParameterBinder = Callable[[Mapping[str, object], tuple[str, ...], tuple[str, ...]], Mapping[str, object]]
 TargetExtractor = Callable[[Mapping[str, object]], tuple[str, ...]]
 OperationExtractor = Callable[[Mapping[str, object]], tuple[str, ...]]
 
@@ -40,6 +41,7 @@ class WorkerAdapterProfile:
     limits: WorkerLimits
     network_policy_resolver: NetworkPolicyResolver
     mount_resolver: MountResolver
+    parameter_binder: ParameterBinder
     target_extractor: TargetExtractor
     operation_extractor: OperationExtractor
     environment_names: tuple[str, ...] = ()
@@ -58,7 +60,8 @@ class WorkerAdapterProfile:
             raise TypeError("limits must be an administrator-defined WorkerLimits.")
         if (
             not callable(self.network_policy_resolver) or not callable(self.mount_resolver)
-            or not callable(self.target_extractor) or not callable(self.operation_extractor)
+            or not callable(self.parameter_binder) or not callable(self.target_extractor)
+            or not callable(self.operation_extractor)
         ):
             raise TypeError("Trusted network, mount, target and operation resolvers are required.")
         if not isinstance(self.environment_names, tuple) or len(self.environment_names) > 64:
@@ -120,11 +123,11 @@ def build_worker_launch_spec(
     if authorization.request_ref is None:
         raise ValueError("Dispatch authorization has no encrypted request reference.")
     request_payload = coordinator.load_request_payload(job_id)
-    parameters = request_payload.get("parameters")
+    raw_parameters = request_payload.get("parameters")
     targets = request_payload.get("targets")
     operations = request_payload.get("operations")
     if (
-        not isinstance(parameters, Mapping)
+        not isinstance(raw_parameters, Mapping)
         or not isinstance(targets, list) or not 1 <= len(targets) <= 256
         or not isinstance(operations, list) or not 1 <= len(operations) <= 64
     ):
@@ -137,6 +140,11 @@ def build_worker_launch_spec(
     ):
         raise ValueError("Administrator adapter profile does not match durable job authorization.")
 
+    parameters = profile.parameter_binder(
+        raw_parameters, tuple(targets), tuple(operations),
+    )
+    if not isinstance(parameters, Mapping):
+        raise TypeError("Administrator parameter binder must return a mapping.")
     authorized_targets = set(targets)
     authorized_operations = set(operations)
     used_targets = profile.target_extractor(parameters)
