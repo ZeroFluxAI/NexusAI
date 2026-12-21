@@ -144,6 +144,7 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
             object_records.append((node_id, item))
 
     signals: list[DomainSignal] = []
+    seen_trust_edges: dict[tuple[str, str, str], tuple[bool, bool, bool]] = {}
     for node_id, (asset_key, node_type, properties) in sorted(nodes.items()):
         display = next(
             (value for key in ("name", "Name", "samaccountname", "distinguishedname")
@@ -443,7 +444,15 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                     ((owner_id, target_domain_id),) if direction == "outbound" else
                     ((owner_id, target_domain_id), (target_domain_id, owner_id))
                 )
+                trust_signature = (transitive, sid_filtering, tgt_delegation)
                 for edge_direction_index, (source_id, destination_id) in enumerate(edge_directions):
+                    trust_key = (source_id, destination_id, trust_type)
+                    previous_signature = seen_trust_edges.get(trust_key)
+                    if previous_signature is not None:
+                        if previous_signature != trust_signature:
+                            raise ValueError("Conflicting duplicate SharpHound domain trust records.")
+                        continue
+                    seen_trust_edges[trust_key] = trust_signature
                     if len(signals) >= MAX_SIGNALS:
                         raise ValueError("SharpHound normalized signal count exceeds 100000.")
                     edge_hash = hashlib.sha256(
