@@ -33,6 +33,22 @@ class JobCoordinator:
         self._policy = policy_engine
         self._jobs = job_store
         self._request_store = request_store
+        self._authorization_guard = None
+
+    def set_authorization_guard(self, guard) -> None:
+        if not callable(guard):
+            raise TypeError("authorization guard must be callable.")
+        if self._authorization_guard is not None and self._authorization_guard is not guard:
+            raise ValueError("An authorization guard is already configured.")
+        self._authorization_guard = guard
+
+    def _authorization_permitted(self, job: JobRecord) -> bool:
+        if self._authorization_guard is None:
+            return True
+        try:
+            return self._authorization_guard(job) is True
+        except Exception:
+            return False
 
     @property
     def request_storage_ready(self) -> bool:
@@ -52,6 +68,7 @@ class JobCoordinator:
         if (
             payload.get("engagement_id") != job.engagement_id
             or payload.get("actor") != job.requested_by
+            or payload.get("actor_role") != job.requested_by_role
             or payload.get("actor_authenticated") is not True
             or payload.get("capability_id") != job.capability_id
             or payload.get("adapter_id") != job.adapter_id
@@ -100,6 +117,7 @@ class JobCoordinator:
                 capability_version=request.capability.version,
                 capability_risk_level=request.capability.risk_level,
                 requested_by=request.actor,
+                requested_by_role=request.actor_role,
                 request_digest=request.request_digest,
                 budget=request.budget,
                 idempotency_key=idempotency_key,
@@ -152,7 +170,10 @@ class JobCoordinator:
         return self._jobs.get_job(job_id)
 
     def start(self, job_id: str, *, actor: str) -> JobRecord:
-        """Move an authorized job to running only with a fresh policy lease."""
+        """Move an authorized job to running only with a fresh lease and membership."""
+        job = self._jobs.get_job(job_id)
+        if actor != job.requested_by or not self._authorization_permitted(job):
+            raise InvalidTransition("Current engagement membership no longer authorizes this job.")
         return self._jobs.start_job(
             job_id, actor=actor, policy_version=self._policy.policy_version
         )
@@ -168,6 +189,9 @@ class JobCoordinator:
         this snapshot is not a substitute for continuous cancellation/lease
         enforcement.
         """
+        job = self._jobs.get_job(job_id)
+        if not self._authorization_permitted(job):
+            raise InvalidTransition("Current engagement membership no longer authorizes dispatch.")
         return self._jobs.get_dispatch_authorization(
             job_id, policy_version=self._policy.policy_version
         )
@@ -176,6 +200,12 @@ class JobCoordinator:
         self, authorization: DispatchAuthorization
     ) -> bool:
         """Verify a dispatch snapshot still exactly matches live durable state."""
+        try:
+            job = self._jobs.get_job(authorization.job_id)
+        except KeyError:
+            return False
+        if not self._authorization_permitted(job):
+            return False
         return self._jobs.verify_dispatch_authorization(
             authorization, policy_version=self._policy.policy_version
         )
@@ -195,6 +225,12 @@ class JobCoordinator:
 
     def execution_guard(self, job_id: str, *, actor: str) -> bool:
         """Adapters must poll this guard and stop when it returns False."""
+        try:
+            job = self._jobs.get_job(job_id)
+        except KeyError:
+            return False
+        if actor != job.requested_by or not self._authorization_permitted(job):
+            return False
         return self._jobs.check_execution_guard(
             job_id, actor=actor, policy_version=self._policy.policy_version
         )
