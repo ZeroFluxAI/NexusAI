@@ -79,3 +79,32 @@ def test_command_builder_does_not_execute_processes(monkeypatch):
     monkeypatch.setattr(subprocess, "run", forbidden)
     command = EXECUTABLE_ADAPTERS.build("nmap", {"target": "example.org"})
     assert command.argv[-1] == "example.org"
+
+
+
+def test_web_adapters_reject_paths_queries_nonstandard_ports_and_metadata_hosts():
+    for value in (
+        "https://example.org/admin",
+        "https://example.org/?token=secret",
+        "https://example.org:8443",
+        "https://169.254.169.254",
+    ):
+        with pytest.raises(AdapterInputError):
+            EXECUTABLE_ADAPTERS.build("httpx", {"url": value})
+
+
+def test_schemathesis_accepts_safe_schema_path_and_emits_collected_junit_file():
+    command = EXECUTABLE_ADAPTERS.build(
+        "schemathesis", {"schema_url": "https://example.org/openapi.json"}
+    )
+    assert "--report-junit-path" in command.argv
+    assert "/output/schemathesis.xml" in command.argv
+    with pytest.raises(AdapterInputError):
+        EXECUTABLE_ADAPTERS.build(
+            "schemathesis", {"schema_url": "https://example.org/../private.yaml"}
+        )
+
+
+def test_nmap_explicit_port_range_is_capped():
+    with pytest.raises(AdapterInputError, match="1000 explicit ports"):
+        EXECUTABLE_ADAPTERS.build("nmap", {"target": "example.org", "ports": "1-1001"})
