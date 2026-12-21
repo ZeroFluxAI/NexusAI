@@ -21,7 +21,7 @@ from nexusai.intelligence.domain_signals import (
 MAX_REPORT_BYTES = 50 * 1024 * 1024
 MAX_RESULTS = 100_000
 MAX_CONTROLS_PER_RESOURCE = 10_000
-_STATUSES = {"failed", "passed", "skipped", "excluded"}
+_STATUSES = {"failed", "passed", "skipped", "excluded", "irrelevant", "error", "unknown", ""}
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -84,9 +84,10 @@ def parse_kubescape_json(payload: str) -> tuple[DomainSignal, ...]:
     for result_index, result_value in enumerate(results):
         result = _object(result_value, f"results[{result_index}]")
         raw_resource = _object(result.get("rawResource", {}), f"results[{result_index}].rawResource")
-        resource_id = _text(raw_resource.get("resourceID"), "rawResource.resourceID", 256)
+        resource_id = _text(result.get("resourceID"), "result.resourceID", 256)
+        raw_resource_id = _text(raw_resource.get("resourceID"), "rawResource.resourceID", 256)
         if not resource_id:
-            resource_id = _text(result.get("resourceID"), "result.resourceID", 256)
+            resource_id = raw_resource_id
         if not resource_id:
             resource_id = f"result-{result_index}"
         controls = result.get("controls", [])
@@ -96,14 +97,19 @@ def parse_kubescape_json(payload: str) -> tuple[DomainSignal, ...]:
             control = _object(control_value, f"controls[{control_index}]")
             control_id = _text(control.get("controlID"), "control.controlID", 128, required=True)
             name = _text(control.get("name"), "control.name", 256, required=True)
-            status = _text(control.get("status"), "control.status", 32, required=True).casefold()
+            status_value = control.get("status")
+            if isinstance(status_value, Mapping):
+                status_info = status_value
+                status = _text(status_info.get("status", ""), "control.status.status", 32).casefold()
+            else:
+                status = _text(status_value, "control.status", 32, required=True).casefold()
+                status_info = _object(control.get("statusInfo", {}), "control.statusInfo")
             if status not in _STATUSES:
                 raise ValueError(f"Unsupported Kubescape control status {status!r}.")
             if status != "failed":
                 continue
-            status_info = _object(control.get("statusInfo", {}), "control.statusInfo")
-            detail = _text(status_info.get("info"), "control.statusInfo.info", 400)
-            sub_status = _text(status_info.get("subStatus"), "control.statusInfo.subStatus", 128)
+            detail = _text(status_info.get("info"), "control.status.info", 400)
+            sub_status = _text(status_info.get("subStatus"), "control.status.subStatus", 128)
             signal_hash = hashlib.sha256(
                 f"{digest}:{resource_id}:{control_id}:{control_index}".encode()
             ).hexdigest()
@@ -111,6 +117,7 @@ def parse_kubescape_json(payload: str) -> tuple[DomainSignal, ...]:
                 ("control_id", control_id),
                 ("control_status", status),
                 ("resource_id", resource_id),
+                ("raw_resource_id", raw_resource_id),
                 ("sub_status", sub_status),
                 ("kubescape_version", kubescape_version),
                 ("format_version", format_version),
