@@ -25,6 +25,10 @@ class DispatchAuthorization:
     job_id: str
     engagement_id: str
     capability_id: str
+    adapter_id: str
+    adapter_version: str
+    capability_version: str
+    risk_level: RiskLevel
     request_digest: str
     budget: ResourceBudget
     policy_decision_id: str
@@ -41,8 +45,12 @@ class DispatchAuthorization:
                 UUID(self.approval_id)
         except (ValueError, TypeError, AttributeError) as exc:
             raise WorkerContractError("Dispatch authorization IDs must be UUIDs.") from exc
-        if not isinstance(self.capability_id, str) or not self.capability_id.strip():
-            raise WorkerContractError("Capability ID is required.")
+        if any(not isinstance(value, str) or not value.strip() for value in (
+            self.capability_id, self.adapter_id, self.adapter_version, self.capability_version
+        )):
+            raise WorkerContractError("Capability and adapter identity/version fields are required.")
+        if not isinstance(self.risk_level, RiskLevel):
+            raise WorkerContractError("Authorized risk level must be a RiskLevel.")
         if not isinstance(self.budget, ResourceBudget):
             raise WorkerContractError("Dispatch budget must come from the durable job record.")
         if not isinstance(self.request_digest, str) or len(self.request_digest) != 64:
@@ -76,6 +84,10 @@ def _authorization_is_fresh(
         authorization.job_id == spec.job_id
         and authorization.engagement_id == spec.engagement_id
         and authorization.capability_id == spec.capability_id
+        and authorization.adapter_id == spec.adapter_id
+        and authorization.adapter_version == spec.adapter_version
+        and authorization.capability_version == spec.capability_version
+        and authorization.risk_level == spec.risk_level
         and authorization.request_digest == spec.request_digest
         and authorization.budget == spec.budget
         and authorization.policy_version == current_policy_version
