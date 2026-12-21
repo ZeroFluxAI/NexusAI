@@ -308,6 +308,14 @@ These functions parse caller-supplied exports and return immutable typed signals
 The example does not launch scanners, collect cloud data, access Kubernetes,
 or remediate resources.
 
+## Automated security checks
+
+- CI runs the Python test matrix on 3.11, 3.12, and 3.13.
+- Ruff checks intelligence modules, intelligence tests, and offline integration tests.
+- Bandit runs high-severity static security checks over the intelligence package.
+- API client tests use mocked HTTP responses; no live API credentials or remote
+  services are required for CI.
+
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
 - Multiple observations from one source do not count as independent sourcing.
