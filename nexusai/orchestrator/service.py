@@ -140,7 +140,7 @@ class JobCoordinator:
                 requested_by=request.actor,
                 requested_by_role=request.actor_role,
                 request_digest=request.request_digest,
-                scope_digest=self.scope_digest(scope_rules),
+                scope_digest=self.scope_digest(tuple(rules)),
                 budget=request.budget,
                 idempotency_key=idempotency_key,
                 job_id=candidate_job_id,
