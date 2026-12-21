@@ -451,7 +451,7 @@ def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
     }
 
     def opaque(kind: str, account: str, identifier: str) -> str:
-        digest = hashlib.sha256(f"aws:{account}:{kind}:{identifier}".encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(f"aws:{account}:{kind}:{identifier}".encode()).hexdigest()
         return f"aws:{kind}:{digest}"
 
     for index, event in enumerate(events, 1):
