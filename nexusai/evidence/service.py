@@ -95,7 +95,7 @@ class EvidenceCatalog:
         if path != ":memory:":
             expanded = Path(path).expanduser()
             expanded.parent.mkdir(parents=True, exist_ok=True)
-            path = prepare_private_sqlite_path(expanded)
+            path = prepare_private_sqlite_path(expanded, encrypted=encryption_key is not None)
         self._database_path = path
         self._encryption_key = encryption_key
         self._db = connect_database(
