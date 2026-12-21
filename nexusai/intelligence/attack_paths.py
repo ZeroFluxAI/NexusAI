@@ -6,6 +6,7 @@ by a caller and retain their observation/evidence provenance.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -69,10 +70,10 @@ def analyze_evidence_backed_attack_paths(
         sources = tuple(sorted({source_by_observation_id[item] for item in path.observation_ids}))
         independently_sourced = len(sources) > 1
         evidence_strength = "multi-source" if independently_sourced else "single-source"
-        identity = "|".join((
-            *path.assets, *path.relationship_types,
-            *path.observation_ids, *path.evidence_ids,
-        ))
+        identity = json.dumps(
+            [path.assets, path.relationship_types, path.observation_ids, path.evidence_ids],
+            ensure_ascii=False, separators=(",", ":"),
+        )
         path_id = "nexusai-path:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()
         candidates.append(AttackPathCandidate(
             path_id=path_id,
