@@ -25,6 +25,7 @@ Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEG
 - [x] Add hash-chained in-memory audit ledger and require an audit recorder for allow decisions.
 - [ ] Integrate trusted authentication, durable policy/approval/audit storage, and concurrency-safe authorization leases.
 - [x] Add evidence metadata catalog, immutable SHA-256/size verification, review gates, and protected blob-store interface (no concrete encrypted backend included).
+- [x] Add evidence-backed finding transition primitives, independent validator requirements, and transition history digests (in-memory only).
 - [ ] Implement a concrete encrypted blob backend, retention/export controls, and end-to-end evidence provenance.
 - [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
 - [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
