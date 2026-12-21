@@ -78,8 +78,10 @@ No production supervisor is currently shipped.
 - [ ] Report export validation and access-control tests.
 
 ### 6. Validation and release
-- [x] Unit tests and Python 3.11/3.12/3.13 CI for the currently implemented
+- [x] Baseline unit tests and Python 3.11/3.12/3.13 CI passed for the earlier
       catalog, normalizers, CLI and reporting code.
+- [ ] Run the complete updated suite, including new import/dashboard tests, on
+      the current Phase 1 branch.
 - [ ] Run the complete test suite across supported Python versions after each
       adapter/runtime change.
 - [ ] Adapter contract and integration tests against pinned disposable tools.
