@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 from threading import RLock
 from typing import Callable, Mapping
 
-from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
+from nexusai.adapters.executable import EXECUTABLE_ADAPTERS\nfrom nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
 from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.evidence.encrypted_file_store import EncryptedFileBlobStore
 from nexusai.runtime.contracts import (
@@ -177,6 +177,8 @@ class PodmanWorkerSupervisor:
     def provision(self, spec: WorkerLaunchSpec) -> str:
         if not isinstance(spec, WorkerLaunchSpec):
             raise TypeError("spec must be a WorkerLaunchSpec.")
+        if EXECUTABLE_ADAPTERS.executable_for(spec.adapter_id) != spec.executable:
+            raise PodmanSupervisorError("Worker executable does not match the curated adapter registry.")
         if not self._ceiling.permits(spec.limits, spec.budget):
             raise PodmanSupervisorError("Worker request exceeds the supervisor's host resource ceiling.")
         if spec.network.allowed_destinations or spec.network.allow_dns or spec.network.allow_control_plane:
