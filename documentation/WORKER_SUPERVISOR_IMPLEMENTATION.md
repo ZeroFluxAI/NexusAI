@@ -11,8 +11,10 @@ applied or verified.
 
 - Accept only immutable WorkerLaunchSpec values that have passed the
   administrator-controlled AdapterManifestRegistry.
-- Provision a dormant worker. Container creation must not run the adapter
-  entrypoint, lifecycle hooks or user-supplied command.
+- Provision a dormant worker atomically. If provisioning fails or cannot
+  return a valid opaque handle, clean up every partial resource before raising.
+  Container creation must not run the adapter entrypoint, lifecycle hooks or
+  user-supplied command.
 - Bind each worker handle to exactly one job ID, engagement ID, spec digest,
   image digest, supervisor identity and one-time challenge.
 - Sign short-lived isolation attestations with a deployment-controlled key.
