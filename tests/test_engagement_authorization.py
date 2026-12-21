@@ -247,3 +247,27 @@ def test_engagement_service_rejects_malformed_trusted_issuer_url(tmp_path):
         )
     jobs.close()
     store.close()
+
+
+def test_job_read_and_cancel_reject_forged_principal_and_enforce_membership(tmp_path):
+    store, _, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    submission = service.submit(principal("operator-1"), request)
+    job_id = submission.job.job_id
+    forged = AuthenticatedPrincipal(
+        subject="operator-1", issuer="https://identity.example.test",
+        authentication_context="mfa", authenticated=True,
+    )
+    with pytest.raises(EngagementAccessDenied, match="verified authenticated"):
+        service.get_job(forged, job_id)
+    with pytest.raises(EngagementAccessDenied, match="verified authenticated"):
+        service.cancel_job(forged, job_id)
+    store.add_member(engagement_id, "viewer-2", "viewer", actor="owner-1")
+    with pytest.raises(EngagementAccessDenied):
+        service.cancel_job(principal("viewer-2"), job_id)
+    cancelled = service.cancel_job(principal("operator-1"), job_id)
+    assert cancelled.status.value == "cancelled"
+    with pytest.raises(EngagementAccessDenied, match="not available"):
+        service.get_job(principal("stranger"), job_id)
+    jobs.close()
+    store.close()
