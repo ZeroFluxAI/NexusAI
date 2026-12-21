@@ -52,10 +52,14 @@ def analyze_evidence_backed_attack_paths(
         raise TypeError("source_by_observation_id must be a mapping.")
     if len(relationships) > MAX_RELATIONSHIPS:
         raise ValueError(f"Attack-path input exceeds {MAX_RELATIONSHIPS} relationships.")
-    if not isinstance(start_assets, Sequence) or isinstance(start_assets, (str, bytes)) or len(start_assets) > MAX_START_TARGETS:
-        raise ValueError(f"start_assets must be a bounded sequence of at most {MAX_START_TARGETS} identifiers.")
-    if not isinstance(target_assets, Sequence) or isinstance(target_assets, (str, bytes)) or len(target_assets) > MAX_START_TARGETS:
-        raise ValueError(f"target_assets must be a bounded sequence of at most {MAX_START_TARGETS} identifiers.")
+    if not isinstance(start_assets, Sequence) or isinstance(start_assets, (str, bytes)):
+        raise TypeError("start_assets must be a sequence, not a string.")
+    if len(start_assets) > MAX_START_TARGETS:
+        raise ValueError(f"start_assets exceeds {MAX_START_TARGETS} identifiers.")
+    if not isinstance(target_assets, Sequence) or isinstance(target_assets, (str, bytes)):
+        raise TypeError("target_assets must be a sequence, not a string.")
+    if len(target_assets) > MAX_START_TARGETS:
+        raise ValueError(f"target_assets exceeds {MAX_START_TARGETS} identifiers.")
     if len(source_by_observation_id) > MAX_RELATIONSHIPS:
         raise ValueError(f"Source mapping exceeds {MAX_RELATIONSHIPS} entries.")
     edges_list = []
