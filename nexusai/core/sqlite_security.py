@@ -24,7 +24,6 @@ def prepare_private_sqlite_path(value: str | Path) -> str:
     return str(path)
 
 
-
 def backup_sqlite_connection(
     connection: "sqlite3.Connection",
     destination: str | Path,
@@ -37,7 +36,6 @@ def backup_sqlite_connection(
     committed WAL content. The destination is replaced only after integrity
     verification succeeds. The backup remains plaintext SQLite data.
     """
-    import sqlite3
     import tempfile
 
     target = Path(destination).expanduser()
