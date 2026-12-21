@@ -1,0 +1,144 @@
+"""Bridge curated executable argv builders to authorized isolated worker specs."""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from nexusai.adapters.executable import (
+    EXECUTABLE_ADAPTERS, AdapterCommand, ExecutableAdapterRegistry,
+)
+from nexusai.core.models import RiskLevel
+from nexusai.orchestrator.service import JobCoordinator
+from nexusai.runtime.contracts import (
+    FilesystemMount, NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits,
+)
+from nexusai.runtime.dispatch_gate import DispatchAuthorization
+from nexusai.runtime.dispatcher import DispatchOutcome, WorkerDispatcher
+
+
+NetworkPolicyResolver = Callable[
+    [DispatchAuthorization, Mapping[str, object]], NetworkEgressPolicy,
+]
+MountResolver = Callable[
+    [DispatchAuthorization, Mapping[str, object]], tuple[FilesystemMount, ...],
+]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerAdapterProfile:
+    """Administrator-owned runtime profile for one executable adapter."""
+
+    tool_id: str
+    adapter_id: str
+    adapter_version: str
+    capability_id: str
+    capability_version: str
+    image_digest: str
+    limits: WorkerLimits
+    network_policy_resolver: NetworkPolicyResolver
+    mount_resolver: MountResolver
+    environment_names: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field in (
+            "tool_id", "adapter_id", "adapter_version",
+            "capability_id", "capability_version", "image_digest",
+        ):
+            value = getattr(self, field)
+            if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                raise ValueError(f"{field} must be a bounded non-empty string.")
+        if not self.image_digest.startswith("sha256:") or len(self.image_digest) != 71:
+            raise ValueError("image_digest must be a pinned sha256 image digest.")
+        if not isinstance(self.limits, WorkerLimits):
+            raise TypeError("limits must be an administrator-defined WorkerLimits.")
+        if not callable(self.network_policy_resolver) or not callable(self.mount_resolver):
+            raise TypeError("Trusted network and mount resolvers are required.")
+        if not isinstance(self.environment_names, tuple) or len(self.environment_names) > 64:
+            raise ValueError("environment_names must be a bounded immutable tuple.")
+
+
+def build_worker_launch_spec(
+    coordinator: JobCoordinator,
+    *,
+    job_id: str,
+    profile: WorkerAdapterProfile,
+    parameters: Mapping[str, object],
+    adapter_registry: ExecutableAdapterRegistry = EXECUTABLE_ADAPTERS,
+) -> WorkerLaunchSpec:
+    """Build a worker spec only from durable authorization and admin profiles.
+
+    Caller-controlled parameters are passed solely to the narrow shell-free
+    executable builder. They cannot select executable, image, mounts, egress,
+    environment names, adapter versions, or resource ceilings.
+    """
+    if not isinstance(coordinator, JobCoordinator):
+        raise TypeError("coordinator must be the trusted JobCoordinator.")
+    if not isinstance(profile, WorkerAdapterProfile):
+        raise TypeError("profile must be an administrator-owned WorkerAdapterProfile.")
+    if not isinstance(adapter_registry, ExecutableAdapterRegistry):
+        raise TypeError("adapter_registry must be an ExecutableAdapterRegistry.")
+    if not isinstance(parameters, Mapping):
+        raise TypeError("parameters must be a mapping.")
+    authorization = coordinator.dispatch_authorization(job_id)
+    if not isinstance(authorization, DispatchAuthorization):
+        raise ValueError("Durable job authorization is missing or invalid.")
+    if (
+        authorization.adapter_id != profile.adapter_id
+        or authorization.adapter_version != profile.adapter_version
+        or authorization.capability_id != profile.capability_id
+        or authorization.capability_version != profile.capability_version
+    ):
+        raise ValueError("Administrator adapter profile does not match durable job authorization.")
+
+    command: AdapterCommand = adapter_registry.build(profile.tool_id, parameters)
+    network = profile.network_policy_resolver(authorization, parameters)
+    mounts = profile.mount_resolver(authorization, parameters)
+    if not isinstance(network, NetworkEgressPolicy):
+        raise TypeError("Network resolver must return a validated NetworkEgressPolicy.")
+    if not isinstance(mounts, tuple) or any(not isinstance(item, FilesystemMount) for item in mounts):
+        raise TypeError("Mount resolver must return a tuple of validated FilesystemMount values.")
+    network_addresses = {item.address for item in network.allowed_destinations}
+    if not network_addresses.issubset(set(authorization.approved_addresses)):
+        raise ValueError("Resolved worker egress exceeds durable policy-approved addresses.")
+    if profile.limits.timeout_seconds > authorization.budget.timeout_seconds:
+        raise ValueError("Administrator worker timeout exceeds the durable job budget.")
+    if profile.limits.output_bytes > authorization.budget.max_output_bytes:
+        raise ValueError("Administrator worker output ceiling exceeds the durable job budget.")
+
+    return WorkerLaunchSpec(
+        job_id=authorization.job_id,
+        engagement_id=authorization.engagement_id,
+        request_digest=authorization.request_digest,
+        adapter_id=authorization.adapter_id,
+        adapter_version=authorization.adapter_version,
+        capability_version=authorization.capability_version,
+        capability_id=authorization.capability_id,
+        risk_level=authorization.risk_level,
+        executable=command.executable,
+        argv=command.argv,
+        image_digest=profile.image_digest,
+        limits=profile.limits,
+        budget=authorization.budget,
+        mounts=mounts,
+        network=network,
+        environment_names=profile.environment_names,
+    )
+
+
+def dispatch_tool_job(
+    dispatcher: WorkerDispatcher,
+    coordinator: JobCoordinator,
+    *,
+    job_id: str,
+    profile: WorkerAdapterProfile,
+    parameters: Mapping[str, object],
+    adapter_registry: ExecutableAdapterRegistry = EXECUTABLE_ADAPTERS,
+) -> DispatchOutcome:
+    """Build a policy-bound launch spec and hand it to the isolated dispatcher."""
+    if not isinstance(dispatcher, WorkerDispatcher):
+        raise TypeError("dispatcher must be the trusted WorkerDispatcher.")
+    spec = build_worker_launch_spec(
+        coordinator, job_id=job_id, profile=profile, parameters=parameters,
+        adapter_registry=adapter_registry,
+    )
+    return dispatcher.dispatch(spec)
