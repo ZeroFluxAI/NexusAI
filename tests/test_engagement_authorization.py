@@ -429,6 +429,9 @@ def test_designated_approver_inbox_and_membership_revocation(tmp_path):
     )
     inbox = service.list_pending_approvals(principal("reviewer-1"))
     assert [item.approval_id for item in inbox] == [approval.approval_id]
+    assert inbox[0].request_summary["capability_id"] == "network.scan"
+    assert inbox[0].request_summary["targets"] == ["example.com"]
+    assert "parameters" in inbox[0].request_summary
     assert service.list_pending_approvals(principal("operator-1")) == ()
 
     service.decide_approval(
