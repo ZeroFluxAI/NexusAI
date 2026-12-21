@@ -21,6 +21,7 @@ See [Architecture](documentation/ARCHITECTURE.md), [Security Model](documentatio
 Core platform contracts:
 - [Core Domain Model](documentation/CORE_DOMAIN_MODEL.md)
 - [Adapter Contract](documentation/ADAPTER_CONTRACT.md)
+- [Isolated Worker Boundary](documentation/WORKER_ISOLATION.md)
 - [Policy Engine Specification](documentation/POLICY_ENGINE_SPEC.md)
 - [Evidence and Finding Lifecycle](documentation/EVIDENCE_AND_FINDINGS.md)
 - [JSON Schemas](nexusai/schemas/)
@@ -31,7 +32,7 @@ Core platform contracts:
 - [Observation Ingestion](nexusai/observations/README.md)
 - [Pentest-AI Integration Review](documentation/PENTEST_AI_INTEGRATION_REVIEW.md)
 - [Deep Eye Integration Review](documentation/DEEP_EYE_INTEGRATION_REVIEW.md)
-- [HexStrike AI Integration Review](documentation/HEXSTRIKE_AI_INTEGRATION_REVIEW.md)
+- [HexStrike AI Integration Review](documentation/HEXSTRIKE_INTEGRATION_REVIEW.md)
 - [ARTEX Integration Review](documentation/ARTEX_INTEGRATION_REVIEW.md)
 - [Policy Package](nexusai/policy/README.md)
 
@@ -42,4 +43,20 @@ Their original licences and notices remain applicable.
 
 ## Development status
 
-Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. The initial default-deny policy evaluator, in-memory audit ledger, SQLite-backed job store, policy-to-job coordinator, evidence metadata service, evidence-backed finding lifecycle, and untrusted observation ingestion are implemented as core primitives. Jobs cannot enter authorized/running states through generic transitions; authorization is bound to a fresh policy decision and execution lease. The coordinator is not yet wired to a worker or adapter dispatcher, and the evidence service requires a concrete encrypted blob backend. Eleven JSON Schemas are provided; all pass JSON syntax parsing, while formal schema meta-validation and runtime tests remain outstanding. No integrations have been executed, and production readiness is not established.
+Foundation, proposed core contracts, and dependency-free Python scaffolding are
+in place. The initial default-deny policy evaluator, in-memory audit ledger,
+SQLite-backed job store, policy-to-job coordinator, evidence metadata service,
+evidence-backed finding lifecycle, and untrusted observation ingestion are
+implemented as core primitives.
+
+The isolated worker milestone now defines immutable launch specifications,
+pinned worker-image digests, bounded resource and output limits, explicit
+filesystem/network policies, supervisor attestations, and a fail-closed
+authorization/attestation launch gate. It does not include a concrete
+container/process supervisor or execute any security tool.
+
+The coordinator is not yet wired to a production worker dispatcher, and the
+evidence service requires a concrete encrypted blob backend. Twelve JSON
+Schemas are provided; JSON syntax parsing is not a substitute for formal
+schema validation or runtime testing. No integrations have been executed,
+and production readiness is not established.
