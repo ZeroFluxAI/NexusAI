@@ -34,12 +34,18 @@ class FakePodman:
                     "NetworkMode": "none", "ReadonlyRootfs": True, "CapDrop": ["ALL"],
                     "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=67108864", "/output": "rw,noexec,nosuid,nodev"},
                     "PidMode": "private", "IpcMode": "private", "UTSMode": "private", "Privileged": False,
+                    "Ulimits": [
+                        {"Name": "fsize", "Soft": 1024 * 1024, "Hard": 1024 * 1024},
+                        {"Name": "nofile", "Soft": 256, "Hard": 256},
+                    ],
                     "SecurityOpt": ["no-new-privileges"], "PidsLimit": 16,
                     "Memory": 128 * 1024 * 1024, "MemorySwap": 128 * 1024 * 1024, "NanoCpus": 500_000_000,
                 },
                 "State": {"Running": False},
             }
             return CompletedProcess(command, 0, name, "")
+        if args and args[0] == "exec":
+            return CompletedProcess(command, 0, "file-report", "")
         if args and args[0] == "inspect":
             name = args[-1]
             if name not in self.containers:
@@ -174,4 +180,36 @@ def test_output_reference_is_bound_to_worker_and_size_limit(tmp_path):
         supervisor.read_output(handle, result.output_ref, max_bytes=1)
     with pytest.raises(KeyError):
         supervisor.read_output("nexusai-" + str(uuid.uuid4()), result.output_ref, max_bytes=1024)
+    supervisor.close()
+
+
+
+def test_supervisor_collects_report_files_into_encrypted_output(tmp_path):
+    from dataclasses import replace
+
+    supervisor, _ = make_supervisor(tmp_path)
+    spec = make_spec()
+    spec = replace(spec, argv=("/usr/bin/bandit", "-r", "/workspace", "-o", "/output/report.json"))
+    handle = supervisor.provision(spec)
+    assert supervisor.start(handle, spec)
+    result = supervisor.wait(handle, timeout_seconds=30, execution_guard=lambda: True)
+    assert result.status == "succeeded"
+    output = supervisor.read_output(handle, result.output_ref, max_bytes=1024)
+    assert b"synthetic scanner output" in output
+    assert b"file-report" in output
+    supervisor.close()
+
+
+def test_supervisor_enforces_its_own_output_ceiling(tmp_path):
+    from dataclasses import replace
+
+    from nexusai.runtime.contracts import WorkerLimits
+
+    supervisor, _ = make_supervisor(tmp_path)
+    spec = make_spec()
+    oversized = replace(spec, limits=WorkerLimits(
+        30, 128 * 1024 * 1024, 500, 16, 1024 * 1024, 128 * 1024 * 1024
+    ))
+    with pytest.raises(PodmanSupervisorError, match="host resource ceiling"):
+        supervisor.provision(oversized)
     supervisor.close()
