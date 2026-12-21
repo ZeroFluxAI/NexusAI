@@ -25,9 +25,9 @@ minimum boundary; it is not evidence that a deployment has implemented it.
    explicitly starts the exact executable/argv. Only then may the adapter
    receive bounded request material. Any failure prevents dispatch and causes
    termination.
-7. The worker is monitored for cancellation, deadline, output and policy lease
-   expiry. The complete process tree is terminated on cancellation or a
-   failed guard.
+7. The supervisor's wait operation must poll the durable execution guard while
+   the worker runs and enforce timeout/output limits. The complete process
+   tree is terminated on cancellation, lease expiry or a failed guard.
 8. Output is size-limited and stored through the evidence service. The job
    receives only an opaque evidence reference and bounded metadata.
 
