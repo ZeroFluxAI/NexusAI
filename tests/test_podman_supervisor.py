@@ -370,3 +370,22 @@ def test_supervisor_rejects_reused_vault_key_material(tmp_path):
             run_factory=FakePodman(),
             popen_factory=FakeProcess,
         )
+
+
+def test_production_supervisor_requires_encrypted_state_metadata():
+    with pytest.raises(PodmanSupervisorError, match="SQLCipher key"):
+        PodmanWorkerSupervisor(
+            Path("/tmp/nexusai-production-worker-state.sqlite"),
+            supervisor_id="production",
+            signing_key=b"S" * 32, output_key=b"O" * 32,
+        )
+
+
+def test_supervisor_rejects_reused_raw_key_material(tmp_path):
+    with pytest.raises(ValueError, match="must be independent"):
+        PodmanWorkerSupervisor(
+            tmp_path / "same-keys.sqlite", supervisor_id="same-keys",
+            signing_key=b"X" * 32, output_key=b"X" * 32,
+            podman_binary="/usr/bin/podman",
+            run_factory=FakePodman(), popen_factory=FakeProcess,
+        )
