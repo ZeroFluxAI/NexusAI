@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerofluxai.github.io/NexusAI/schemas/worker-completion.schema.json",
+  "title": "NexusAI Authenticated Worker Completion Record",
+  "description": "Durable supervisor-signed completion envelope. Structural validation does not verify the signature or establish supervisor trust.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "job_id",
+    "supervisor_id",
+    "worker_id",
+    "spec_digest",
+    "result_digest",
+    "completed_at",
+    "signature"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "job_id": { "type": "string", "format": "uuid" },
+    "supervisor_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "worker_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "spec_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "result_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "completed_at": { "type": "string", "format": "date-time" },
+    "signature": { "type": "string", "minLength": 1, "maxLength": 4096 }
+  }
+}
