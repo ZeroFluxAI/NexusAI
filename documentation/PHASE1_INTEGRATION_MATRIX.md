@@ -45,7 +45,7 @@ Status: curated scope. Catalog entries are metadata only, not executable integra
 - Dedicated executable adapters for all 27 tools, plus output fixtures for each supported tool version. Generic report importers are not executable adapters and do not prove compatibility with every upstream release.
 - Complete source, licence, bundled asset, configuration, and transitive dependency audits.
 - Concrete isolated supervisor, immutable worker images, resource enforcement, and network egress enforcement.
-- CLI, API, dashboard, reporting, end-to-end tests, and authorized lab validation.
+- Authenticated engagement API, full engagement dashboard, end-to-end tests, and authorized lab validation. A loopback-only catalogue/report-import dashboard and offline JSON/HTML reporting are implemented.
 - No upstream binaries, repositories, templates, or containers are installed or executed by this metadata catalog.
 
 ## Safety
