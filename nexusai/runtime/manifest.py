@@ -127,6 +127,11 @@ class AdapterManifestRegistry:
         allowed_mounts = set(manifest.allowed_mounts)
         if any((mount.destination, mount.access) not in allowed_mounts for mount in spec.mounts):
             return False
+        requested_addresses = {
+            destination.address for destination in spec.network.allowed_destinations
+        }
+        if not requested_addresses.issubset(set(authorization.approved_addresses)):
+            return False
         requested_ports = {
             port for destination in spec.network.allowed_destinations
             for port in destination.ports
