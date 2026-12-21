@@ -18,12 +18,12 @@ mean a production supervisor, external binary, or deployment control exists.
 - [x] Normalize SARIF 2.1.0, Gitleaks JSON, and Trivy JSON.
 - [x] Keep imported observations tool_reported and unvalidated.
 - [x] Add catalog and parser unit tests.
-- [x] Document tool coverage, integration status, and enablement gates.
+- [x] Document tool coverage, integration status, and enablement gates.\n- [x] Add read-only CLI catalog inspection and offline report import/export (JSON and HTML).
 - [ ] Implement dedicated adapters for every catalog tool.
 - [ ] Complete source, licence, dependency, and configuration audits.
 - [ ] Deploy and validate a trusted isolated worker supervisor and egress enforcement.
 - [ ] Complete end-to-end scans in an explicitly authorized lab.
-- [ ] Implement CLI, API, dashboard, and reporting.
+- [x] Implement metadata CLI and offline JSON/HTML report import/export.\n- [ ] Implement engagement API, live dashboard, and scan orchestration UX.
 
 ### Tool coverage
 - [x] Network discovery: Nmap, Naabu.
