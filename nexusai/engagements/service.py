@@ -77,6 +77,7 @@ class EngagementAuthorizationService:
         coordinator: JobCoordinator,
         *,
         role_capabilities: Mapping[str, tuple[str, ...]],
+        trusted_issuers: frozenset[str],
     ) -> None:
         if not isinstance(store, EngagementStore):
             raise TypeError("store must be an EngagementStore.")
@@ -88,6 +89,15 @@ class EngagementAuthorizationService:
             raise ValueError("JobCoordinator and authorization service must use the same policy version.")
         if not policy_engine.audit_configured:
             raise ValueError("Persistent policy audit is required.")
+        if (
+            not isinstance(trusted_issuers, frozenset) or not trusted_issuers
+            or any(
+                not isinstance(issuer, str) or not issuer.startswith("https://")
+                or len(issuer) > 512 or issuer != issuer.strip()
+                for issuer in trusted_issuers
+            )
+        ):
+            raise ValueError("trusted_issuers must be a non-empty HTTPS issuer allowlist.")
         if not isinstance(role_capabilities, Mapping):
             raise TypeError("role_capabilities must be a role-to-capability mapping.")
         normalized = {}
@@ -106,10 +116,17 @@ class EngagementAuthorizationService:
         self._policy = policy_engine
         self._jobs = coordinator
         self._role_capabilities = normalized
+        self._trusted_issuers = trusted_issuers
+
+    def _trusted_principal(self, principal: object) -> bool:
+        return (
+            _is_verified_principal(principal)
+            and principal.issuer in self._trusted_issuers
+        )
 
     def bind(self, principal: AuthenticatedPrincipal, request: PolicyRequest) -> AuthorizedRequest:
         """Derive actor role and engagement state from trusted persistent records."""
-        if not _is_verified_principal(principal):
+        if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
         if not isinstance(request, PolicyRequest):
             raise TypeError("request must be a PolicyRequest.")
