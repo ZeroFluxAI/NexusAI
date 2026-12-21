@@ -14,7 +14,7 @@ def test_encrypted_oidc_transaction_store_is_one_time_and_cross_instance(tmp_pat
     second = OIDCTransactionStore(path, encryption_key=key)
     transaction = OIDCTransaction(
         state="s" * 43, nonce="n" * 43, code_verifier="v" * 64,
-        redirect_uri="https://app.example/callback", expires_at=2000.0,
+        redirect_uri="https://app.example/callback", expires_at=4_000_000_000.0,
     )
     try:
         first.put(transaction)
