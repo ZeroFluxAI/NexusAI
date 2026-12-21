@@ -100,5 +100,6 @@ class JobCoordinator:
         }:
             raise ValueError("finish() accepts only terminal execution outcomes.")
         return self._jobs.transition(
-            job_id, status, actor=actor, reason=reason
+            job_id, status, actor=actor, reason=reason,
+            policy_version=self._policy.policy_version if status == JobStatus.SUCCEEDED else None,
         )
