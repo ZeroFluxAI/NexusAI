@@ -92,6 +92,14 @@ class WorkerDispatcher:
                 execution_guard=guard,
                 authorization_verifier=verifier,
             )
+            if (
+                self._manifests.validate(spec, authorization) is not True
+                or verifier(authorization) is not True
+                or guard() is not True
+            ):
+                raise WorkerDispatchError(
+                    "Manifest, durable authorization or execution guard changed before worker start."
+                )
             start_verified_worker(
                 self._supervisor,
                 verified,
