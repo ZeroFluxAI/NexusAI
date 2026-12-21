@@ -157,3 +157,16 @@ def test_authorization_endpoint_rejects_unpinned_query_parameters():
             allowed_redirect_uris=frozenset({"https://app.example/callback"}),
             code_exchange=lambda code, verifier, redirect: "token",
         )
+
+
+def test_redirect_allowlist_size_is_bounded():
+    allowed = frozenset(f"https://app-{index}.example/callback" for index in range(101))
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        OIDCAuthorizationFlow(
+            StubAuthenticator(),
+            authorization_endpoint="https://issuer.example/authorize",
+            client_id="client",
+            redirect_uri="https://app-0.example/callback",
+            allowed_redirect_uris=allowed,
+            code_exchange=lambda code, verifier, redirect: "token",
+        )
