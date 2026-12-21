@@ -108,3 +108,22 @@ def test_schemathesis_accepts_safe_schema_path_and_emits_collected_junit_file():
 def test_nmap_explicit_port_range_is_capped():
     with pytest.raises(AdapterInputError, match="1000 explicit ports"):
         EXECUTABLE_ADAPTERS.build("nmap", {"target": "example.org", "ports": "1-1001"})
+
+
+
+@pytest.mark.parametrize("target", [
+    "169.254.169.254",
+    "169.254.170.2",
+    "100.100.100.200",
+    "168.63.129.16",
+    "fd00:ec2::254",
+])
+def test_target_adapter_rejects_cloud_metadata_addresses(target):
+    with pytest.raises(AdapterInputError, match="metadata"):
+        EXECUTABLE_ADAPTERS.build("nmap", {"target": target})
+
+
+def test_target_adapter_accepts_valid_ipv4_ipv6_and_idna_hostname():
+    assert EXECUTABLE_ADAPTERS.build("nmap", {"target": "192.0.2.10"}).argv[-1] == "192.0.2.10"
+    assert EXECUTABLE_ADAPTERS.build("nmap", {"target": "2001:db8::1"}).argv[-1] == "2001:db8::1"
+    assert EXECUTABLE_ADAPTERS.build("nmap", {"target": "xn--bcher-kva.example"}).argv[-1] == "xn--bcher-kva.example"
