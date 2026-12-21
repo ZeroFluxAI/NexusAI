@@ -137,10 +137,10 @@ documented source/security/licence gates. Pentest-AI's AUP has not been accepted
 ## Validation status
 - Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
   3.13.
-- Phase 2 commit `1b33cded3bd1163cd3211a930ec8b6146453d206` passed all five CI
+- Phase 2 commit `a6eebf8a3fee976a1d96be02af92c47e0c5186d2` passed all five CI
   jobs (Python 3.11, 3.12, 3.13, Ruff, and Bandit high-severity static checks);
-  240 tests passed on each Python version:
-  https://github.com/ZeroFluxAI/NexusAI/actions/runs/50796723819.
+  242 tests passed on each Python version:
+  https://github.com/ZeroFluxAI/NexusAI/actions/runs/50797226578.
 - The current branch head is verified for automated CI. Live authorized lab
   validation and representative labeled risk-benchmark evaluation remain
   external gates and are not claimed complete.
