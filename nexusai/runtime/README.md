@@ -14,7 +14,7 @@ single job through a trusted, injected supervisor.
 - `manifest.py`: administrator-supplied adapter manifests (structurally
   described by `nexusai/schemas/adapter-manifest.schema.json`) that pin image,
   executable, argv prefix, capability risk/version, allowed mounts and egress
-  ports; a separate trusted egress validator is mandatory.
+  ports; trusted semantic-argument and egress validators are mandatory.
 - `dispatcher.py`: lifecycle coordination for prepare, attest, start, wait,
   result validation, bounded output retrieval, encrypted evidence capture,
   tool-reported observation linkage, confirmed process-tree cleanup and
