@@ -1,0 +1,241 @@
+"""Offline SharpHound JSON collection importer for BloodHound identity data.
+
+Accepts a sequence of individual SharpHound JSON collection files (for
+example users, groups, computers, and domains). It emits identity assets,
+explicit group-membership edges, and explicit ACE edges only when both
+endpoints are present in the supplied collection set.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from nexusai.intelligence.domain_signals import (
+    DomainSignal, SecurityDomain, SignalKind, validate_domain_signal_batch,
+)
+
+MAX_FILES = 100
+MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_TOTAL_BYTES = 200 * 1024 * 1024
+MAX_OBJECTS = 100_000
+MAX_SIGNALS = 100_000
+_SUPPORTED_TYPES = {
+    "users": "User", "computers": "Computer", "groups": "Group",
+    "domains": "Domain", "ous": "OU", "gpos": "GPO",
+    "containers": "Container", "certtemplates": "CertTemplate",
+    "enterprisecas": "EnterpriseCA", "rootcas": "RootCA",
+    "aiacas": "AIACA", "ntauthstores": "NTAuthStore",
+    "issuancepolicies": "IssuancePolicy",
+}
+
+
+def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON object key: {key!r}.")
+        result[key] = value
+    return result
+
+
+def _obj(value: Any, field: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{field} must be an object.")
+    return value
+
+
+def _text(value: Any, field: str, limit: int, *, required: bool = True) -> str:
+    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
+        raise ValueError(f"{field} must be a {'non-empty ' if required else ''}string up to {limit} characters.")
+    if any(ord(char) < 32 for char in value):
+        raise ValueError(f"{field} contains control characters.")
+    return value.strip()
+
+
+def _first_text(obj: Mapping[str, Any], keys: tuple[str, ...], field: str, limit: int) -> str:
+    for key in keys:
+        value = obj.get(key)
+        if isinstance(value, str) and value.strip():
+            return _text(value, field, limit)
+    raise ValueError(f"{field} is required.")
+
+
+def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
+    """Parse bounded SharpHound files and preserve explicit identity edges.
+
+    Multiple files must be supplied together so cross-file group members and
+    ACE principals can be resolved using exact object identifiers.
+    """
+    if not isinstance(payloads, Sequence) or isinstance(payloads, (str, bytes)):
+        raise TypeError("payloads must be a sequence of SharpHound JSON strings.")
+    if not 1 <= len(payloads) <= MAX_FILES:
+        raise ValueError("SharpHound import requires 1 to 100 JSON files.")
+    total_bytes = 0
+    total_objects = 0
+    documents: list[tuple[str, str, tuple[Mapping[str, Any], ...]]] = []
+    digests: list[str] = []
+    for file_index, payload in enumerate(payloads):
+        if not isinstance(payload, str):
+            raise TypeError("Every SharpHound payload must be a string.")
+        size = len(payload.encode("utf-8"))
+        if size > MAX_FILE_BYTES:
+            raise ValueError("A SharpHound file exceeds the 50 MiB limit.")
+        total_bytes += size
+        if total_bytes > MAX_TOTAL_BYTES:
+            raise ValueError("SharpHound collection set exceeds the 200 MiB total limit.")
+        try:
+            root = json.loads(payload, object_pairs_hook=_pairs)
+        except (json.JSONDecodeError, RecursionError) as exc:
+            raise ValueError(f"SharpHound file {file_index} must be valid JSON.") from exc
+        root = _obj(root, f"file[{file_index}]")
+        meta = _obj(root.get("meta"), f"file[{file_index}].meta")
+        data_type = _first_text(meta, ("dataType", "datatype", "type"),
+                                f"file[{file_index}].meta.dataType", 64).casefold()
+        if data_type not in _SUPPORTED_TYPES:
+            raise ValueError(f"Unsupported SharpHound data type {data_type!r}.")
+        version = meta.get("version")
+        if type(version) is not int or not 3 <= version <= 6:
+            raise ValueError("SharpHound meta.version must be an integer from 3 to 6.")
+        data = root.get("data")
+        if not isinstance(data, list):
+            raise ValueError(f"file[{file_index}].data must be a list.")
+        count = meta.get("count")
+        if count is not None and (type(count) is not int or count != len(data)):
+            raise ValueError(f"file[{file_index}] meta.count does not match data length.")
+        total_objects += len(data)
+        if total_objects > MAX_OBJECTS:
+            raise ValueError("SharpHound collection exceeds 100000 objects.")
+        objects = tuple(_obj(item, f"file[{file_index}].data[]") for item in data)
+        digest = hashlib.sha256(
+            json.dumps(root, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        ).hexdigest()
+        digests.append(digest)
+        documents.append((_SUPPORTED_TYPES[data_type], data_type, objects))
+
+    report_digest = hashlib.sha256("|".join(sorted(digests)).encode()).hexdigest()
+    evidence_id = f"sharphound:{report_digest}"
+    nodes: dict[str, tuple[str, str, Mapping[str, Any]]] = {}
+    object_records: list[tuple[str, Mapping[str, Any]]] = []
+
+    for node_type, data_type, objects in documents:
+        for index, item in enumerate(objects):
+            node_id = _first_text(item, ("ObjectIdentifier", "objectid", "objectIdentifier"),
+                                  f"{data_type}[{index}].ObjectIdentifier", 512)
+            if node_id in nodes:
+                raise ValueError(f"Duplicate SharpHound object identifier {node_id!r}.")
+            properties_value = item.get("Properties", item.get("properties", {}))
+            properties = _obj(properties_value, "object.Properties")
+            display_name = ""
+            for name_key in ("name", "Name", "samaccountname", "distinguishedname"):
+                candidate = properties.get(name_key)
+                if isinstance(candidate, str) and candidate.strip():
+                    display_name = _text(candidate, "object display name", 256)
+                    break
+            display_name = display_name or node_id
+            asset_key = f"bloodhound:{node_type}:{node_id}"
+            if len(asset_key) > 512:
+                raise ValueError("SharpHound normalized asset identity exceeds 512 characters.")
+            nodes[node_id] = (asset_key, node_type, properties)
+            object_records.append((node_id, item))
+
+    signals: list[DomainSignal] = []
+    for node_id, (asset_key, node_type, properties) in sorted(nodes.items()):
+        display = next(
+            (value for key in ("name", "Name", "samaccountname", "distinguishedname")
+             if isinstance((value := properties.get(key)), str) and value.strip()),
+            node_id,
+        )
+        node_hash = hashlib.sha256(f"{report_digest}:node:{node_id}".encode()).hexdigest()
+        signals.append(DomainSignal(
+            signal_id=f"sharphound-node:{node_hash}",
+            domain=SecurityDomain.IDENTITY,
+            kind=SignalKind.ASSET,
+            source="SharpHound",
+            asset_key=asset_key,
+            summary=f"SharpHound identity asset: {display}"[:500],
+            evidence_ids=(evidence_id,),
+            attributes=(("object_identifier", node_id), ("object_type", node_type)),
+        ))
+
+    edge_counter = 0
+    for owner_id, item in object_records:
+        owner_asset = nodes[owner_id][0]
+        # Group membership: member -> group, represented as MemberOf.
+        members = item.get("Members", item.get("members", []))
+        if members is not None:
+            if not isinstance(members, list) or len(members) > 100_000:
+                raise ValueError("SharpHound Members must be a list of at most 100000 entries.")
+            for member_index, member_value in enumerate(members):
+                member = _obj(member_value, "group.Members[]")
+                member_id = _first_text(
+                    member, ("ObjectIdentifier", "MemberId", "objectid", "memberid"),
+                    "group member identifier", 512,
+                )
+                if member_id not in nodes:
+                    continue
+                member_type = _first_text(
+                    member, ("ObjectType", "MemberType", "objecttype", "membertype"),
+                    "group member type", 64,
+                )
+                if nodes[member_id][1].casefold() != member_type.casefold():
+                    raise ValueError("SharpHound group member type does not match its declared object.")
+                edge_counter += 1
+                edge_hash = hashlib.sha256(
+                    f"{report_digest}:member:{owner_id}:{member_id}:{member_index}".encode()
+                ).hexdigest()
+                signals.append(DomainSignal(
+                    signal_id=f"sharphound-edge:{edge_hash}",
+                    domain=SecurityDomain.IDENTITY,
+                    kind=SignalKind.IDENTITY_EDGE,
+                    source="SharpHound",
+                    asset_key=nodes[member_id][0],
+                    summary="SharpHound explicit group membership",
+                    evidence_ids=(evidence_id,),
+                    attributes=(
+                        ("target_asset", owner_asset),
+                        ("relationship_type", "MemberOf"),
+                        ("source_node_id", member_id),
+                        ("target_node_id", owner_id),
+                    ),
+                ))
+        # ACL ACE: principal -> object with the explicitly reported right.
+        aces = item.get("Aces", item.get("aces", []))
+        if aces is not None:
+            if not isinstance(aces, list) or len(aces) > 100_000:
+                raise ValueError("SharpHound Aces must be a list of at most 100000 entries.")
+            for ace_index, ace_value in enumerate(aces):
+                ace = _obj(ace_value, "object.Aces[]")
+                principal_id = _first_text(ace, ("PrincipalSID", "principalSid"),
+                                           "ACE PrincipalSID", 512)
+                right_name = _first_text(ace, ("RightName", "rightName"),
+                                          "ACE RightName", 100)
+                if principal_id not in nodes:
+                    continue
+                inherited = ace.get("IsInherited", ace.get("isInherited", False))
+                if type(inherited) is not bool:
+                    raise ValueError("ACE IsInherited must be a boolean.")
+                edge_counter += 1
+                edge_hash = hashlib.sha256(
+                    f"{report_digest}:ace:{owner_id}:{principal_id}:{right_name}:{ace_index}".encode()
+                ).hexdigest()
+                signals.append(DomainSignal(
+                    signal_id=f"sharphound-edge:{edge_hash}",
+                    domain=SecurityDomain.IDENTITY,
+                    kind=SignalKind.IDENTITY_EDGE,
+                    source="SharpHound",
+                    asset_key=nodes[principal_id][0],
+                    summary=f"SharpHound explicit ACL right: {right_name}",
+                    evidence_ids=(evidence_id,),
+                    attributes=(
+                        ("target_asset", owner_asset),
+                        ("relationship_type", right_name),
+                        ("source_node_id", principal_id),
+                        ("target_node_id", owner_id),
+                        ("is_inherited", str(inherited).lower()),
+                    ),
+                ))
+        if len(signals) > MAX_SIGNALS:
+            raise ValueError("SharpHound normalized signal count exceeds 100000.")
+    return validate_domain_signal_batch(tuple(signals), max_signals=MAX_SIGNALS)
