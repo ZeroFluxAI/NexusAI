@@ -132,3 +132,28 @@ def test_append_evidence_is_idempotent_and_preserves_lifecycle_state(tmp_path: P
         assert repeated.evidence_ids == updated.evidence_ids
         with pytest.raises(ValueError, match="does not exist"):
             store.append_evidence("missing", ("report:x",))
+
+
+
+def test_database_file_is_private_on_posix_and_symlinks_are_rejected(tmp_path: Path):
+    import os
+    import stat
+
+    from nexusai.core.sqlite_security import prepare_private_sqlite_path
+
+    database = tmp_path / "private.sqlite"
+    with SQLiteFindingStore(database) as store:
+        create(store)
+    if os.name == "posix":
+        assert stat.S_IMODE(database.stat().st_mode) == 0o600
+
+    target = tmp_path / "target.sqlite"
+    target.write_text("not a database", encoding="utf-8")
+    link = tmp_path / "linked.sqlite"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is unavailable on this platform.")
+    with pytest.raises(ValueError, match="symbolic link"):
+        prepare_private_sqlite_path(link)
+    assert target.read_text(encoding="utf-8") == "not a database"
