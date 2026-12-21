@@ -47,6 +47,7 @@ from nexusai.intelligence.relationships import (
     enumerate_explicit_paths,
 )
 from nexusai.intelligence.scoutsuite import parse_scoutsuite_report
+from nexusai.intelligence.threat_dragon import ThreatDragonThreat, parse_threat_dragon_json
 
 __all__ = [
     "AssetIdentityClaim",
@@ -65,6 +66,7 @@ __all__ = [
     "SignalConfidence",
     "SignalKind",
     "SignalSeverity",
+    "ThreatDragonThreat",
     "assess_evidence_quality",\n    "assess_risk",
     "correlate_domain_signals",
     "correlate_observations",
@@ -76,6 +78,7 @@ __all__ = [
     "parse_kube_bench_json",
     "parse_prowler_ocsf_json",
     "parse_scoutsuite_report",
+    "parse_threat_dragon_json",
     "parse_tetragon_event",
     "parse_tetragon_jsonl",
     "parse_suricata_eve_jsonl",
