@@ -32,7 +32,7 @@ class FakePodman:
                 "Config": {"Labels": labels, "User": "65532:65532", "Image": args[-2]},
                 "HostConfig": {
                     "NetworkMode": "none", "ReadonlyRootfs": True, "CapDrop": ["ALL"],
-                    "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=67108864", "/output": "rw,noexec,nosuid,nodev"},
+                    "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=67108864", "/output": "rw,noexec,nosuid,nodev,size=1048576"},
                     "PidMode": "private", "IpcMode": "private", "UTSMode": "private", "Privileged": False,
                     "Ulimits": [
                         {"Name": "fsize", "Soft": 1024 * 1024, "Hard": 1024 * 1024},
