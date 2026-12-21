@@ -309,6 +309,93 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                     ),
                 ))
 
+        # Active sessions: the computer has a session for the user.
+        sessions_value = item.get("Sessions", item.get("sessions", {}))
+        if sessions_value is not None:
+            sessions_obj = _obj(sessions_value, "computer.Sessions")
+            sessions = sessions_obj.get("Results", sessions_obj.get("results", []))
+            if not isinstance(sessions, list) or len(sessions) > 100_000:
+                raise ValueError("SharpHound Sessions.Results must be a list of at most 100000 entries.")
+            for session_index, session_value in enumerate(sessions):
+                session = _obj(session_value, "computer.Sessions.Results[]")
+                session_user = _first_text(session, ("UserSID", "userSID"), "Session.UserSID", 512)
+                session_computer = _first_text(session, ("ComputerSID", "computerSID"), "Session.ComputerSID", 512)
+                if session_computer != owner_id:
+                    raise ValueError("SharpHound session ComputerSID does not match its owning computer.")
+                if session_user not in nodes:
+                    continue
+                if nodes[session_user][1] != "User":
+                    raise ValueError("SharpHound session UserSID does not reference a User object.")
+                if len(signals) >= MAX_SIGNALS:
+                    raise ValueError("SharpHound normalized signal count exceeds 100000.")
+                edge_hash = hashlib.sha256(
+                    f"{report_digest}:session:{owner_id}:{session_user}:{session_index}".encode()
+                ).hexdigest()
+                signals.append(DomainSignal(
+                    signal_id=f"sharphound-edge:{edge_hash}",
+                    domain=SecurityDomain.IDENTITY,
+                    kind=SignalKind.IDENTITY_EDGE,
+                    source="SharpHound",
+                    asset_key=owner_asset,
+                    summary="SharpHound explicit active user session",
+                    evidence_ids=(evidence_id,),
+                    attributes=(
+                        ("target_asset", nodes[session_user][0]),
+                        ("relationship_type", "HasSession"),
+                        ("source_node_id", owner_id),
+                        ("target_node_id", session_user),
+                    ),
+                ))
+
+        # Local group membership on a computer; only the well-known
+        # Administrators group is promoted to the established AdminTo edge.
+        local_groups = item.get("LocalGroups", item.get("localGroups", []))
+        if local_groups is not None:
+            if not isinstance(local_groups, list) or len(local_groups) > 10_000:
+                raise ValueError("SharpHound LocalGroups must be a list of at most 10000 entries.")
+            for group_index, group_value in enumerate(local_groups):
+                local_group = _obj(group_value, "computer.LocalGroups[]")
+                group_name = _first_text(local_group, ("Name", "name"), "LocalGroup.Name", 128)
+                principals = local_group.get("Results", local_group.get("results", []))
+                if not isinstance(principals, list) or len(principals) > 100_000:
+                    raise ValueError("LocalGroup.Results must be a list of at most 100000 entries.")
+                relationship_type = "AdminTo" if group_name.casefold() == "administrators" else "LocalGroupMember"
+                for principal_index, principal_value in enumerate(principals):
+                    principal = _obj(principal_value, "LocalGroup.Results[]")
+                    principal_id = _first_text(
+                        principal, ("ObjectIdentifier", "objectIdentifier"),
+                        "LocalGroup principal ObjectIdentifier", 512,
+                    )
+                    principal_type = _first_text(
+                        principal, ("ObjectType", "objectType"),
+                        "LocalGroup principal ObjectType", 64,
+                    )
+                    if principal_id not in nodes:
+                        continue
+                    if nodes[principal_id][1].casefold() != principal_type.casefold():
+                        raise ValueError("LocalGroup principal type does not match its declared object.")
+                    if len(signals) >= MAX_SIGNALS:
+                        raise ValueError("SharpHound normalized signal count exceeds 100000.")
+                    edge_hash = hashlib.sha256(
+                        f"{report_digest}:localgroup:{owner_id}:{group_index}:{principal_id}:{principal_index}".encode()
+                    ).hexdigest()
+                    signals.append(DomainSignal(
+                        signal_id=f"sharphound-edge:{edge_hash}",
+                        domain=SecurityDomain.IDENTITY,
+                        kind=SignalKind.IDENTITY_EDGE,
+                        source="SharpHound",
+                        asset_key=nodes[principal_id][0],
+                        summary=f"SharpHound explicit local group membership: {group_name}",
+                        evidence_ids=(evidence_id,),
+                        attributes=(
+                            ("target_asset", owner_asset),
+                            ("relationship_type", relationship_type),
+                            ("local_group_name", group_name),
+                            ("source_node_id", principal_id),
+                            ("target_node_id", owner_id),
+                        ),
+                    ))
+
         # ACL ACE: principal -> object with the explicitly reported right.
         aces = item.get("Aces", item.get("aces", []))
         if aces is not None:
