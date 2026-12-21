@@ -73,3 +73,36 @@ def test_encrypted_store_rejects_traversal_and_symlink_blob(tmp_path: Path):
     with pytest.raises(ValueError, match="symbolic link"):
         store.delete(reference)
     assert outside.read_text(encoding="utf-8") == "do not touch"
+
+
+
+def test_evidence_service_accepts_encrypted_backend_and_audits_reads(tmp_path: Path):
+    import uuid
+
+    from nexusai.evidence.service import (
+        EvidenceCatalog, EvidenceKind, EvidenceService, RedactionState,
+    )
+
+    engagement_id = str(uuid.uuid4())
+    job_id = str(uuid.uuid4())
+    events = []
+    content = b"confidential scanner report"
+    with EvidenceCatalog(tmp_path / "metadata.sqlite") as catalog:
+        backend = EncryptedFileBlobStore(tmp_path / "encrypted-blobs", b"E" * 32)
+        service = EvidenceService(
+            catalog,
+            backend,
+            audit_recorder=lambda *event: events.append(event),
+            job_engagement_lookup=lambda requested_job: engagement_id,
+        )
+        reference = service.capture(
+            content,
+            engagement_id=engagement_id,
+            source_job_id=job_id,
+            kind=EvidenceKind.SCANNER_REPORT,
+            media_type="application/octet-stream",
+            created_by="analyst",
+            redaction_state=RedactionState.NOT_REQUIRED,
+        )
+        assert service.read(reference.evidence_id, actor="analyst") == content
+        assert [event[2] for event in events] == ["evidence.captured", "evidence.read"]
