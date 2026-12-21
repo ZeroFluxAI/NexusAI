@@ -22,6 +22,7 @@ Core platform contracts:
 - [Core Domain Model](documentation/CORE_DOMAIN_MODEL.md)
 - [Adapter Contract](documentation/ADAPTER_CONTRACT.md)
 - [Isolated Worker Boundary](documentation/WORKER_ISOLATION.md)
+- [Worker Supervisor Implementation Checklist](documentation/WORKER_SUPERVISOR_IMPLEMENTATION.md)
 - [Policy Engine Specification](documentation/POLICY_ENGINE_SPEC.md)
 - [Evidence and Finding Lifecycle](documentation/EVIDENCE_AND_FINDINGS.md)
 - [JSON Schemas](nexusai/schemas/)
