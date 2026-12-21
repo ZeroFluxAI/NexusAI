@@ -484,5 +484,15 @@ class EngagementStore:
                 self._db.rollback()
                 raise
 
+    def backup_to(self, destination: str | Path) -> str:
+        with self._lock:
+            if self._encryption_key is not None:
+                return backup_encrypted_database(
+                    self._database_path, destination, source_key=self._encryption_key
+                )
+            return backup_sqlite_connection(
+                self._db, destination, source_path=self._database_path
+            )
+
     def close(self) -> None:
         self._db.close()
