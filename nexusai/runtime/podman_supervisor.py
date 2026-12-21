@@ -66,6 +66,8 @@ class PodmanWorkerSupervisor:
             raise ValueError("supervisor_id must be a bounded non-empty string.")
         if not isinstance(signing_key, bytes) or len(signing_key) != 32:
             raise ValueError("signing_key must contain exactly 32 bytes.")
+        if not isinstance(output_key, bytes) or len(output_key) != 32:
+            raise ValueError("output_key must contain exactly 32 bytes.")
         if not isinstance(podman_binary, str) or not podman_binary:
             raise ValueError("podman_binary is required.")
         if type(command_timeout) is not int or not 1 <= command_timeout <= 120:
