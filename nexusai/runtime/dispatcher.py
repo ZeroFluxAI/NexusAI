@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from nexusai.core.models import JobStatus
+from nexusai.evidence.service import EvidenceKind, EvidenceRef, EvidenceService, RedactionState
 from nexusai.orchestrator.service import JobCoordinator
 from nexusai.runtime.contracts import (
     WorkerLaunchSpec,
@@ -32,6 +33,7 @@ class WorkerDispatchError(RuntimeError):
 class DispatchOutcome:
     result: WorkerResult
     job_status: JobStatus
+    evidence: EvidenceRef | None = None
 
 
 class WorkerDispatcher:
@@ -42,6 +44,7 @@ class WorkerDispatcher:
         coordinator: JobCoordinator,
         supervisor: WorkerSupervisor,
         manifest_registry: AdapterManifestRegistry,
+        evidence_service: EvidenceService,
         *,
         actor: str = "nexusai-runtime",
     ) -> None:
@@ -49,9 +52,12 @@ class WorkerDispatcher:
             raise ValueError("actor is required.")
         if not isinstance(manifest_registry, AdapterManifestRegistry):
             raise TypeError("An administrator-controlled AdapterManifestRegistry is required.")
+        if not isinstance(evidence_service, EvidenceService):
+            raise TypeError("An encrypted, access-controlled EvidenceService is required.")
         self._coordinator = coordinator
         self._supervisor = supervisor
         self._manifests = manifest_registry
+        self._evidence = evidence_service
         self._actor = actor
 
     def dispatch(self, spec: WorkerLaunchSpec) -> DispatchOutcome:
@@ -71,6 +77,7 @@ class WorkerDispatcher:
         verifier = self._coordinator.verify_dispatch_authorization
         verified: VerifiedWorker | None = None
         started = False
+        worker_finished = False
         try:
             authorization = self._coordinator.dispatch_authorization(spec.job_id)
             if self._manifests.validate(spec, authorization) is not True:
@@ -104,7 +111,9 @@ class WorkerDispatcher:
                 ),
                 execution_guard=guard,
             )
+            worker_finished = True
             self._validate_result(result, spec, verified.attestation.worker_id)
+            evidence = self._capture_output(result, spec, verified.handle)
             if result.status == "succeeded" and guard() is not True:
                 raise WorkerDispatchError(
                     "Execution guard no longer permits successful completion."
@@ -122,9 +131,9 @@ class WorkerDispatcher:
                 actor=self._actor,
                 reason=f"worker_{result.status}",
             )
-            return DispatchOutcome(result=result, job_status=final.status)
+            return DispatchOutcome(result=result, job_status=final.status, evidence=evidence)
         except Exception as exc:
-            if started and verified is not None:
+            if started and not worker_finished and verified is not None:
                 self._stop_or_raise(verified.handle, exc)
             try:
                 current = self._coordinator.get_job(spec.job_id)
@@ -148,6 +157,38 @@ class WorkerDispatcher:
             if isinstance(exc, WorkerDispatchError):
                 raise
             raise WorkerDispatchError("Worker lifecycle failed.") from exc
+
+    def _capture_output(
+        self,
+        result: WorkerResult,
+        spec: WorkerLaunchSpec,
+        worker_handle: str,
+    ) -> EvidenceRef | None:
+        if result.output_bytes == 0:
+            return None
+        if not isinstance(result.output_ref, str) or not result.output_ref.strip():
+            raise WorkerDispatchError("Non-empty worker output requires an opaque output reference.")
+        maximum = min(spec.limits.output_bytes, spec.budget.max_output_bytes)
+        try:
+            content = self._supervisor.read_output(
+                worker_handle, result.output_ref, max_bytes=maximum
+            )
+        except Exception as exc:
+            raise WorkerDispatchError("Supervisor could not retrieve bounded worker output.") from exc
+        if not isinstance(content, bytes) or len(content) != result.output_bytes or len(content) > maximum:
+            raise WorkerDispatchError("Retrieved worker output does not match the declared bounded result.")
+        try:
+            return self._evidence.capture(
+                content,
+                engagement_id=spec.engagement_id,
+                source_job_id=spec.job_id,
+                kind=EvidenceKind.SCANNER_REPORT,
+                media_type="application/octet-stream",
+                created_by=self._actor,
+                redaction_state=RedactionState.NOT_REVIEWED,
+            )
+        except Exception as exc:
+            raise WorkerDispatchError("Worker output could not be committed to the evidence service.") from exc
 
     @staticmethod
     def _validate_result(
