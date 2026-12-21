@@ -10,7 +10,7 @@ from __future__ import annotations
 import ipaddress
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -45,7 +45,7 @@ class JobRecord:
     requested_by_role: str
     status: JobStatus
     request_digest: str
-    request_ref: str | None
+    request_ref: str | None = field(repr=False)
     budget: ResourceBudget
     cancel_requested: bool
     policy_decision_id: str | None
