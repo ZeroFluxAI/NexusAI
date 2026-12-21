@@ -35,6 +35,7 @@ score rather than increasing it.
 - Define bounded, immutable signal records for network, cloud, Kubernetes, and identity domains.
 - Require source identity and evidence references for every normalized signal.
 - Bound attribute count and size; reject duplicate IDs, duplicate evidence, and duplicate attribute keys.
+- Explicit identity-edge and network-edge signals can be converted into graph edges only when both target and relationship type are supplied.
 - This is an ingestion contract only; it does not claim a live integration with any platform.
 
 ### Explicit relationship graph
