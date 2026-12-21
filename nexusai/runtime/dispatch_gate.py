@@ -155,12 +155,21 @@ def start_verified_worker(
 
 
 def _stop_untrusted_worker(supervisor: WorkerSupervisor, handle: str) -> None:
+    """Require confirmed cleanup; never silently swallow an orphaned worker."""
     try:
-        terminated = supervisor.terminate(handle, reason="dispatch_gate_failed")
-    except Exception:
-        terminated = False
-    if not terminated:
-        try:
-            supervisor.kill(handle, reason="dispatch_gate_failed")
-        except Exception:
-            pass
+        if supervisor.terminate(handle, reason="dispatch_gate_failed") is True:
+            return
+    except Exception as terminate_error:
+        first_error = terminate_error
+    else:
+        first_error = None
+    try:
+        if supervisor.kill(handle, reason="dispatch_gate_failed") is True:
+            return
+    except Exception as kill_error:
+        raise WorkerContractError(
+            "CRITICAL: supervisor could not confirm worker termination or kill."
+        ) from kill_error
+    raise WorkerContractError(
+        "CRITICAL: supervisor did not confirm worker termination or kill."
+    ) from first_error
