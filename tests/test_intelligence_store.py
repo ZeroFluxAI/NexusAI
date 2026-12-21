@@ -200,3 +200,48 @@ def test_backup_refuses_symlink_destination_without_touching_target(tmp_path: Pa
         with pytest.raises(ValueError, match="symbolic link"):
             store.backup_to(link)
         assert target.read_text(encoding="utf-8") == "preserve"
+
+
+
+def test_failed_v1_migration_rolls_back_without_renaming_legacy_table(tmp_path: Path):
+    import sqlite3
+
+    database = tmp_path / "broken-legacy.sqlite"
+    connection = sqlite3.connect(database)
+    connection.execute("PRAGMA foreign_keys = OFF")
+    connection.executescript("""
+        CREATE TABLE schema_meta (version INTEGER NOT NULL);
+        INSERT INTO schema_meta(version) VALUES (1);
+        CREATE TABLE findings (
+            finding_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE,
+            asset_key TEXT NOT NULL, weakness_key TEXT NOT NULL, title TEXT NOT NULL,
+            status TEXT NOT NULL, evidence_json TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE lifecycle_events (
+            event_id TEXT PRIMARY KEY, finding_id TEXT NOT NULL REFERENCES findings(finding_id),
+            from_status TEXT NOT NULL, to_status TEXT NOT NULL, actor TEXT NOT NULL,
+            reason TEXT NOT NULL, occurred_at TEXT NOT NULL, evidence_json TEXT NOT NULL
+        );
+        INSERT INTO lifecycle_events VALUES (
+            'orphan-event','missing-finding','observed','triaged','analyst',
+            'orphan','2026-01-01T00:00:00Z','[]'
+        );
+    """)
+    connection.close()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        SQLiteFindingStore(database)
+
+    check = sqlite3.connect(database)
+    try:
+        columns = {row[1] for row in check.execute("PRAGMA table_info(lifecycle_events)")}
+        tables = {row[0] for row in check.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        assert "sequence" not in columns
+        assert "lifecycle_events" in tables
+        assert "lifecycle_events_legacy_v1" not in tables
+        assert check.execute("SELECT version FROM schema_meta").fetchone()[0] == 1
+    finally:
+        check.close()
