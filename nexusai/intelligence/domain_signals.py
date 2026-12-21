@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from nexusai.intelligence.relationships import AssetRelationship
+
 
 class SecurityDomain(StrEnum):
     NETWORK = "network"
@@ -69,6 +71,26 @@ class DomainSignal:
             if key in keys:
                 raise ValueError("Attribute keys must be unique.")
             keys.add(key)
+
+
+def relationship_from_signal(signal: DomainSignal) -> AssetRelationship:
+    """Convert an explicitly typed edge signal; never infer a relationship."""
+    if not isinstance(signal, DomainSignal):
+        raise TypeError("signal must be a DomainSignal.")
+    if signal.kind not in {SignalKind.IDENTITY_EDGE, SignalKind.NETWORK_EDGE}:
+        raise ValueError("Only explicit identity_edge or network_edge signals form relationships.")
+    attributes = dict(signal.attributes)
+    target = attributes.get("target_asset")
+    relationship_type = attributes.get("relationship_type")
+    if not target or not relationship_type:
+        raise ValueError("Edge signals require target_asset and relationship_type attributes.")
+    return AssetRelationship(
+        source_asset=signal.asset_key,
+        target_asset=target,
+        relationship_type=relationship_type,
+        observation_id=signal.signal_id,
+        evidence_ids=signal.evidence_ids,
+    )
 
 
 def validate_domain_signal_batch(
