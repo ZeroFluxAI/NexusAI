@@ -1,3 +1,4 @@
+    connect_database_with_provider,
 import sqlite3
 
 import pytest
@@ -7,7 +8,6 @@ from nexusai.core.encrypted_sqlite import (
     EncryptedDatabaseError,
     backup_encrypted_database,
     connect_database,\n    connect_database_with_provider,
-    connect_database_with_provider,
     encrypt_plaintext_sqlite_database,
     restore_encrypted_database,
     rotate_encrypted_database_key,
