@@ -5,11 +5,11 @@ from nexusai.intelligence.triage import assess_quality_aware_triage
 
 def test_high_risk_low_quality_goes_to_urgent_validation():
     result = assess_quality_aware_triage(
-        RiskInput(SignalSeverity.CRITICAL, SignalConfidence.HIGH),
+        RiskInput(SignalSeverity.CRITICAL, SignalConfidence.HIGH, internet_exposed=True),
         EvidenceQualityInput(),
     )
-    assert result.risk.score == 50
-    assert result.queue == "evidence_enrichment"
+    assert result.risk.score == 70
+    assert result.queue == "urgent_validation"
 
 
 def test_high_risk_well_supported_goes_to_remediation_review():
