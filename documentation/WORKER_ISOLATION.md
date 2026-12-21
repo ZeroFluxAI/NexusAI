@@ -13,8 +13,10 @@ minimum boundary; it is not evidence that a deployment has implemented it.
 
 1. The coordinator creates a job and obtains a fresh policy decision bound to
    the exact request digest, engagement, capability, adapter version and budget.
-2. The runtime constructs an immutable WorkerLaunchSpec. The executable and
-   arguments are explicit; shell command strings are not accepted.
+2. The runtime constructs an immutable WorkerLaunchSpec bound to the capability's
+   risk level and approved budget. High/critical risk requires an approval ID
+   from the authoritative job record. The executable and arguments are explicit;
+   shell command strings are not accepted.
 3. The supervisor provisions a dormant sandbox from a digest-pinned image and
    applies filesystem, network, privilege, process and resource restrictions.
    Provisioning must not start the tool executable.
