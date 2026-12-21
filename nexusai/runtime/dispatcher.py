@@ -63,6 +63,8 @@ class WorkerDispatcher:
             raise TypeError("An encrypted, access-controlled EvidenceService is required.")
         if not isinstance(observation_service, ObservationService):
             raise TypeError("An ObservationService is required for tool-reported result linkage.")
+        if observation_service.evidence_service is not evidence_service:
+            raise ValueError("Dispatcher and ObservationService must share the exact EvidenceService instance.")
         if not isinstance(host_resource_ceiling, HostResourceCeiling):
             raise TypeError("host_resource_ceiling must be a HostResourceCeiling.")
         self._coordinator = coordinator
