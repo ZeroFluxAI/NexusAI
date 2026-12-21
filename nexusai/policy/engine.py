@@ -87,6 +87,7 @@ class PolicyDecision:
     expires_at: datetime
     matched_rules: tuple[str, ...] = ()
     resolved_addresses: tuple[str, ...] = ()
+    approval_id: str | None = None
 
 
 def _canonical_host(value: str) -> str:
@@ -404,7 +405,7 @@ class PolicyEngine:
 
             decision = PolicyDecision(
                 True, "ALLOW", digest, self.policy_version, now, expiry,
-                tuple(sorted(matched)), tuple(sorted(resolved)),
+                tuple(sorted(matched)), tuple(sorted(resolved)), approval_id,
             )
             try:
                 self._audit_recorder(request.engagement_id, request.actor, "ALLOW", digest)
