@@ -97,3 +97,41 @@ def test_dashboard_rejects_requests_when_concurrency_limit_is_reached():
         server.server_close()
         if thread is not None:
             thread.join(timeout=3)
+
+
+def test_dashboard_rejects_ambiguous_framing_and_non_json_content_type():
+    import http.client
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        body = '{"tool_id":"subfinder","format":"projectdiscovery-jsonl","content":"{}"}'
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        connection.request("POST", "/api/import", body=body, headers={
+            "Content-Type": "text/plain",
+            "Authorization": "Bearer test-token",
+        })
+        response = connection.getresponse()
+        assert response.status == 415
+        response.read()
+        connection.close()
+
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        connection.putrequest("POST", "/api/import")
+        connection.putheader("Content-Type", "application/json")
+        connection.putheader("Authorization", "Bearer test-token")
+        connection.putheader("Content-Length", str(len(body)))
+        connection.putheader("Content-Length", str(len(body)))
+        connection.endheaders(body.encode("utf-8"))
+        response = connection.getresponse()
+        assert response.status == 400
+        assert json.loads(response.read())["error"] == "exactly_one_content_length_required"
+        connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
