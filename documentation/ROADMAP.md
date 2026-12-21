@@ -135,6 +135,7 @@ integrations/. They are not activated by this catalogue. Each requires its
 documented source/security/licence gates. Pentest-AI's AUP has not been accepted.
 
 ## Validation status
+See [Phase 2 implementation notes](PHASE2_SECURITY_INTELLIGENCE.md) and the [authorized lab validation plan](PHASE2_LAB_VALIDATION.md).
 - Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
   3.13.
 - Phase 2 commit `a6eebf8a3fee976a1d96be02af92c47e0c5186d2` passed all five CI
