@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from nexusai.intelligence.correlation import (
-    CorrelationGroup,
+    MAX_OBSERVATIONS, CorrelationGroup,
     SecurityObservation,
     SignalConfidence,
     correlate_observations,
@@ -66,8 +66,14 @@ class DomainSignal:
             raise TypeError("evidence_ids must be an immutable tuple.")
         if not self.evidence_ids:
             raise ValueError("Domain signals require at least one evidence reference.")
-        if any(not isinstance(x, str) or not x.strip() or len(x) > 128 for x in self.evidence_ids):
-            raise ValueError("Evidence references must be non-empty strings up to 128 characters.")
+        if len(self.evidence_ids) > 64:
+            raise ValueError("A domain signal may contain at most 64 evidence references.")
+        if any(
+            not isinstance(x, str) or not x.strip() or len(x) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in x)
+            for x in self.evidence_ids
+        ):
+            raise ValueError("Evidence references must be bounded non-empty strings without control characters.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("Evidence references must be unique.")
         if not isinstance(self.attributes, tuple):
@@ -79,10 +85,16 @@ class DomainSignal:
             if not isinstance(pair, tuple) or len(pair) != 2:
                 raise TypeError("Each attribute must be a (key, value) tuple.")
             key, value = pair
-            if not isinstance(key, str) or not key.strip() or len(key) > 64:
-                raise ValueError("Attribute keys must be non-empty strings up to 64 characters.")
-            if not isinstance(value, str) or len(value) > 512:
-                raise ValueError("Attribute values must be strings up to 512 characters.")
+            if (
+                not isinstance(key, str) or not key.strip() or len(key) > 64
+                or any(ord(char) < 32 or ord(char) == 127 for char in key)
+            ):
+                raise ValueError("Attribute keys must be bounded non-empty strings without control characters.")
+            if (
+                not isinstance(value, str) or len(value) > 512
+                or any(ord(char) < 32 or ord(char) == 127 for char in value)
+            ):
+                raise ValueError("Attribute values must be bounded strings without control characters.")
             if key in keys:
                 raise ValueError("Attribute keys must be unique.")
             keys.add(key)
@@ -167,12 +179,12 @@ def correlate_domain_signals(
     if not isinstance(weakness_keys, Mapping):
         raise TypeError("weakness_keys must be a mapping of signal IDs to explicit weakness keys.")
     signal_ids = {signal.signal_id for signal in batch}
-    if set(weakness_keys) != signal_ids:
+    if len(weakness_keys) != len(signal_ids) or set(weakness_keys) != signal_ids:
         raise ValueError("weakness_keys must contain exactly one entry for every signal ID.")
     confidence_map = {} if confidence_by_signal_id is None else confidence_by_signal_id
     if not isinstance(confidence_map, Mapping):
         raise TypeError("confidence_by_signal_id must be a mapping when supplied.")
-    if set(confidence_map) - signal_ids:
+    if len(confidence_map) > len(signal_ids) or set(confidence_map) - signal_ids:
         raise ValueError("confidence map contains unknown signal IDs.")
     observations = tuple(
         observation_from_signal(
