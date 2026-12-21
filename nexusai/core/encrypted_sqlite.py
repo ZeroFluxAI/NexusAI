@@ -217,3 +217,75 @@ def rotate_encrypted_database_key(
         if source_connection is not None:
             source_connection.close()
         temporary.unlink(missing_ok=True)
+
+
+
+def encrypt_plaintext_sqlite_database(
+    source_path: str | Path,
+    destination_path: str | Path,
+    *,
+    encryption_key: bytes,
+) -> str:
+    """Migrate a plaintext SQLite file to a new encrypted database atomically.
+
+    The plaintext source is never modified or deleted. The destination must
+    not already exist; callers can verify the encrypted result before switching
+    application configuration.
+    """
+    key = _validate_key(encryption_key)
+    source = Path(source_path).expanduser()
+    target = Path(destination_path).expanduser()
+    if source.resolve() == target.resolve():
+        raise ValueError("Encrypted migration destination must differ from source.")
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Plaintext source must be an existing regular file.")
+    if target.is_symlink() or target.exists():
+        raise ValueError("Encrypted migration destination must be new and not a symlink.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    plain = sqlite3.connect(f"file:{source.resolve()}?mode=ro", uri=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=".nexusai-migrate-", suffix=".db", dir=target.parent
+    )
+    os.close(descriptor)
+    temporary = Path(temporary_name)
+    encrypted = None
+    try:
+        integrity = plain.execute("PRAGMA integrity_check").fetchone()
+        if integrity is None or integrity[0] != "ok":
+            raise EncryptedDatabaseError("Plaintext source failed integrity_check.")
+        encrypted = connect_database(temporary, encryption_key=key)
+        plain.backup(encrypted)
+        _integrity_check(encrypted)
+        encrypted.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        encrypted.execute("PRAGMA journal_mode=DELETE")
+        encrypted.close()
+        encrypted = None
+        # Confirm the destination cannot be opened without its key.
+        if temporary.read_bytes()[:16] == b"SQLite format 3\\x00":
+            raise EncryptedDatabaseError("Migration produced a plaintext SQLite header.")
+        verified = connect_database(temporary, encryption_key=key)
+        _integrity_check(verified)
+        verified.close()
+        os.replace(temporary, target)
+        if os.name == "posix":
+            os.chmod(target, 0o600)
+        return str(target)
+    finally:
+        plain.close()
+        if encrypted is not None:
+            encrypted.close()
+        temporary.unlink(missing_ok=True)
+
+
+def restore_encrypted_database(
+    backup_path: str | Path,
+    destination_path: str | Path,
+    *,
+    backup_key: bytes,
+    destination_key: bytes | None = None,
+) -> str:
+    """Restore from an encrypted backup into a new encrypted destination."""
+    return backup_encrypted_database(
+        backup_path, destination_path, source_key=backup_key,
+        destination_key=destination_key,
+    )
