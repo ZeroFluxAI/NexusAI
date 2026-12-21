@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -231,12 +232,7 @@ class ObservationService:
         capability = self._capability_lookup(job.capability_id)
         if capability.adapter_id != adapter_id or capability.version != adapter_version:
             raise ValueError("Adapter identity/version does not match the job capability.")
-        if not capability.enabled:
-            # A capability may be disabled after the job; ingestion remains valid
-            # only because the job itself records the earlier authorized execution.
-            pass
-
-        digest = sha256_digest({"payload_sha256": __import__("hashlib").sha256(payload).hexdigest()})
+        digest = hashlib.sha256(payload).hexdigest()
         evidence = self._evidence.capture(
             payload,
             engagement_id=job.engagement_id,
