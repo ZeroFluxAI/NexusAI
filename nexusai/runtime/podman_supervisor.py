@@ -24,7 +24,8 @@ from pathlib import Path, PurePosixPath
 from threading import RLock
 from typing import Callable, Mapping
 
-from nexusai.adapters.executable import EXECUTABLE_ADAPTERS\nfrom nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
+from nexusai.adapters.executable import EXECUTABLE_ADAPTERS
+from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
 from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.evidence.encrypted_file_store import EncryptedFileBlobStore
 from nexusai.runtime.contracts import (
