@@ -22,7 +22,7 @@ from nexusai.intelligence.identity import (
     AssetIdentityResolution,
     resolve_asset_identities,
 )
-from nexusai.intelligence.network_telemetry import (
+from nexusai.intelligence.lifecycle import (\n    FindingLifecycleEvent,\n    FindingLifecycleSnapshot,\n    FindingStatus,\n    finding_fingerprint,\n    replay_finding_lifecycle,\n)\nfrom nexusai.intelligence.network_telemetry import (
     iter_jsonl_records,
     parse_suricata_eve_jsonl,
     parse_suricata_eve_record,
@@ -41,7 +41,7 @@ __all__ = [
     "AssetIdentityResolution",
     "AssetRelationship",
     "CorrelationGroup",
-    "DomainSignal",
+    "DomainSignal",\n    "FindingLifecycleEvent",\n    "FindingLifecycleSnapshot",\n    "FindingStatus",
     "RelationshipPath",
     "RiskAssessment",
     "RiskInput",
@@ -52,14 +52,14 @@ __all__ = [
     "SignalSeverity",
     "assess_risk",
     "correlate_observations",
-    "enumerate_explicit_paths",
+    "enumerate_explicit_paths",\n    "finding_fingerprint",
     "iter_jsonl_records",
     "parse_prowler_ocsf_json",\n    "parse_scoutsuite_report",
     "parse_suricata_eve_jsonl",
     "parse_suricata_eve_record",
     "parse_zeek_conn_jsonl",
     "parse_zeek_conn_record",
-    "relationship_from_signal",
+    "relationship_from_signal",\n    "replay_finding_lifecycle",
     "resolve_asset_identities",
     "validate_domain_signal_batch",
 ]
