@@ -14,6 +14,7 @@ from nexusai.evidence.service import EvidenceKind, EvidenceRef, EvidenceService,
 from nexusai.orchestrator.service import JobCoordinator
 from nexusai.observations.service import ObservationRecord, ObservationService
 from nexusai.runtime.contracts import (
+    HostResourceCeiling,
     WorkerLaunchSpec,
     WorkerResult,
     WorkerSupervisor,
@@ -50,6 +51,7 @@ class WorkerDispatcher:
         evidence_service: EvidenceService,
         observation_service: ObservationService,
         *,
+        host_resource_ceiling: HostResourceCeiling = HostResourceCeiling(),
         actor: str = "nexusai-runtime",
     ) -> None:
         if not isinstance(actor, str) or not actor.strip():
@@ -60,11 +62,14 @@ class WorkerDispatcher:
             raise TypeError("An encrypted, access-controlled EvidenceService is required.")
         if not isinstance(observation_service, ObservationService):
             raise TypeError("An ObservationService is required for tool-reported result linkage.")
+        if not isinstance(host_resource_ceiling, HostResourceCeiling):
+            raise TypeError("host_resource_ceiling must be a HostResourceCeiling.")
         self._coordinator = coordinator
         self._supervisor = supervisor
         self._manifests = manifest_registry
         self._evidence = evidence_service
         self._observations = observation_service
+        self._host_limits = host_resource_ceiling
         self._actor = actor
 
     def dispatch(self, spec: WorkerLaunchSpec) -> DispatchOutcome:
@@ -85,6 +90,10 @@ class WorkerDispatcher:
         verified: VerifiedWorker | None = None
         worker_finished = False
         try:
+            if not self._host_limits.permits(spec.limits):
+                raise WorkerDispatchError(
+                    "Worker resource request exceeds the configured host ceiling."
+                )
             if spec.limits.output_bytes > self._evidence.max_bytes:
                 raise WorkerDispatchError(
                     "Worker output ceiling exceeds the configured evidence backend limit."
