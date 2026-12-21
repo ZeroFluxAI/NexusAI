@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 
-_BANDS = ("low", "moderate", "high", "critical")
+_BANDS = ("informational", "low", "moderate", "high", "critical")
 _LABEL_TO_INDEX = {name: index for index, name in enumerate(_BANDS)}
 
 
@@ -42,13 +42,15 @@ class RiskCalibrationReport:
 def score_to_band_index(score: int) -> int:
     if type(score) is not int or not 0 <= score <= 100:
         raise ValueError("score must be an integer from 0 to 100.")
+    if score == 0:
+        return 0
     if score >= 80:
-        return 3
+        return 4
     if score >= 60:
-        return 2
+        return 3
     if score >= 35:
-        return 1
-    return 0
+        return 2
+    return 1
 
 
 def evaluate_risk_calibration(cases: Iterable[RiskBenchmarkCase]) -> RiskCalibrationReport:
