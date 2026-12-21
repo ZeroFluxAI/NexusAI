@@ -19,7 +19,8 @@ A read-only metadata CLI and offline report importer/exporter are available:
 
 These commands inspect metadata or parse existing output; they do not run scanners.
 
-See documentation/PHASE1_INTEGRATION_MATRIX.md, documentation/ROADMAP.md,
+See documentation/PHASE1_INTEGRATION_MATRIX.md, documentation/PHASE1_COMPLETION_GATES.md,
+documentation/ROADMAP.md,
 and documentation/ADAPTER_CONTRACT.md.
 
 ## Security boundary
