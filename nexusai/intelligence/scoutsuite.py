@@ -176,7 +176,6 @@ def parse_scoutsuite_report(
                         ("rule_key", rule),
                         ("level", level),
                         ("resource_path", resource_path),
-                        ("resource_path", resource_path),
                         ("finding_path", item_path),
                     ),
                 ))
