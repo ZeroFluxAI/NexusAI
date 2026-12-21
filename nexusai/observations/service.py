@@ -206,6 +206,11 @@ class ObservationService:
         self._audit = audit_recorder
         self._max_bytes = max_bytes
 
+    @property
+    def evidence_service(self) -> EvidenceService:
+        """Expose the exact evidence service used for provenance checks."""
+        return self._evidence
+
     def ingest_evidence(
         self,
         *,
