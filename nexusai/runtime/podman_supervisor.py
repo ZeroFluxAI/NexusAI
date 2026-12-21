@@ -544,5 +544,15 @@ class PodmanWorkerSupervisor:
         expected = hmac.new(self._key, payload, hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, snapshot.signature)
 
+    def backup_to(self, destination: str | Path) -> str:
+        with self._lock:
+            if self._database_key is not None:
+                return backup_encrypted_database(
+                    self._state_path, destination, source_key=self._database_key
+                )
+            return backup_sqlite_connection(
+                self._db, destination, source_path=self._state_path
+            )
+
     def close(self) -> None:
         self._db.close()
