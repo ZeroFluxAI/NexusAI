@@ -7,6 +7,7 @@ driven and requires an application-specific PolicyRequest builder.
 from __future__ import annotations
 
 import json
+import secrets
 import uuid
 from dataclasses import asdict, is_dataclass
 from http.server import BaseHTTPRequestHandler
@@ -138,8 +139,11 @@ def authenticated_api_handler(
             parsed = urlsplit(self.path)
             if parsed.path == "/auth/login":
                 try:
-                    request = authorization_flow.begin()
-                    self._send(302, location=request.authorization_url)
+                    binding = secrets.token_urlsafe(32)
+                    request = authorization_flow.begin(browser_binding=binding)
+                    self._send(302, location=request.authorization_url, headers=(
+                        ("Set-Cookie", sessions.transaction_cookie_header(binding)),
+                    ))
                 except OIDCFlowError:
                     self._send(503, {"error": "oidc_unavailable"})
                 return
@@ -153,16 +157,26 @@ def authenticated_api_handler(
                     self._send(400, {"error": "invalid_oidc_callback"})
                     return
                 try:
-                    principal = authorization_flow.complete(state=params["state"][0], code=params["code"][0])
+                    binding = sessions.transaction_binding(self._single_header("Cookie"))
+                    principal = authorization_flow.complete(
+                        state=params["state"][0], code=params["code"][0],
+                        browser_binding=binding,
+                    )
                     credentials = session_store.create_session(principal)
                     cookie_headers = sessions.issue_cookie_headers(credentials)
                     self._send(303, None, headers=(
-                        ("Set-Cookie", cookie_headers[0]), ("Set-Cookie", cookie_headers[1]),
+                        ("Set-Cookie", cookie_headers[0]),
+                        ("Set-Cookie", cookie_headers[1]),
+                        ("Set-Cookie", sessions.clear_transaction_cookie_header()),
                     ), location="/")
-                except (OIDCFlowError, OIDCSessionError):
-                    self._send(401, {"error": "oidc_authentication_failed"})
+                except (OIDCFlowError, OIDCSessionError, ValueError):
+                    self._send(401, {"error": "oidc_authentication_failed"}, headers=(
+                        ("Set-Cookie", sessions.clear_transaction_cookie_header()),
+                    ))
                 except Exception:
-                    self._send(503, {"error": "oidc_unavailable"})
+                    self._send(503, {"error": "oidc_unavailable"}, headers=(
+                        ("Set-Cookie", sessions.clear_transaction_cookie_header()),
+                    ))
                 return
 
             try:
