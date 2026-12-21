@@ -233,6 +233,22 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         high_risk_job = json.loads(response.read())["job"]
         assert high_risk_job["capability_id"] == "network.scan"
 
+        role_change_body = json.dumps({"subject": "reviewer-1", "role": "viewer"})
+        connection.request(
+            "POST", f"/api/engagements/{engagement_id}/members/role",
+            body=role_change_body,
+            headers={
+                "Host": "nexus.example", "Cookie": cookie,
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": credentials.csrf_token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(role_change_body.encode())),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["role"] == "viewer"
+
         remove_member_body = json.dumps({"subject": "reviewer-1"})
         connection.request(
             "POST", f"/api/engagements/{engagement_id}/members/remove",
