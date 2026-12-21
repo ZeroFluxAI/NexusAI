@@ -28,7 +28,8 @@ the OS/container/hypervisor boundary and cryptographically verify attestations.
 The Python protocol is not proof of isolation. The dispatcher applies a
 conservative per-worker host ceiling before provisioning; deployments may
 supply a stricter profile. Aggregate worker concurrency and total host resource
-accounting remain the concrete supervisor/scheduler's responsibility.
+accounting remain the concrete supervisor/scheduler's responsibility. The
+default per-job operation concurrency is one.
 
 The dispatcher requires a job already moved to RUNNING through the
 policy-bound coordinator and an AdapterManifestRegistry (or equivalent
