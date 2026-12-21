@@ -17,6 +17,7 @@ from nexusai.runtime.contracts import (
     IsolationAttestation,
     WorkerContractError,
     WorkerLaunchSpec,
+    WorkerTerminationUnconfirmed,
     WorkerSupervisor,
 )
 
@@ -227,9 +228,9 @@ def _stop_untrusted_worker(supervisor: WorkerSupervisor, handle: str) -> None:
         if supervisor.kill(handle, reason="dispatch_gate_failed") is True:
             return
     except Exception as kill_error:
-        raise WorkerContractError(
+        raise WorkerTerminationUnconfirmed(
             "CRITICAL: supervisor could not confirm worker termination or kill."
         ) from kill_error
-    raise WorkerContractError(
+    raise WorkerTerminationUnconfirmed(
         "CRITICAL: supervisor did not confirm worker termination or kill."
     ) from first_error
