@@ -92,7 +92,6 @@ class WorkerDispatcher:
         verifier = self._coordinator.verify_dispatch_authorization
         verified: VerifiedWorker | None = None
         start_gate_failed = False
-        worker_started = False
         worker_finished = False
         try:
             if not self._host_limits.permits(spec.limits, spec.budget):
@@ -148,7 +147,6 @@ class WorkerDispatcher:
                 # The start gate owns cleanup for every failure inside its boundary.
                 start_gate_failed = True
                 raise
-            worker_started = True
             self._coordinator.record_runtime_event(
                 spec.job_id,
                 "worker.started",
