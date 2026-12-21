@@ -190,7 +190,7 @@ def test_oidc_verifier_refreshes_cached_jwks_once_for_rotated_kid(oidc_material)
 
     def provider():
         calls.append(len(calls))
-        return {"keys": []} if len(calls) == 1 else {"keys": [jwk]}
+        return {"keys": [dict(jwk, kid="old-signing-key")]} if len(calls) == 1 else {"keys": [jwk]}
 
     authenticator = OIDCAuthenticator(
         issuer="https://issuer.example", client_id="nexusai-client",
