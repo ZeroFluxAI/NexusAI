@@ -290,3 +290,111 @@ def parse_entra_directory_audit_json(payload: str) -> tuple[DomainSignal, ...]:
                                     ("relationship_type", "member_of")),
                     ))
     return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
+
+
+
+def parse_windows_security_event_xml(payload: str) -> tuple[DomainSignal, ...]:
+    """Parse exported Windows Security-Auditing XML with SID-only identities."""
+    import io
+    import re
+    import xml.etree.ElementTree as ET
+
+    if not isinstance(payload, str):
+        raise TypeError("Windows event export must be text.")
+    raw = payload.encode("utf-8")
+    if len(raw) > MAX_EXPORT_BYTES:
+        raise ValueError("Windows event export exceeds the 25 MiB limit.")
+    upper = raw.upper()
+    if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
+        raise ValueError("DTD and entity declarations are prohibited in Windows event XML.")
+    sid_pattern = re.compile(r"S-1-(?:[0-9]+-)*[0-9]+", re.IGNORECASE)
+    add_events = {4728, 4732, 4756}
+    remove_events = {4729, 4733, 4757}
+    digest = hashlib.sha256(raw).hexdigest()
+    evidence_id = f"windows-security-events:{digest}"
+    signals: list[DomainSignal] = []
+    seen_records: set[str] = set()
+    count = 0
+
+    def local_name(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1]
+
+    def valid_sid(value: object, field_name: str) -> str:
+        sid = _text(value, field_name, limit=184)
+        if not sid_pattern.fullmatch(sid):
+            raise ValueError(f"{field_name} must be a valid Windows SID.")
+        return sid.upper()
+
+    try:
+        parser = ET.iterparse(io.BytesIO(raw), events=("end",))
+        for _, element in parser:
+            if local_name(element.tag) != "Event":
+                continue
+            count += 1
+            if count > MAX_EVENTS:
+                raise ValueError("Windows event export exceeds the 50000 event limit.")
+            system: dict[str, object] = {}
+            event_data: dict[str, str] = {}
+            for node in element.iter():
+                tag = local_name(node.tag)
+                if tag == "Provider":
+                    system["provider"] = node.attrib.get("Name", "")
+                elif tag == "EventID":
+                    system["event_id"] = node.text or ""
+                elif tag == "EventRecordID":
+                    system["record_id"] = node.text or ""
+                elif tag == "TimeCreated":
+                    system["timestamp"] = node.attrib.get("SystemTime", "")
+                elif tag == "Data":
+                    name = node.attrib.get("Name", "")
+                    if name:
+                        if name in event_data:
+                            raise ValueError("Windows event contains duplicate named EventData fields.")
+                        event_data[name] = node.text or ""
+            if system.get("provider") != "Microsoft-Windows-Security-Auditing":
+                raise ValueError("Only Microsoft-Windows-Security-Auditing events are supported.")
+            try:
+                event_id = int(str(system.get("event_id", "")))
+            except ValueError as exc:
+                raise ValueError("Windows event ID must be numeric.") from exc
+            record_id = _text(system.get("record_id"), "Windows EventRecordID", limit=64)
+            if record_id in seen_records:
+                raise ValueError("Duplicate Windows EventRecordID.")
+            seen_records.add(record_id)
+            published = _timestamp(_text(system.get("timestamp"), "Windows SystemTime", limit=64), "SystemTime")
+            actor_sid = valid_sid(event_data.get("SubjectUserSid"), "SubjectUserSid")
+            ip_value = event_data.get("IpAddress", "")
+            ip_hash = _ip_digest(ip_value) if ip_value and ip_value != "-" else ""
+            actor_asset = f"ad:sid:{actor_sid}"
+            signal_id = "windows-event:" + hashlib.sha256(f"{record_id}:{digest}".encode()).hexdigest()
+            attrs = [("event_id", str(event_id)), ("event_record_id", record_id), ("published", published)]
+            if ip_hash:
+                attrs.append(("source_ip_sha256", ip_hash))
+            signals.append(DomainSignal(
+                signal_id=signal_id, domain=SecurityDomain.IDENTITY, kind=SignalKind.DETECTION,
+                source="windows_security_event_xml", asset_key=actor_asset,
+                summary=f"Windows Security-Auditing event {event_id}",
+                evidence_ids=(evidence_id,), attributes=tuple(attrs),
+            ))
+            if event_id in add_events | remove_events:
+                member_sid = valid_sid(event_data.get("MemberSid"), "MemberSid")
+                group_sid = valid_sid(event_data.get("TargetSid"), "TargetSid")
+                action = "added" if event_id in add_events else "removed"
+                edge_id = hashlib.sha256(f"{record_id}:{member_sid}:{group_sid}:{action}".encode()).hexdigest()
+                signals.append(DomainSignal(
+                    signal_id=f"ad-edge:{edge_id}", domain=SecurityDomain.IDENTITY,
+                    kind=SignalKind.IDENTITY_EDGE, source="windows_security_event_xml",
+                    asset_key=f"ad:sid:{member_sid}",
+                    summary="Explicit Active Directory group membership audit event",
+                    evidence_ids=(evidence_id,),
+                    attributes=(("target_asset", f"ad:group:{group_sid}"),
+                                ("relationship_type", "member_of"),
+                                ("relationship_action", action),
+                                ("event_id", str(event_id))),
+                ))
+            element.clear()
+    except ET.ParseError as exc:
+        raise ValueError("Windows event export is malformed XML.") from exc
+    if count == 0:
+        raise ValueError("Windows event export contains no Event elements.")
+    return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
