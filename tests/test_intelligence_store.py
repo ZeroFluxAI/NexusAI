@@ -157,3 +157,43 @@ def test_database_file_is_private_on_posix_and_symlinks_are_rejected(tmp_path: P
     with pytest.raises(ValueError, match="symbolic link"):
         prepare_private_sqlite_path(link)
     assert target.read_text(encoding="utf-8") == "not a database"
+
+
+
+def test_backup_is_atomic_integrity_checked_and_reopenable(tmp_path: Path):
+    import os
+    import sqlite3
+    import stat
+
+    database = tmp_path / "source.sqlite"
+    backup = tmp_path / "backups" / "findings.sqlite"
+    with SQLiteFindingStore(database) as store:
+        original = create(store)
+        assert store.backup_to(backup) == str(backup)
+        assert store.get_finding("finding-1") == original
+        with pytest.raises(ValueError, match="differ from the source"):
+            store.backup_to(database)
+    connection = sqlite3.connect(backup)
+    try:
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        connection.close()
+    with SQLiteFindingStore(backup) as restored:
+        assert restored.get_finding("finding-1") == original
+    if os.name == "posix":
+        assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
+def test_backup_refuses_symlink_destination_without_touching_target(tmp_path: Path):
+    with SQLiteFindingStore(tmp_path / "source.sqlite") as store:
+        create(store)
+        target = tmp_path / "keep.txt"
+        target.write_text("preserve", encoding="utf-8")
+        link = tmp_path / "backup.sqlite"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            pytest.skip("Symlink creation is unavailable on this platform.")
+        with pytest.raises(ValueError, match="symbolic link"):
+            store.backup_to(link)
+        assert target.read_text(encoding="utf-8") == "preserve"
