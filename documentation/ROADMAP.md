@@ -111,7 +111,7 @@ control has been installed or verified.
 - [x] Separate evidence-quality-aware triage routing.
 - [ ] Evaluate on a representative labeled dataset and review thresholds before claiming calibration.
 - [x] Append-only finding lifecycle transition validation and event replay.
-- [x] Transactional local SQLite finding persistence and append-only lifecycle event workflows.
+- [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
 - [ ] Workflow approvals, remediation previews, multi-user service APIs, and deployment-grade storage.
 - [ ] Additional network formats (including Wireshark/tshark exports), native identity-provider formats, broader integration/security tests, and authorized lab validation.
 
