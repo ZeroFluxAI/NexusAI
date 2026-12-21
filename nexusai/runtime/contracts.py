@@ -400,7 +400,13 @@ class WorkerSupervisor(Protocol):
     """Trusted deployment boundary; implementations must enforce, not merely report."""
 
     def provision(self, spec: WorkerLaunchSpec) -> str:
-        """Create a dormant sandbox from the pinned image; do not start its tool process."""
+        """Create a dormant sandbox atomically.
+
+        Return an opaque handle only after provisioning is complete. If
+        provisioning fails or no valid handle can be returned, the supervisor
+        must clean up any partially created resources before raising.
+        Never start the tool process here.
+        """
 
     def start(self, worker_handle: str, spec: WorkerLaunchSpec) -> bool:
         """Start the exact executable/argv only after the runtime verifies attestation."""
