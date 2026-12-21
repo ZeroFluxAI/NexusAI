@@ -95,10 +95,14 @@ def main(argv: list[str] | None=None) -> int:
             if len(raw)>MAX_INPUT_BYTES:
                 raise ValueError("Input report exceeds the 10 MiB CLI limit.")
             content=raw.decode("utf-8")
-            if args.format=="sarif":
-                observations=normalize_sarif(content,tool_id=definition.tool_id)
+            if args.format == "sarif":
+                observations = normalize_sarif(content, tool_id=definition.tool_id)
+            elif args.format in {"generic-json", "generic-jsonl", "text-lines", "sbom-json", "generic-xml"}:
+                observations = PARSERS[args.format](definition.tool_id, content)
+            elif args.format == "projectdiscovery-jsonl":
+                observations = normalize_projectdiscovery_jsonl(definition.tool_id, content)
             else:
-                observations=PARSERS[args.format](content)
+                observations = PARSERS[args.format](content)
             output=render_html_report(observations) if args.report_format=="html" else render_json_report(observations)
             if args.output=="-":
                 sys.stdout.write(output)
