@@ -518,7 +518,11 @@ class EngagementStore:
                     raise EngagementAccessDenied("Approval is not valid for this exact request.")
                 if self._member(row["engagement_id"], requester).role not in {"owner", "admin", "operator"}:
                     raise EngagementAccessDenied("Requester no longer has permission to submit this request.")
-                if self._member(row["engagement_id"], row["designated_approver"]).role not in _REVIEW_ROLES:
+                try:
+                    approver_membership = self._member(row["engagement_id"], row["designated_approver"])
+                except EngagementAccessDenied as exc:
+                    raise EngagementAccessDenied("Approver no longer has an authorized reviewer role.") from exc
+                if approver_membership.role not in _REVIEW_ROLES:
                     raise EngagementAccessDenied("Approver no longer has an authorized reviewer role.")
                 now = datetime.now(timezone.utc).isoformat()
                 self._db.execute(
