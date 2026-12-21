@@ -109,7 +109,8 @@ def _url(value: object, *, allow_path: bool = False) -> str:
         raise AdapterInputError("Only default HTTP/HTTPS ports are accepted.")
     host = _target(parsed.hostname)
     authority = f"[{host}]" if ":" in host else host
-    return f"{parsed.scheme.lower()}://{authority}"
+    origin = f"{parsed.scheme.lower()}://{authority}"
+    return origin + parsed.path if allow_path else origin
 
 
 def _ports(value: object) -> str:
