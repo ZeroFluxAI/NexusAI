@@ -370,7 +370,7 @@ class EngagementStore:
     def add_member(self, engagement_id: str, subject: str, role: str, *, actor: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
         actor, subject = self._subject(actor), self._subject(subject)
-        if role not in ROLES - {"owner"}:
+        if not isinstance(role, str) or role not in ROLES - {"owner"}:
             raise ValueError("Only admin, operator, reviewer or viewer roles may be assigned.")
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
