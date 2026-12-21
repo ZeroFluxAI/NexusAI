@@ -10,6 +10,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 
+MAX_OBSERVATIONS = 100_000
+MAX_EVIDENCE_IDS_PER_OBSERVATION = 64
+
+
 class SignalSeverity(StrEnum):
     UNKNOWN = "unknown"
     INFO = "informational"
@@ -58,21 +62,28 @@ class SecurityObservation:
             value = getattr(self, field)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{field} must be a non-empty string.")
-        if (
-            len(self.observation_id) > 128
-            or len(self.source) > 128
-            or len(self.domain) > 64
-            or len(self.title) > 300
-            or len(self.asset_key) > 512
-            or len(self.weakness_key) > 256
+        limits = {
+            "observation_id": 128, "source": 128, "domain": 64,
+            "title": 300, "asset_key": 512, "weakness_key": 256,
+        }
+        if any(
+            len(getattr(self, name)) > limit
+            or any(ord(char) < 32 or ord(char) == 127 for char in getattr(self, name))
+            for name, limit in limits.items()
         ):
-            raise ValueError("Observation identity or title exceeds its size limit.")
+            raise ValueError("Observation identity or title exceeds its size limit or contains control characters.")
         if not isinstance(self.confidence, SignalConfidence):
             raise TypeError("confidence must be a SignalConfidence.")
         if not isinstance(self.evidence_ids, tuple):
             raise TypeError("evidence_ids must be an immutable tuple.")
-        if any(not isinstance(item, str) or not item.strip() or len(item) > 128 for item in self.evidence_ids):
-            raise ValueError("Evidence IDs must be non-empty strings up to 128 characters.")
+        if len(self.evidence_ids) > MAX_EVIDENCE_IDS_PER_OBSERVATION:
+            raise ValueError("An observation may contain at most 64 evidence IDs.")
+        if any(
+            not isinstance(item, str) or not item.strip() or len(item) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in item)
+            for item in self.evidence_ids
+        ):
+            raise ValueError("Evidence IDs must be bounded non-empty strings without control characters.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("evidence_ids must be unique.")
 
@@ -94,7 +105,11 @@ def correlate_observations(
     """Group exact asset/weakness matches without upgrading their trust state."""
     groups: dict[tuple[str, str], list[SecurityObservation]] = {}
     seen_ids: set[str] = set()
+    observation_count = 0
     for item in observations:
+        observation_count += 1
+        if observation_count > MAX_OBSERVATIONS:
+            raise ValueError(f"observations exceeds the {MAX_OBSERVATIONS} item limit.")
         if not isinstance(item, SecurityObservation):
             raise TypeError("All inputs must be SecurityObservation instances.")
         if item.observation_id in seen_ids:
