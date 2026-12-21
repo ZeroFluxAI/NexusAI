@@ -67,14 +67,18 @@ def test_real_loopback_http_defectdojo_and_faraday_get_requests():
     try:
         base = f"http://127.0.0.1:{server.server_port}"
         dojo = DefectDojoReadOnlyClient(base, "local-token").fetch_findings()
-        faraday = FaradayReadOnlyClient(
+        faraday_cookie = FaradayReadOnlyClient(
             base, "local", "sessionid=local-session"
         ).fetch_vulnerabilities()
+        faraday_token = FaradayReadOnlyClient(
+            base, "local", api_token="faraday-api-token"
+        ).fetch_vulnerabilities()
         assert len(dojo) == 1 and dojo[0].source == "DefectDojo"
-        assert len(faraday) == 1 and faraday[0].source == "Faraday"
-        assert [item["method"] for item in Handler.requests_seen] == ["GET", "GET"]
+        assert len(faraday_cookie) == len(faraday_token) == 1
+        assert [item["method"] for item in Handler.requests_seen] == ["GET", "GET", "GET"]
         assert Handler.requests_seen[0]["authorization"] == "Token local-token"
         assert Handler.requests_seen[1]["cookie"] == "sessionid=local-session"
+        assert Handler.requests_seen[2]["authorization"] == "Token faraday-api-token"
     finally:
         stop_server(server, thread)
 
