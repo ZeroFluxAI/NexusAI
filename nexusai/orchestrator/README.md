@@ -13,7 +13,10 @@ The job store:
 - Supports cooperative cancellation and periodic execution-guard checks for running jobs.
 - Records state changes in a hash-chained event table in the same SQLite transaction.
 - Exposes audit-chain verification for the stored event sequence.
+- Creates a dispatch-authorization snapshot only from a persisted, non-cancelled running job with a matching policy version and live lease. Callers cannot substitute a model-generated decision or approval reference.
 
-The coordinator connects policy evaluation to job state. It creates jobs, evaluates scope and approvals, binds successful policy decisions to job records, and exposes start/guard/finish transitions. It never launches an adapter or security tool.
+The coordinator connects policy evaluation to job state. It creates jobs, evaluates scope and approvals, binds successful policy decisions to job records, and exposes start/dispatch-authorization/guard/finish operations. It never launches an adapter or security tool.
+
+A dispatch-authorization snapshot is short-lived by construction: it carries the persisted request digest, decision ID, approval reference, policy version and expiry. The worker launch gate must recheck the durable execution guard before provisioning, after attestation and immediately before start; the supervisor must continue polling that guard while the worker runs.
 
 This remains a single-process SQLite primitive, not a distributed scheduler. It does not claim jobs across workers, store protected request payloads, launch adapters, enforce process-level timeouts, or guarantee that a running external process has stopped after cancellation is requested. The future adapter runtime must poll the execution guard/cancellation state and report confirmed termination. Database directory permissions and backups remain deployment responsibilities.
