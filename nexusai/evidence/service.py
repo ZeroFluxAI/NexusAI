@@ -19,7 +19,10 @@ from threading import RLock
 from typing import Callable, Protocol
 
 from nexusai.core.digests import sha256_digest
-from nexusai.core.sqlite_security import prepare_private_sqlite_path
+from nexusai.core.sqlite_security import (
+    backup_sqlite_connection,
+    prepare_private_sqlite_path,
+)
 
 
 class EvidenceKind(StrEnum):
@@ -92,6 +95,7 @@ class EvidenceCatalog:
             expanded = Path(path).expanduser()
             expanded.parent.mkdir(parents=True, exist_ok=True)
             path = prepare_private_sqlite_path(expanded)
+        self._database_path = path
         self._db = sqlite3.connect(
             path, timeout=5.0, isolation_level=None, check_same_thread=False
         )
@@ -233,6 +237,13 @@ class EvidenceCatalog:
                 (engagement_id,),
             ).fetchall()
         return tuple(self._to_ref(row) for row in rows)
+
+    def backup_to(self, destination: str | Path) -> str:
+        """Write an atomic, integrity-checked snapshot of evidence metadata."""
+        with self._lock:
+            return backup_sqlite_connection(
+                self._db, destination, source_path=self._database_path
+            )
 
     def close(self) -> None:
         with self._lock:
