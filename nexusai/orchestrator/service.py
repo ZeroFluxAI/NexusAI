@@ -11,7 +11,7 @@ from nexusai.orchestrator.job_store import JobRecord, JobStore
 from nexusai.orchestrator.request_store import EncryptedJobRequestStore
 from nexusai.policy.engine import PolicyDecision, PolicyEngine, PolicyRequest
 from nexusai.runtime.dispatch_gate import DispatchAuthorization
-from nexusai.runtime.state_machine import InvalidTransition
+from nexusai.orchestrator.state_machine import InvalidTransition
 
 
 @dataclass(frozen=True, slots=True)
