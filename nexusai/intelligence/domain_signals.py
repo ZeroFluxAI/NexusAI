@@ -23,6 +23,7 @@ class SignalKind(StrEnum):
     ASSET = "asset"
     EXPOSURE = "exposure"
     CONFIGURATION = "configuration"
+    DETECTION = "detection"
     IDENTITY_EDGE = "identity_edge"
     NETWORK_EDGE = "network_edge"
 
