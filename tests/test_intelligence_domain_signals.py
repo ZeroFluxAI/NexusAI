@@ -141,3 +141,21 @@ def test_domain_signal_correlation_rejects_missing_or_extra_weakness_keys():
         correlate_domain_signals((item,), weakness_keys={})
     with pytest.raises(ValueError, match="exactly one"):
         correlate_domain_signals((item,), weakness_keys={"sig-1": "CWE-1", "extra": "CWE-2"})
+
+
+def test_domain_signal_caps_evidence_and_rejects_control_characters():
+    with pytest.raises(ValueError, match="at most 64"):
+        DomainSignal(
+            "s", SecurityDomain.CLOUD, SignalKind.ASSET, "src", "asset", "summary",
+            tuple(f"ev-{index}" for index in range(65)),
+        )
+    with pytest.raises(ValueError, match="Evidence references"):
+        DomainSignal(
+            "s", SecurityDomain.CLOUD, SignalKind.ASSET, "src", "asset", "summary",
+            ("bad\nreference",),
+        )
+    with pytest.raises(ValueError, match="Attribute values"):
+        DomainSignal(
+            "s", SecurityDomain.CLOUD, SignalKind.ASSET, "src", "asset", "summary",
+            ("ev-1",), (("region", "bad\nregion"),),
+        )
