@@ -152,11 +152,19 @@ def connect_database_with_provider(
     check_same_thread: bool = False,
 ):
     """Resolve a key from a deployment-owned vault without persisting it."""
-    if not hasattr(key_provider, "get_key") or not callable(key_provider.get_key):
+    getter = getattr(key_provider, "get_key", None)
+    if not callable(getter):
         raise TypeError("key_provider must implement get_key(key_id).")
-    key = key_provider.get_key(key_id)
+    try:
+        key = getter(key_id)
+        key = _validate_key(key)
+    except Exception:
+        # Vault SDK errors can contain credentials, endpoint details or tokens.
+        raise EncryptedDatabaseError(
+            "Configured metadata key provider could not supply a valid key."
+        ) from None
     return connect_database(
-        database_path, encryption_key=_validate_key(key),
+        database_path, encryption_key=key,
         timeout=timeout, check_same_thread=check_same_thread,
     )
 
