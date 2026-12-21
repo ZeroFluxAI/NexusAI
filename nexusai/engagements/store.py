@@ -300,8 +300,6 @@ class EngagementStore:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                if self._member(engagement_id, actor).role not in _ADMIN_ROLES:
-                    raise EngagementAccessDenied("Only engagement owners and admins may manage members.")
                 actor_role = self._member(engagement_id, actor).role
                 if actor_role not in _ADMIN_ROLES:
                     raise EngagementAccessDenied("Only engagement owners and admins may manage members.")
@@ -327,8 +325,17 @@ class EngagementStore:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                current = self.get(engagement_id).status
+                allowed = {
+                    "draft": {"active", "closed"},
+                    "active": {"paused", "closed"},
+                    "paused": {"active", "closed"},
+                    "closed": set(),
+                }
                 if self._member(engagement_id, actor).role not in _ADMIN_ROLES:
                     raise EngagementAccessDenied("Only engagement owners and admins may change status.")
+                if status != current and status not in allowed[current]:
+                    raise EngagementConflict(f"Invalid engagement status transition: {current} -> {status}.")
                 self._db.execute(
                     "UPDATE engagements SET status=?,updated_at=? WHERE engagement_id=?",
                     (status, datetime.now(timezone.utc).isoformat(), engagement_id),
@@ -504,6 +511,10 @@ class EngagementStore:
                     or datetime.fromisoformat(row["expires_at"]) <= datetime.now(timezone.utc)
                 ):
                     raise EngagementAccessDenied("Approval is not valid for this exact request.")
+                if self._member(row["engagement_id"], requester).role not in {"owner", "admin", "operator"}:
+                    raise EngagementAccessDenied("Requester no longer has permission to submit this request.")
+                if self._member(row["engagement_id"], row["designated_approver"]).role not in _REVIEW_ROLES:
+                    raise EngagementAccessDenied("Approver no longer has an authorized reviewer role.")
                 now = datetime.now(timezone.utc).isoformat()
                 self._db.execute(
                     "UPDATE approvals SET status='consumed',decided_at=? WHERE approval_id=?",
