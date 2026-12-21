@@ -113,6 +113,11 @@ class EngagementAuthorizationService:
         bound = self.bind(principal, request)
         if bound.request.capability.risk_level not in {RiskLevel.HIGH, RiskLevel.CRITICAL}:
             raise ValueError("This approval workflow is reserved for high/critical risk capabilities.")
+        preview = self._policy.evaluate(bound.request, bound.scope_rules)
+        if preview.reason_code != "HUMAN_APPROVAL_REQUIRED":
+            raise EngagementAccessDenied(
+                f"Request is not eligible for approval: {preview.reason_code}."
+            )
         return self._store.request_approval(
             bound.request.engagement_id, bound.request.request_digest,
             requester=principal.subject, designated_approver=designated_approver,
@@ -144,6 +149,8 @@ class EngagementAuthorizationService:
         bound = self.bind(principal, request)
         trusted_request = bound.request
         if approval_id is not None:
+            if idempotency_key is not None:
+                raise ValueError("One-time approvals cannot be combined with an idempotency key in this release.")
             approval = self._store.get_approval(approval_id)
             if (
                 approval.engagement_id != trusted_request.engagement_id
