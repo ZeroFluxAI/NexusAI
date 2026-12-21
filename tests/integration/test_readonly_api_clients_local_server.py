@@ -29,10 +29,10 @@ class Handler(BaseHTTPRequestHandler):
                 "id": 1, "title": "Local API test", "severity": "High", "product": 2,
             }], "next": None}
         elif self.path.startswith("/_api/v3/ws/"):
-            payload = [{
+            payload = {"vulnerabilities": [{
                 "id": 2, "name": "Local Faraday test", "severity": "medium",
                 "ws": "local", "parent": 3, "parent_type": "Host",
-            }]
+            }]}
         else:
             self.send_response(404)
             self.end_headers()
