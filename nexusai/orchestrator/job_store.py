@@ -97,7 +97,7 @@ class JobStore:
 
     def _initialize(self) -> None:
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 1:
+        if version > 2:
             raise RuntimeError(f"Job database schema version {version} is newer than this application.")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS jobs (
@@ -144,7 +144,19 @@ class JobStore:
                 FOREIGN KEY(job_id) REFERENCES jobs(job_id)
             );
         """)
-        self._connection.execute("PRAGMA user_version = 1")
+        if version == 1:
+            columns = {
+                row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")
+            }
+            for name, definition in (
+                ("policy_decision_id", "TEXT"),
+                ("approval_id", "TEXT"),
+                ("policy_version", "TEXT"),
+                ("policy_expires_at", "TEXT"),
+            ):
+                if name not in columns:
+                    self._connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+        self._connection.execute("PRAGMA user_version = 2")
 
     @staticmethod
     def _validate_uuid(value: str, field: str) -> str:
@@ -484,6 +496,11 @@ class JobStore:
                     raise JobNotFound(job_id)
                 current = JobStatus(row["status"])
                 validate_transition(current, new_status)
+                if current == JobStatus.RUNNING and new_status == JobStatus.SUCCEEDED:
+                    if row["cancel_requested"]:
+                        raise InvalidTransition("A cancellation request is pending.")
+                    if not row["policy_expires_at"] or datetime.fromisoformat(row["policy_expires_at"]) <= datetime.now(timezone.utc):
+                        raise InvalidTransition("Policy execution lease expired; job cannot succeed.")
                 payload_digest = sha256_digest({
                     "from": current.value,
                     "to": new_status.value,
@@ -509,6 +526,67 @@ class JobStore:
                 ).fetchone()
                 self._connection.execute("COMMIT")
                 return self._record(updated)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def check_execution_guard(
+        self,
+        job_id: str,
+        *,
+        actor: str,
+        policy_version: str,
+    ) -> bool:
+        """Return whether execution may continue; request cancellation on stale lease."""
+        job_id = self._validate_uuid(job_id, "job_id")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        if not isinstance(policy_version, str) or not policy_version.strip():
+            raise ValueError("current policy_version is required.")
+        now = datetime.now(timezone.utc)
+        now_text = now.isoformat()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                if row["status"] != JobStatus.RUNNING.value:
+                    self._connection.execute("COMMIT")
+                    return False
+                if row["cancel_requested"]:
+                    self._connection.execute("COMMIT")
+                    return False
+                expiry_value = row["policy_expires_at"]
+                expired = not expiry_value or datetime.fromisoformat(expiry_value) <= now
+                stale = row["policy_version"] != policy_version
+                if expired or stale:
+                    reason = "policy_lease_expired" if expired else "policy_version_changed"
+                    payload_digest = sha256_digest({
+                        "reason": reason,
+                        "policy_decision_id": row["policy_decision_id"],
+                        "stored_policy_version": row["policy_version"],
+                        "current_policy_version": policy_version,
+                    })
+                    self._connection.execute(
+                        "UPDATE jobs SET cancel_requested=1, updated_at=? WHERE job_id=?",
+                        (now_text, job_id),
+                    )
+                    self._append_event(
+                        engagement_id=row["engagement_id"],
+                        job_id=job_id,
+                        event_type=f"job.cancel_requested.{reason}",
+                        actor=actor,
+                        correlation_id=job_id,
+                        payload_digest=payload_digest,
+                        occurred_at=now_text,
+                    )
+                    self._connection.execute("COMMIT")
+                    return False
+                self._connection.execute("COMMIT")
+                return True
             except Exception:
                 self._connection.execute("ROLLBACK")
                 raise
