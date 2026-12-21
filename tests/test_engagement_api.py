@@ -136,6 +136,8 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         )
         assert stored_request["targets"] == ["8.8.8.8"]
         assert stored_request["parameters"] == {}
+        coordinator.start(job_id, actor="operator-1")
+        assert coordinator.load_request_payload(job_id)["targets"] == ["8.8.8.8"]
 
         connection.request(
             "GET", f"/api/engagements/{engagement_id}/jobs",
@@ -169,7 +171,7 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         )
         response = connection.getresponse()
         assert response.status == 202
-        assert json.loads(response.read())["status"] == "cancelled"
+        assert json.loads(response.read())["cancel_requested"] is True
     finally:
         connection.close()
         server.shutdown()
