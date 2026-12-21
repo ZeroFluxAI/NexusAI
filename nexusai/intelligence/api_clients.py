@@ -10,7 +10,7 @@ import ipaddress
 import json
 from collections.abc import Mapping
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 from urllib.request import (
     HTTPRedirectHandler, Request, build_opener,
 )
@@ -53,10 +53,12 @@ def _validate_base_url(value: str) -> str:
     if (
         parsed.scheme not in {"https", "http"} or not parsed.hostname
         or parsed.username or parsed.password or parsed.query or parsed.fragment
-        or parsed.path not in {"", "/"} or "\\" in value
+        or not parsed.path.startswith("/") or parsed.path.startswith("//")
+        or "\\" in value or "\\" in unquote(parsed.path)
+        or any(part in {".", ".."} for part in unquote(parsed.path).split("/"))
         or any(ord(char) < 33 for char in value)
     ):
-        raise ValueError("base_url must be a root HTTPS origin (or loopback HTTP for local labs).")
+        raise ValueError("base_url must be a safe HTTPS origin/path (or loopback HTTP for local labs).")
     if parsed.scheme == "http":
         host = parsed.hostname.casefold()
         is_loopback = host == "localhost"
