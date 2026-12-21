@@ -8,7 +8,6 @@ version = "0.1.0"
 description = "Local-first, policy-governed cybersecurity orchestration platform"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Proprietary" }
 authors = [{ name = "ZeroFluxAI" }]
 dependencies = []
 
