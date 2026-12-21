@@ -101,10 +101,14 @@ class OIDCAuthenticator:
                 if not isinstance(key_id, str) or not key_id or len(key_id) > 256 or key_id in seen:
                     raise OIDCAuthenticationError("Issuer JWKS contains missing or duplicate key IDs.")
                 seen.add(key_id)
+                if any(name in item for name in ("d", "p", "q", "dp", "dq", "qi", "oth", "k")):
+                    raise OIDCAuthenticationError("Issuer JWKS must contain public verification keys only.")
                 if item.get("use") not in (None, "sig"):
                     continue
                 operations = item.get("key_ops")
-                if operations is not None and (not isinstance(operations, list) or "verify" not in operations):
+                if operations is not None and (
+                    not isinstance(operations, list) or set(operations) != {"verify"}
+                ):
                     continue
                 if item.get("alg") not in (None, algorithm):
                     continue
