@@ -17,6 +17,11 @@ applied or verified.
   user-supplied command.
 - Bind each worker handle to exactly one job ID, engagement ID, spec digest,
   image digest, supervisor identity and one-time challenge.
+- Maintain a durable supervisor-side inventory keyed by job ID so a new
+  control-plane process can inspect workers without relying on an in-memory
+  handle cache. Return a signed, freshness-bounded recovery snapshot with
+  `running`, `stopped` or `unknown` state and the worker/spec identity when
+  known. A missing runtime record must never be interpreted as proof of stop.
 - Sign short-lived isolation attestations with a deployment-controlled key.
   Keep private signing keys outside workers and rotate keys with a documented
   trust-store update procedure.
