@@ -205,6 +205,9 @@ def authenticated_api_handler(
                     })
                     return
                 parts = [part for part in parsed.path.split("/") if part]
+                if parsed.path == "/api/engagements":
+                    self._send(200, authorization.list_engagements(principal))
+                    return
                 if len(parts) == 3 and parts[:2] == ["api", "engagements"]:
                     engagement = engagements.get(parts[2])
                     engagements.membership(parts[2], principal.subject)
@@ -220,6 +223,15 @@ def authenticated_api_handler(
                     return
                 if len(parts) == 3 and parts[:2] == ["api", "jobs"]:
                     self._send(200, authorization.get_job(principal, parts[2]))
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "events":
+                    params = parse_qs(parsed.query)
+                    limits = params.get("limit", ["100"])
+                    if len(limits) != 1 or not limits[0].isascii() or not limits[0].isdecimal() or len(limits[0]) > 3:
+                        raise ValueError("invalid_limit")
+                    self._send(200, authorization.list_job_events(
+                        principal, parts[2], limit=int(limits[0]),
+                    ))
                     return
                 self._send(404, {"error": "not_found"})
             except OIDCSessionError:
