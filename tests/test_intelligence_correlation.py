@@ -78,3 +78,10 @@ def test_unknown_confidence_reduces_score():
 def test_risk_dimensions_reject_out_of_range_or_non_integer_values(value):
     with pytest.raises((TypeError, ValueError)):
         RiskInput(SignalSeverity.LOW, SignalConfidence.LOW, asset_criticality=value)
+
+
+def test_observation_rejects_mutable_or_untyped_evidence():
+    with pytest.raises(TypeError, match="immutable tuple"):
+        SecurityObservation("x", "src", "web", "asset", "weakness", "title", evidence_ids=["ev"])
+    with pytest.raises(ValueError, match="Evidence IDs"):
+        SecurityObservation("x", "src", "web", "asset", "weakness", "title", evidence_ids=(None,))
