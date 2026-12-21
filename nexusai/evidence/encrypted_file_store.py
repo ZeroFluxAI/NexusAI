@@ -1,0 +1,161 @@
+"""AES-256-GCM encrypted local evidence blob storage.
+
+The encryption key is supplied by the caller and is never written by this
+backend. Keep it in an OS credential store or external secret manager, not
+beside the encrypted evidence directory.
+"""
+from __future__ import annotations
+
+import os
+import re
+import stat
+import struct
+import tempfile
+import uuid
+from pathlib import Path
+
+_MAGIC = b"NXEV1"
+_NONCE_BYTES = 12
+_MAX_MEDIA_TYPE_BYTES = 255
+_MEDIA_TYPE = re.compile(r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+")
+_HEADER = struct.Struct(">5sB")
+
+
+class EncryptedFileBlobStore:
+    """Atomic local blob store using AES-256-GCM and caller-managed key material."""
+
+    encrypted_at_rest = True
+    access_controlled = True
+
+    def __init__(
+        self,
+        root: str | Path,
+        key: bytes,
+        *,
+        max_bytes: int = 1_073_741_824,
+    ) -> None:
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError as exc:
+            raise RuntimeError(
+                "EncryptedFileBlobStore requires the 'secure-storage' extra."
+            ) from exc
+        if not isinstance(key, bytes) or len(key) != 32:
+            raise ValueError("AES-256-GCM key must contain exactly 32 bytes.")
+        if type(max_bytes) is not int or not 1 <= max_bytes <= 4_294_967_296:
+            raise ValueError("max_bytes must be between 1 byte and 4 GiB.")
+        directory = Path(root).expanduser()
+        if directory.is_symlink():
+            raise ValueError("Evidence storage directory must not be a symbolic link.")
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not directory.is_dir():
+            raise ValueError("Evidence storage root must be a directory.")
+        if os.name == "posix":
+            os.chmod(directory, 0o700)
+        self._root = directory.resolve()
+        self._cipher = AESGCM(key)
+        self._max_bytes = max_bytes
+
+    @staticmethod
+    def _blob_path(storage_ref: str) -> str:
+        if not isinstance(storage_ref, str) or len(storage_ref) != 32:
+            raise ValueError("storage_ref must be a 32-character opaque identifier.")
+        try:
+            parsed = uuid.UUID(hex=storage_ref)
+        except ValueError as exc:
+            raise ValueError("storage_ref is malformed.") from exc
+        if parsed.hex != storage_ref:
+            raise ValueError("storage_ref is not canonical.")
+        return f"{storage_ref}.blob"
+
+    def put(self, content: bytes, *, media_type: str) -> str:
+        if not isinstance(content, bytes):
+            raise TypeError("Evidence content must be bytes.")
+        if len(content) > self._max_bytes:
+            raise ValueError("Evidence exceeds the configured encrypted-blob limit.")
+        if not isinstance(media_type, str) or not _MEDIA_TYPE.fullmatch(media_type):
+            raise ValueError("media_type must be a simple MIME type.")
+        media_bytes = media_type.encode("ascii")
+        if len(media_bytes) > _MAX_MEDIA_TYPE_BYTES:
+            raise ValueError("media_type exceeds the 255-byte limit.")
+
+        storage_ref = uuid.uuid4().hex
+        nonce = os.urandom(_NONCE_BYTES)
+        header = _HEADER.pack(_MAGIC, len(media_bytes)) + media_bytes + nonce
+        ciphertext = self._cipher.encrypt(nonce, content, header)
+        payload = header + ciphertext
+        destination = self._root / self._blob_path(storage_ref)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".nexusai-", suffix=".tmp", dir=self._root
+        )
+        temporary = Path(temporary_name)
+        try:
+            if os.name == "posix":
+                os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, destination)
+            if os.name == "posix":
+                os.chmod(destination, 0o600)
+            return storage_ref
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def get(self, storage_ref: str) -> bytes:
+        path = self._root / self._blob_path(storage_ref)
+        if path.is_symlink():
+            raise ValueError("Evidence blob path must not be a symbolic link.")
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+        if os.name == "posix":
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+        try:
+            descriptor = os.open(path, flags)
+        except FileNotFoundError as exc:
+            raise KeyError(storage_ref) from exc
+        except OSError as exc:
+            raise ValueError("Evidence blob could not be opened safely.") from exc
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise ValueError("Evidence blob must be a regular file.")
+            with os.fdopen(descriptor, "rb") as stream:
+                payload = stream.read(self._max_bytes + 1024)
+        except Exception:
+            # fdopen owns the descriptor once constructed; os.close is only
+            # needed if fdopen itself failed before taking ownership.
+            raise
+        if len(payload) > self._max_bytes + 1024:
+            raise ValueError("Encrypted evidence blob exceeds its configured size limit.")
+        if len(payload) < _HEADER.size + _NONCE_BYTES + 16:
+            raise ValueError("Encrypted evidence blob is truncated.")
+        magic, media_length = _HEADER.unpack(payload[:_HEADER.size])
+        if magic != _MAGIC or not 1 <= media_length <= _MAX_MEDIA_TYPE_BYTES:
+            raise ValueError("Encrypted evidence blob header is invalid.")
+        header_end = _HEADER.size + media_length + _NONCE_BYTES
+        if len(payload) < header_end + 16:
+            raise ValueError("Encrypted evidence blob is truncated.")
+        header = payload[:header_end]
+        try:
+            media_type = payload[_HEADER.size: _HEADER.size + media_length].decode("ascii")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Encrypted evidence blob media type is invalid.") from exc
+        if not _MEDIA_TYPE.fullmatch(media_type):
+            raise ValueError("Encrypted evidence blob media type is invalid.")
+        nonce = payload[header_end - _NONCE_BYTES:header_end]
+        try:
+            plaintext = self._cipher.decrypt(nonce, payload[header_end:], header)
+        except Exception as exc:
+            raise ValueError("Evidence authentication failed; key or ciphertext is invalid.") from exc
+        if len(plaintext) > self._max_bytes:
+            raise ValueError("Decrypted evidence exceeds its configured size limit.")
+        return plaintext
+
+    def delete(self, storage_ref: str) -> None:
+        path = self._root / self._blob_path(storage_ref)
+        if path.is_symlink():
+            raise ValueError("Evidence blob path must not be a symbolic link.")
+        try:
+            path.unlink()
+        except FileNotFoundError as exc:
+            raise KeyError(storage_ref) from exc
