@@ -245,6 +245,11 @@ class PolicyEngine:
         self._consumed_approvals: set[str] = set()
         self._lock = RLock()
 
+    @property
+    def audit_configured(self) -> bool:
+        """Whether policy decisions can be durably/externally recorded by the caller."""
+        return self._audit_recorder is not None
+
     def _is_explicitly_permitted(self, address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         metadata_addresses = {
             ipaddress.ip_address("169.254.169.254"),
