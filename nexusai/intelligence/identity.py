@@ -39,6 +39,8 @@ class AssetIdentityClaim:
             raise ValueError("Observed and canonical identifiers are limited to 512 characters.")
         if not isinstance(self.confidence, SignalConfidence):
             raise TypeError("confidence must be a SignalConfidence.")
+        if not isinstance(self.evidence_ids, tuple):
+            raise TypeError("evidence_ids must be an immutable tuple.")
         if not self.evidence_ids:
             raise ValueError("Identity claims require at least one evidence reference.")
         if any(not isinstance(item, str) or not item.strip() or len(item) > 128 for item in self.evidence_ids):
