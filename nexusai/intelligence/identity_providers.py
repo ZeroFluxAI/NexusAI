@@ -398,3 +398,134 @@ def parse_windows_security_event_xml(payload: str) -> tuple[DomainSignal, ...]:
     if count == 0:
         raise ValueError("Windows event export contains no Event elements.")
     return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
+
+
+def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
+    """Parse AWS CloudTrail IAM/STS events without retaining human-readable identities.
+
+    IAM user/group names and principal identifiers are represented as stable
+    SHA-256-derived opaque asset keys. Only explicit membership and role-profile
+    events create relationship edges; policy attachment and access-key events
+    remain detections, not inferred privilege edges.
+    """
+    import re
+
+    if not isinstance(payload, str):
+        raise TypeError("AWS CloudTrail export must be text.")
+    raw = payload.encode("utf-8")
+    if len(raw) > MAX_EXPORT_BYTES:
+        raise ValueError("AWS CloudTrail export exceeds the 25 MiB limit.")
+    try:
+        document = json.loads(payload, object_pairs_hook=_pairs)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("AWS CloudTrail export is invalid JSON.") from exc
+    if isinstance(document, Mapping):
+        events = document.get("Records")
+        if events is None and "eventSource" in document:
+            events = [document]
+    else:
+        events = document
+    if not isinstance(events, list) or len(events) > MAX_EVENTS:
+        raise ValueError("AWS CloudTrail export must contain at most 50000 Records.")
+    evidence_id = f"aws-cloudtrail:{hashlib.sha256(raw).hexdigest()}"
+    signals: list[DomainSignal] = []
+    seen: set[str] = set()
+    identity_events = {
+        "AddUserToGroup", "RemoveUserFromGroup", "CreateUser", "DeleteUser",
+        "CreateGroup", "DeleteGroup", "AttachUserPolicy", "DetachUserPolicy",
+        "AttachGroupPolicy", "DetachGroupPolicy", "AttachRolePolicy",
+        "DetachRolePolicy", "AddRoleToInstanceProfile",
+        "RemoveRoleFromInstanceProfile", "CreateAccessKey", "DeleteAccessKey",
+        "UpdateAccessKey", "AssumeRole", "AssumeRoleWithSAML",
+        "AssumeRoleWithWebIdentity", "CreateLoginProfile", "DeleteLoginProfile",
+        "UpdateLoginProfile", "PutUserPolicy", "DeleteUserPolicy",
+        "PutGroupPolicy", "DeleteGroupPolicy", "PutRolePolicy", "DeleteRolePolicy",
+    }
+    relationship_events = {
+        "AddUserToGroup": ("userName", "groupName", "member_of", "added"),
+        "RemoveUserFromGroup": ("userName", "groupName", "member_of", "removed"),
+        "AddRoleToInstanceProfile": ("roleName", "instanceProfileName", "attached_to", "added"),
+        "RemoveRoleFromInstanceProfile": ("roleName", "instanceProfileName", "attached_to", "removed"),
+    }
+
+    def opaque(kind: str, account: str, identifier: str) -> str:
+        digest = hashlib.sha256(f"aws:{account}:{kind}:{identifier}".encode("utf-8")).hexdigest()
+        return f"aws:{kind}:{digest}"
+
+    for index, event in enumerate(events, 1):
+        if not isinstance(event, Mapping):
+            raise ValueError(f"AWS CloudTrail record {index} must be an object.")
+        event_source = _text(event.get("eventSource", ""), "CloudTrail eventSource", limit=128)
+        if event_source not in {"iam.amazonaws.com", "sts.amazonaws.com"}:
+            continue
+        event_name = _text(event.get("eventName"), "CloudTrail eventName", limit=128)
+        if event_name not in identity_events:
+            continue
+        event_id = _text(event.get("eventID"), "CloudTrail eventID", limit=128)
+        if event_id in seen:
+            raise ValueError("Duplicate AWS CloudTrail eventID.")
+        seen.add(event_id)
+        account = _text(event.get("recipientAccountId"), "CloudTrail recipientAccountId", limit=12)
+        if not re.fullmatch(r"[0-9]{12}", account):
+            raise ValueError("CloudTrail recipientAccountId must be a 12-digit AWS account ID.")
+        published = _timestamp(_text(event.get("eventTime"), "CloudTrail eventTime", limit=64), "eventTime")
+        identity = event.get("userIdentity")
+        if not isinstance(identity, Mapping):
+            raise ValueError("CloudTrail userIdentity must be an object.")
+        principal = identity.get("principalId") or identity.get("arn") or identity.get("accountId")
+        principal = _text(principal, "CloudTrail principal identity", limit=512)
+        actor_asset = opaque("principal", account, principal)
+        source_ip = event.get("sourceIPAddress", "")
+        ip_hash = ""
+        if isinstance(source_ip, str) and source_ip and source_ip not in {"AWS Internal", "AWS Internal #"}:
+            try:
+                ip_hash = _ip_digest(source_ip)
+            except ValueError:
+                # CloudTrail may report a service name instead of an IP address.
+                ip_hash = hashlib.sha256(source_ip.encode("utf-8")).hexdigest()
+        attrs = [
+            ("event_name", event_name),
+            ("event_source", event_source),
+            ("aws_region", _text(event.get("awsRegion", ""), "CloudTrail awsRegion", required=False, limit=64)),
+            ("account_id", account),
+            ("published", published),
+        ]
+        if ip_hash:
+            attrs.append(("source_ip_or_service_sha256", ip_hash))
+        error_code = event.get("errorCode")
+        if error_code is not None:
+            attrs.append(("error_code", _text(error_code, "CloudTrail errorCode", limit=128)))
+        signals.append(DomainSignal(
+            signal_id="aws-cloudtrail:" + hashlib.sha256(f"{event_id}:{evidence_id}".encode()).hexdigest(),
+            domain=SecurityDomain.IDENTITY, kind=SignalKind.DETECTION,
+            source="aws_cloudtrail_identity", asset_key=actor_asset,
+            summary=f"AWS identity event: {event_name}",
+            evidence_ids=(evidence_id,), attributes=tuple(attrs),
+        ))
+        relationship = relationship_events.get(event_name)
+        if relationship is None:
+            continue
+        request = event.get("requestParameters", {})
+        if not isinstance(request, Mapping):
+            raise ValueError("CloudTrail requestParameters must be an object.")
+        source_field, target_field, relation, action = relationship
+        source_name = _text(request.get(source_field), f"CloudTrail {source_field}", limit=256)
+        target_name = _text(request.get(target_field), f"CloudTrail {target_field}", limit=256)
+        source_kind = "user" if source_field == "userName" else "role"
+        target_kind = "group" if target_field == "groupName" else "instance-profile"
+        source_asset = opaque(source_kind, account, source_name)
+        target_asset = opaque(target_kind, account, target_name)
+        edge_id = hashlib.sha256(f"{event_id}:{source_asset}:{target_asset}:{action}".encode()).hexdigest()
+        signals.append(DomainSignal(
+            signal_id=f"aws-identity-edge:{edge_id}",
+            domain=SecurityDomain.IDENTITY, kind=SignalKind.IDENTITY_EDGE,
+            source="aws_cloudtrail_identity", asset_key=source_asset,
+            summary="Explicit AWS IAM membership or instance-profile relationship event",
+            evidence_ids=(evidence_id,),
+            attributes=(("target_asset", target_asset),
+                        ("relationship_type", relation),
+                        ("relationship_action", action)),
+        ))
+    if not signals:
+        raise ValueError("AWS CloudTrail export contains no supported IAM/STS identity events.")
+    return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
