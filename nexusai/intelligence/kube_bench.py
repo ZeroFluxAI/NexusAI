@@ -115,7 +115,7 @@ def parse_kube_bench_json(
 
                 identity = f"{cluster}\0{node_type}\0{control_id}\0{section}\0{check_id}"
                 signal_digest = hashlib.sha256(
-                    f"{report_digest}\0{identity}".encode("utf-8")
+                    f"{report_digest}\0{identity}".encode()
                 ).hexdigest()
                 signal_id = f"kube-bench:{signal_digest}"
                 if signal_id in seen_signal_ids:
