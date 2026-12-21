@@ -110,3 +110,45 @@ def test_oidc_exchange_rejects_bad_endpoint_redirect_and_oversized_response():
     )
     with pytest.raises(OIDCTokenExchangeError):
         bounded("code", "v" * 64, "https://app.example/callback")
+
+
+def test_oidc_authorization_flow_uses_shared_transaction_store(tmp_path):
+    from urllib.parse import parse_qs, urlsplit
+    from nexusai.engagements.oidc_flow import OIDCAuthorizationFlow
+
+    class Authenticator:
+        def authenticate(self, token, *, expected_nonce):
+            return (token, expected_nonce)
+
+    key = b"f" * 32
+    first_store = OIDCTransactionStore(tmp_path / "flow.db", encryption_key=key)
+    second_store = OIDCTransactionStore(tmp_path / "flow.db", encryption_key=key)
+    try:
+        first = OIDCAuthorizationFlow(
+            Authenticator(),
+            authorization_endpoint="https://issuer.example/authorize",
+            client_id="client",
+            redirect_uri="https://app.example/callback",
+            allowed_redirect_uris=frozenset({"https://app.example/callback"}),
+            code_exchange=lambda code, verifier, redirect: "signed-id-token",
+            transaction_store=first_store,
+        )
+        request = first.begin()
+        params = parse_qs(urlsplit(request.authorization_url).query)
+        second = OIDCAuthorizationFlow(
+            Authenticator(),
+            authorization_endpoint="https://issuer.example/authorize",
+            client_id="client",
+            redirect_uri="https://app.example/callback",
+            allowed_redirect_uris=frozenset({"https://app.example/callback"}),
+            code_exchange=lambda code, verifier, redirect: "signed-id-token",
+            transaction_store=second_store,
+        )
+        assert second.complete(state=request.state, code="authorization-code") == (
+            "signed-id-token", params["nonce"][0],
+        )
+        with pytest.raises(Exception, match="unknown, expired, or already consumed"):
+            first.complete(state=request.state, code="authorization-code")
+    finally:
+        first_store.close()
+        second_store.close()
