@@ -142,7 +142,16 @@ def parse_scoutsuite_report(
                 raise ValueError(f"{rule}.items must be a list of at most {MAX_ITEMS_PER_RULE} entries.")
             for item in items:
                 item_path = _normalize_item_path(item, service)
-                resource_path = item_path.rsplit(".", 1)[0]
+                item_parts = item_path.split(".")
+                if display_parts:
+                    if len(display_parts) > len(item_parts) or any(
+                        template_part != "id" and template_part != item_parts[index]
+                        for index, template_part in enumerate(display_parts)
+                    ):
+                        raise ValueError(f"{rule}.display_path does not match its finding item path.")
+                    resource_path = ".".join(item_parts[:len(display_parts)])
+                else:
+                    resource_path = item_path.rsplit(".", 1)[0]
                 identity_material = f"{provider_name}\0{account_id}\0{service}\0{resource_path}"
                 asset_digest = hashlib.sha256(identity_material.encode("utf-8")).hexdigest()
                 asset_key = f"scoutsuite:{provider_name}:{asset_digest}"
@@ -166,6 +175,7 @@ def parse_scoutsuite_report(
                         ("service", service),
                         ("rule_key", rule),
                         ("level", level),
+                        ("resource_path", resource_path),
                         ("resource_path", resource_path),
                         ("finding_path", item_path),
                     ),
