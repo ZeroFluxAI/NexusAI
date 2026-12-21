@@ -13,10 +13,17 @@ minimum boundary; it is not evidence that a deployment has implemented it.
 
 1. The coordinator creates a job and obtains a fresh policy decision bound to
    the exact request digest, engagement, capability, adapter version and budget.
-2. The runtime constructs an immutable WorkerLaunchSpec bound to the capability's
-   risk level and approved budget. High/critical risk requires an approval ID
-   from the authoritative job record. The executable and arguments are explicit;
-   shell command strings are not accepted.
+2. A trusted launch-spec validator checks the immutable adapter manifest and
+   confirms the exact executable, semantic argv policy, image digest, exact
+   opaque mount source/destination/access tuples and network policy. Separate
+   trusted argument and egress validators are mandatory; an argv-prefix match
+   alone cannot authorize dynamic tool arguments. The runtime constructs an
+   immutable WorkerLaunchSpec bound to the durable
+   job's capability risk level, adapter ID/version, capability version and
+   approved budget. These values are compared against the job record;
+   launch-spec fields are not trusted as the source of authorization.
+   High/critical risk requires an approval ID from the authoritative job record.
+   The executable and arguments are explicit; shell command strings are not accepted.
 3. The supervisor provisions a dormant sandbox from a digest-pinned image and
    applies filesystem, network, privilege, process and resource restrictions.
    Provisioning must not start the tool executable.
@@ -28,22 +35,30 @@ minimum boundary; it is not evidence that a deployment has implemented it.
    receive bounded request material. Any failure prevents dispatch and causes
    termination.
 7. The supervisor's wait operation must poll the durable execution guard while
-   the worker runs and enforce timeout/output limits. The complete process
+   the worker runs and enforce timeout/output limits. The runtime requires
+   confirmed process-tree cleanup before recording a terminal result. The complete process
    tree is terminated on cancellation, lease expiry or a failed guard.
-8. Output is size-limited and stored through the evidence service. The job
-   receives only an opaque evidence reference and bounded metadata.
+8. Output is size-limited, retrieved through the supervisor and captured by
+   the encrypted/access-controlled EvidenceService as NOT_REVIEWED evidence.
+   After the job becomes terminal, ObservationService links that exact evidence
+   to a tool_reported observation. The observation is not a validated finding;
+   independent review and finding lifecycle controls remain mandatory.
 
 ## Mandatory isolation controls
 
 - Separate worker process/container/VM from the control plane.
 - Network namespace or equivalent isolation; deny egress by default.
 - Explicit IP-and-port allowlist enforced outside the worker.
-- The supervisor resolves and validates targets before launch, then supplies only
-  canonical IP-and-port pairs to the worker's egress allowlist. Worker DNS and
-  control-plane egress are disabled; metadata, loopback, link-local, multicast
-  and reserved IPs are rejected. Destination pinning and redirect revalidation
-  are mandatory.
-- Read-only root filesystem and explicit, minimal mounts.
+- The policy decision's resolved IP addresses are persisted with the job.
+  The launch gate requires every worker egress IP to be in that approved set,
+  while the trusted adapter manifest restricts destination ports. The supervisor
+  independently enforces canonical IP-and-port pairs. Worker DNS and control-plane
+  egress are disabled; metadata, loopback, link-local, multicast and reserved IPs
+  are rejected. Destination pinning and redirect revalidation are mandatory.
+  CIDR-only requests do not produce resolved IPs and cannot authorize worker egress.
+- Read-only root filesystem and explicit, minimal mounts. Each mount's opaque
+  source reference, destination and access mode must be allowlisted by the
+  administrator-controlled adapter manifest.
 - No host Docker socket, host PID namespace, host network or unrestricted
   host filesystem access.
 - Drop unnecessary Linux capabilities; block privilege escalation.

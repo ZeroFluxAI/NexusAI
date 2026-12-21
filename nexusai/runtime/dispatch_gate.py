@@ -6,16 +6,18 @@ both been verified.
 """
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 from uuid import UUID, uuid4
 
-from nexusai.core.models import RiskLevel
+from nexusai.core.models import ResourceBudget, RiskLevel
 from nexusai.runtime.contracts import (
     IsolationAttestation,
     WorkerContractError,
     WorkerLaunchSpec,
+    WorkerTerminationUnconfirmed,
     WorkerSupervisor,
 )
 
@@ -23,7 +25,15 @@ from nexusai.runtime.contracts import (
 @dataclass(frozen=True, slots=True)
 class DispatchAuthorization:
     job_id: str
+    engagement_id: str
+    capability_id: str
+    adapter_id: str
+    adapter_version: str
+    capability_version: str
+    risk_level: RiskLevel
+    approved_addresses: tuple[str, ...]
     request_digest: str
+    budget: ResourceBudget
     policy_decision_id: str
     policy_version: str
     policy_expires_at: datetime
@@ -32,11 +42,31 @@ class DispatchAuthorization:
     def __post_init__(self) -> None:
         try:
             UUID(self.job_id)
+            UUID(self.engagement_id)
             UUID(self.policy_decision_id)
             if self.approval_id is not None:
                 UUID(self.approval_id)
         except (ValueError, TypeError, AttributeError) as exc:
             raise WorkerContractError("Dispatch authorization IDs must be UUIDs.") from exc
+        if any(not isinstance(value, str) or not value.strip() for value in (
+            self.capability_id, self.adapter_id, self.adapter_version, self.capability_version
+        )):
+            raise WorkerContractError("Capability and adapter identity/version fields are required.")
+        if not isinstance(self.risk_level, RiskLevel):
+            raise WorkerContractError("Authorized risk level must be a RiskLevel.")
+        if not isinstance(self.approved_addresses, tuple) or len(self.approved_addresses) > 8192:
+            raise WorkerContractError("Approved egress addresses must be a bounded immutable tuple.")
+        for address in self.approved_addresses:
+            try:
+                parsed = ipaddress.ip_address(address)
+            except (ValueError, TypeError) as exc:
+                raise WorkerContractError("Approved egress address is not an IP literal.") from exc
+            if parsed.compressed != address:
+                raise WorkerContractError("Approved egress addresses must be canonical.")
+        if len(set(self.approved_addresses)) != len(self.approved_addresses):
+            raise WorkerContractError("Approved egress addresses must be unique.")
+        if not isinstance(self.budget, ResourceBudget):
+            raise WorkerContractError("Dispatch budget must come from the durable job record.")
         if not isinstance(self.request_digest, str) or len(self.request_digest) != 64:
             raise WorkerContractError("Dispatch request digest must be SHA-256.")
         try:
@@ -66,7 +96,17 @@ def _authorization_is_fresh(
 ) -> bool:
     return (
         authorization.job_id == spec.job_id
+        and authorization.engagement_id == spec.engagement_id
+        and authorization.capability_id == spec.capability_id
+        and authorization.adapter_id == spec.adapter_id
+        and authorization.adapter_version == spec.adapter_version
+        and authorization.capability_version == spec.capability_version
+        and authorization.risk_level == spec.risk_level
+        and {
+            destination.address for destination in spec.network.allowed_destinations
+        }.issubset(set(authorization.approved_addresses))
         and authorization.request_digest == spec.request_digest
+        and authorization.budget == spec.budget
         and authorization.policy_version == current_policy_version
         and authorization.policy_expires_at > now
         and (
@@ -82,12 +122,15 @@ def _require_authorization(
     *,
     current_policy_version: str,
     execution_guard: Callable[[], bool],
+    authorization_verifier: Callable[[DispatchAuthorization], bool],
 ) -> None:
     now = datetime.now(timezone.utc)
     if not _authorization_is_fresh(
         authorization, spec, current_policy_version=current_policy_version, now=now
     ):
         raise WorkerContractError("Dispatch authorization is stale or mismatched.")
+    if not callable(authorization_verifier) or authorization_verifier(authorization) is not True:
+        raise WorkerContractError("Dispatch authorization is not present in live durable state.")
     if not callable(execution_guard) or execution_guard() is not True:
         raise WorkerContractError("Execution guard denied dispatch.")
 
@@ -99,6 +142,7 @@ def prepare_verified_worker(
     *,
     current_policy_version: str,
     execution_guard: Callable[[], bool],
+    authorization_verifier: Callable[[DispatchAuthorization], bool],
 ) -> VerifiedWorker:
     """Provision a dormant sandbox and verify its signed isolation attestation.
 
@@ -109,6 +153,7 @@ def prepare_verified_worker(
     _require_authorization(
         authorization, spec, current_policy_version=current_policy_version,
         execution_guard=execution_guard,
+        authorization_verifier=authorization_verifier,
     )
     handle = supervisor.provision(spec)
     if not isinstance(handle, str) or not handle.strip():
@@ -130,6 +175,7 @@ def prepare_verified_worker(
         _require_authorization(
             authorization, spec, current_policy_version=current_policy_version,
             execution_guard=execution_guard,
+            authorization_verifier=authorization_verifier,
         )
         return VerifiedWorker(handle=handle, attestation=attestation, spec_digest=spec.spec_digest, challenge=challenge)
     except Exception:
@@ -145,6 +191,7 @@ def start_verified_worker(
     *,
     current_policy_version: str,
     execution_guard: Callable[[], bool],
+    authorization_verifier: Callable[[DispatchAuthorization], bool],
 ) -> None:
     """Start the tool only after rechecking policy and the verified dormant worker."""
     try:
@@ -159,6 +206,7 @@ def start_verified_worker(
         _require_authorization(
             authorization, spec, current_policy_version=current_policy_version,
             execution_guard=execution_guard,
+            authorization_verifier=authorization_verifier,
         )
         if supervisor.start(worker.handle, spec) is not True:
             raise WorkerContractError("Supervisor refused to start the verified worker.")
@@ -180,9 +228,9 @@ def _stop_untrusted_worker(supervisor: WorkerSupervisor, handle: str) -> None:
         if supervisor.kill(handle, reason="dispatch_gate_failed") is True:
             return
     except Exception as kill_error:
-        raise WorkerContractError(
+        raise WorkerTerminationUnconfirmed(
             "CRITICAL: supervisor could not confirm worker termination or kill."
         ) from kill_error
-    raise WorkerContractError(
+    raise WorkerTerminationUnconfirmed(
         "CRITICAL: supervisor did not confirm worker termination or kill."
     ) from first_error

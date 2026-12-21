@@ -8,6 +8,7 @@ from typing import Iterable
 from nexusai.core.models import JobStatus, ScopeRule
 from nexusai.orchestrator.job_store import JobRecord, JobStore
 from nexusai.policy.engine import PolicyDecision, PolicyEngine, PolicyRequest
+from nexusai.runtime.dispatch_gate import DispatchAuthorization
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,10 @@ class JobCoordinator:
         job = self._jobs.create_job(
             engagement_id=request.engagement_id,
             capability_id=request.capability.capability_id,
+            adapter_id=request.capability.adapter_id,
+            adapter_version=request.capability.adapter_version,
+            capability_version=request.capability.version,
+            capability_risk_level=request.capability.risk_level,
             requested_by=request.actor,
             request_digest=request.request_digest,
             budget=request.budget,
@@ -72,10 +77,50 @@ class JobCoordinator:
             )
         return JobSubmission(job=job, decision=decision)
 
+    def get_job(self, job_id: str) -> JobRecord:
+        """Read the authoritative durable job record for runtime lifecycle decisions."""
+        return self._jobs.get_job(job_id)
+
     def start(self, job_id: str, *, actor: str) -> JobRecord:
         """Move an authorized job to running only with a fresh policy lease."""
         return self._jobs.start_job(
             job_id, actor=actor, policy_version=self._policy.policy_version
+        )
+
+    def list_running_jobs(self) -> tuple[JobRecord, ...]:
+        """List jobs whose worker ownership or cleanup may need reconciliation."""
+        return self._jobs.list_running_jobs()
+
+    def dispatch_authorization(self, job_id: str) -> DispatchAuthorization:
+        """Return a dispatch snapshot sourced from the durable job record.
+
+        The runtime must still poll execution_guard() while a worker runs;
+        this snapshot is not a substitute for continuous cancellation/lease
+        enforcement.
+        """
+        return self._jobs.get_dispatch_authorization(
+            job_id, policy_version=self._policy.policy_version
+        )
+
+    def verify_dispatch_authorization(
+        self, authorization: DispatchAuthorization
+    ) -> bool:
+        """Verify a dispatch snapshot still exactly matches live durable state."""
+        return self._jobs.verify_dispatch_authorization(
+            authorization, policy_version=self._policy.policy_version
+        )
+
+    def record_runtime_event(
+        self,
+        job_id: str,
+        event_type: str,
+        *,
+        actor: str,
+        payload_digest: str,
+    ):
+        """Append a worker lifecycle event to the durable job audit chain."""
+        return self._jobs.record_runtime_event(
+            job_id, event_type, actor=actor, payload_digest=payload_digest
         )
 
     def execution_guard(self, job_id: str, *, actor: str) -> bool:

@@ -23,6 +23,10 @@ class WorkerContractError(ValueError):
     """Raised when a worker contract is incomplete or unsafe."""
 
 
+class WorkerTerminationUnconfirmed(WorkerContractError):
+    """Raised when the supervisor cannot prove that a worker process tree stopped."""
+
+
 @dataclass(frozen=True, slots=True)
 class WorkerLimits:
     timeout_seconds: int
@@ -45,6 +49,54 @@ class WorkerLimits:
             raise WorkerContractError("Worker CPU or process count exceeds the v1 ceiling.")
         if self.file_size_bytes > 1024**3 or self.output_bytes > 1024**3:
             raise WorkerContractError("Worker file/output limit exceeds the v1 ceiling.")
+
+
+@dataclass(frozen=True, slots=True)
+class HostResourceCeiling:
+    """Conservative per-worker host ceiling; aggregate concurrency remains supervisor-owned."""
+
+    timeout_seconds: int = 1800
+    memory_bytes: int = 2 * 1024**3
+    cpu_millicores: int = 2000
+    process_count: int = 32
+    file_size_bytes: int = 256 * 1024**2
+    output_bytes: int = 10 * 1024**2
+    max_operations: int = 1000
+    max_concurrency: int = 1
+
+    def __post_init__(self) -> None:
+        values = (
+            self.timeout_seconds, self.memory_bytes, self.cpu_millicores,
+            self.process_count, self.file_size_bytes, self.output_bytes,
+            self.max_operations, self.max_concurrency,
+        )
+        if any(type(value) is not int or value <= 0 for value in values):
+            raise WorkerContractError("Host resource ceilings must be positive integers.")
+        if (
+            self.timeout_seconds > 86_400
+            or self.memory_bytes > 8 * 1024**3
+            or self.cpu_millicores > 16_000
+            or self.process_count > 256
+            or self.file_size_bytes > 1024**3
+            or self.output_bytes > 1024**3
+            or self.max_operations > 100_000
+            or self.max_concurrency > 64
+        ):
+            raise WorkerContractError("Host resource ceilings cannot exceed the v1 absolute maxima.")
+
+    def permits(self, limits: WorkerLimits, budget: ResourceBudget) -> bool:
+        return (
+            isinstance(limits, WorkerLimits)
+            and isinstance(budget, ResourceBudget)
+            and limits.timeout_seconds <= self.timeout_seconds
+            and limits.memory_bytes <= self.memory_bytes
+            and limits.cpu_millicores <= self.cpu_millicores
+            and limits.process_count <= self.process_count
+            and limits.file_size_bytes <= self.file_size_bytes
+            and limits.output_bytes <= self.output_bytes
+            and budget.max_operations <= self.max_operations
+            and budget.max_concurrency <= self.max_concurrency
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +192,7 @@ class WorkerLaunchSpec:
     request_digest: str
     adapter_id: str
     adapter_version: str
+    capability_version: str
     capability_id: str
     risk_level: RiskLevel
     executable: str
@@ -152,7 +205,7 @@ class WorkerLaunchSpec:
     environment_names: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for name in ("job_id", "engagement_id", "adapter_id", "adapter_version", "capability_id", "executable"):
+        for name in ("job_id", "engagement_id", "adapter_id", "adapter_version", "capability_version", "capability_id", "executable"):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip() or len(value) > 512:
                 raise WorkerContractError(f"{name} is required and must be bounded.")
@@ -201,7 +254,7 @@ class WorkerLaunchSpec:
         return sha256_digest({
             "job_id": self.job_id, "engagement_id": self.engagement_id,
             "request_digest": self.request_digest, "adapter_id": self.adapter_id,
-            "adapter_version": self.adapter_version, "capability_id": self.capability_id,
+            "adapter_version": self.adapter_version, "capability_version": self.capability_version, "capability_id": self.capability_id,
             "risk_level": self.risk_level.value,
             "executable": self.executable, "argv": list(self.argv),
             "image_digest": self.image_digest,
@@ -298,25 +351,124 @@ class WorkerResult:
     error_code: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.worker_id.strip() or not self.job_id.strip():
-            raise WorkerContractError("Worker and job IDs are required.")
+        if (
+            not isinstance(self.worker_id, str) or not self.worker_id.strip()
+            or len(self.worker_id) > 256
+            or not isinstance(self.job_id, str) or not self.job_id.strip()
+            or len(self.job_id) > 64
+        ):
+            raise WorkerContractError("Worker and job IDs are required and bounded.")
         if self.status not in {"succeeded", "failed", "cancelled", "timed_out", "partial"}:
             raise WorkerContractError("Invalid worker result status.")
         if type(self.output_bytes) is not int or self.output_bytes < 0:
             raise WorkerContractError("output_bytes must be a non-negative integer.")
-        if self.output_bytes and not self.output_ref:
-            raise WorkerContractError("Non-empty output requires an opaque evidence reference.")
-        if self.started_at.tzinfo is None or self.finished_at.tzinfo is None or self.finished_at < self.started_at:
+        if self.output_bytes and (
+            not isinstance(self.output_ref, str)
+            or not self.output_ref.strip()
+            or len(self.output_ref) > 512
+            or "/" in self.output_ref
+            or "\\" in self.output_ref
+            or any(ord(char) < 33 for char in self.output_ref)
+        ):
+            raise WorkerContractError("Non-empty output requires a bounded opaque reference.")
+        if self.output_ref is not None and (
+            not isinstance(self.output_ref, str)
+            or not self.output_ref.strip()
+            or len(self.output_ref) > 512
+            or "/" in self.output_ref
+            or "\\" in self.output_ref
+            or any(ord(char) < 33 for char in self.output_ref)
+        ):
+            raise WorkerContractError("output_ref must be an opaque non-path reference.")
+        if (
+            not isinstance(self.started_at, datetime)
+            or not isinstance(self.finished_at, datetime)
+            or self.started_at.tzinfo is None
+            or self.finished_at.tzinfo is None
+            or self.finished_at < self.started_at
+        ):
             raise WorkerContractError("Worker result timestamps must be timezone-aware and ordered.")
-        if self.error_code is not None and len(self.error_code) > 128:
-            raise WorkerContractError("error_code is too long.")
+        if self.exit_code is not None and type(self.exit_code) is not int:
+            raise WorkerContractError("exit_code must be an integer or null.")
+        if self.error_code is not None and (
+            not isinstance(self.error_code, str) or len(self.error_code) > 128
+        ):
+            raise WorkerContractError("error_code must be a bounded string or null.")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerRecoverySnapshot:
+    """Signed supervisor inventory for one job after a control-plane restart.
+
+    A snapshot is evidence about supervisor-observed state, not permission to
+    resume or finalize a job. Unknown state must remain unresolved. A stopped
+    worker may be finalized only when a separately authenticated completion
+    record is available and validated by the recovery coordinator.
+    """
+
+    job_id: str
+    supervisor_id: str
+    state: Literal["running", "stopped", "unknown"]
+    inspected_at: datetime
+    worker_id: str | None
+    spec_digest: str | None
+    signature: str
+
+    def __post_init__(self) -> None:
+        try:
+            UUID(self.job_id)
+        except (TypeError, ValueError) as exc:
+            raise WorkerContractError("Recovery snapshot job_id must be a UUID.") from exc
+        if (
+            not isinstance(self.supervisor_id, str)
+            or not self.supervisor_id.strip()
+            or len(self.supervisor_id) > 256
+            or not isinstance(self.signature, str)
+            or not self.signature.strip()
+            or len(self.signature) > 4096
+        ):
+            raise WorkerContractError("Recovery snapshot supervisor identity and signature are required.")
+        if self.state not in {"running", "stopped", "unknown"}:
+            raise WorkerContractError("Recovery snapshot state is invalid.")
+        if not isinstance(self.inspected_at, datetime) or self.inspected_at.tzinfo is None:
+            raise WorkerContractError("Recovery snapshot inspection time must be timezone-aware.")
+        if self.state == "unknown":
+            if self.worker_id is not None or self.spec_digest is not None:
+                raise WorkerContractError("Unknown worker state cannot assert worker identity or specification.")
+        else:
+            if (
+                not isinstance(self.worker_id, str)
+                or not self.worker_id.strip()
+                or len(self.worker_id) > 256
+                or not isinstance(self.spec_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", self.spec_digest)
+            ):
+                raise WorkerContractError("Known worker state requires a worker ID and specification digest.")
 
 
 class WorkerSupervisor(Protocol):
     """Trusted deployment boundary; implementations must enforce, not merely report."""
 
+    def inspect_job(self, job_id: str) -> WorkerRecoverySnapshot:
+        """Return a signed inventory snapshot for a job after supervisor restart.
+
+        The lookup must use a durable supervisor-side job binding, not a
+        process-local handle cache. Return state='unknown' when identity or
+        liveness cannot be established; never infer 'stopped' from a missing
+        container/process record.
+        """
+
+    def verify_recovery_snapshot(self, snapshot: WorkerRecoverySnapshot) -> bool:
+        """Verify snapshot signature, supervisor trust, freshness and job binding."""
+
     def provision(self, spec: WorkerLaunchSpec) -> str:
-        """Create a dormant sandbox from the pinned image; do not start its tool process."""
+        """Create a dormant sandbox atomically.
+
+        Return an opaque handle only after provisioning is complete. If
+        provisioning fails or no valid handle can be returned, the supervisor
+        must clean up any partially created resources before raising.
+        Never start the tool process here.
+        """
 
     def start(self, worker_handle: str, spec: WorkerLaunchSpec) -> bool:
         """Start the exact executable/argv only after the runtime verifies attestation."""
@@ -340,7 +492,27 @@ class WorkerSupervisor(Protocol):
         timeout_seconds: int,
         execution_guard: Callable[[], bool],
     ) -> WorkerResult:
-        """Wait within the hard timeout, poll the guard, and stop on a failed guard."""
+        """Wait within the hard timeout and poll the guard.
+
+        Return only after the worker process tree has exited or its termination
+        has been confirmed. On timeout or guard denial, stop the complete
+        process tree before returning a timed_out/cancelled result.
+        """
+
+    def read_output(
+        self,
+        worker_handle: str,
+        output_ref: str,
+        *,
+        max_bytes: int,
+    ) -> bytes:
+        """Retrieve bounded output bytes from this worker's opaque output reference.
+
+        The reference must be bound to this exact worker handle, job and
+        completed result. Enforce max_bytes while streaming, before buffering
+        the complete payload, and reject expired or cross-worker references.
+        """
+
 
     def terminate(self, worker_handle: str, *, reason: str) -> bool:
         """Terminate the complete worker process tree and confirm termination."""
