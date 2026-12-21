@@ -477,6 +477,8 @@ class PolicyEngine:
                         return deny("APPROVAL_ALREADY_USED", tuple(sorted(matched)), tuple(sorted(resolved)))
                     if grant.expires_at <= now:
                         return deny("APPROVAL_EXPIRED", tuple(sorted(matched)), tuple(sorted(resolved)))
+                    if grant.approver == request.actor:
+                        return deny("APPROVER_MUST_DIFFER_FROM_REQUESTER", tuple(sorted(matched)), tuple(sorted(resolved)))
                     if grant.request_digest != digest:
                         return deny("APPROVAL_REQUEST_MISMATCH", tuple(sorted(matched)), tuple(sorted(resolved)))
                     self._consumed_approvals.add(approval_id)
