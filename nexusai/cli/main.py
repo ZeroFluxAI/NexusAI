@@ -13,6 +13,10 @@ from nexusai.adapters.normalizers_extended import (
     normalize_bandit_json, normalize_checkov_json, normalize_grype_json,
     normalize_nmap_xml, normalize_osv_json, normalize_trufflehog_jsonl,
 )
+from nexusai.adapters.normalizers_additional import (
+    normalize_generic_json, normalize_generic_jsonl, normalize_projectdiscovery_jsonl,
+    normalize_sbom_json, normalize_text_lines, normalize_generic_xml,
+)
 from nexusai.reporting import render_html_report, render_json_report
 
 MAX_INPUT_BYTES=10*1024*1024
@@ -28,6 +32,12 @@ PARSERS={
     "grype-json": normalize_grype_json,
     "trufflehog-jsonl": normalize_trufflehog_jsonl,
     "nmap-xml": normalize_nmap_xml,
+    "generic-json": normalize_generic_json,
+    "generic-jsonl": normalize_generic_jsonl,
+    "projectdiscovery-jsonl": normalize_projectdiscovery_jsonl,
+    "text-lines": normalize_text_lines,
+    "sbom-json": normalize_sbom_json,
+    "generic-xml": normalize_generic_xml,
 }
 
 def _parser() -> argparse.ArgumentParser:
@@ -85,10 +95,14 @@ def main(argv: list[str] | None=None) -> int:
             if len(raw)>MAX_INPUT_BYTES:
                 raise ValueError("Input report exceeds the 10 MiB CLI limit.")
             content=raw.decode("utf-8")
-            if args.format=="sarif":
-                observations=normalize_sarif(content,tool_id=definition.tool_id)
+            if args.format == "sarif":
+                observations = normalize_sarif(content, tool_id=definition.tool_id)
+            elif args.format in {"generic-json", "generic-jsonl", "text-lines", "sbom-json", "generic-xml"}:
+                observations = PARSERS[args.format](definition.tool_id, content)
+            elif args.format == "projectdiscovery-jsonl":
+                observations = normalize_projectdiscovery_jsonl(definition.tool_id, content)
             else:
-                observations=PARSERS[args.format](content)
+                observations = PARSERS[args.format](content)
             output=render_html_report(observations) if args.report_format=="html" else render_json_report(observations)
             if args.output=="-":
                 sys.stdout.write(output)

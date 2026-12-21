@@ -36,16 +36,16 @@ Status: curated scope. Catalog entries are metadata only, not executable integra
 - Immutable metadata catalog for 27 tools with unique IDs and deterministic lookup/filtering.
 - Catalog entries are fixed to catalog_only; they cannot enable themselves.
 - Strict bounded JSONL parser.
-- Normalizers for Nuclei/httpx JSONL, SARIF 2.1.0, Gitleaks/Trivy/Bandit/OSV-Scanner/Checkov/Grype JSON, TruffleHog JSONL, and bounded Nmap XML.
+- Normalizers for Nuclei/httpx JSONL, SARIF 2.1.0, Gitleaks/Trivy/Bandit/OSV-Scanner/Checkov/Grype JSON, TruffleHog JSONL, bounded Nmap XML, and additional conservative JSON/JSONL/text/SBOM/XML import paths.
 - Imported observations remain tool_reported and unvalidated.
 - Gitleaks secret match values are excluded from displayed title and description.
 - Unit tests added for catalog, parser bounds, format parsing, severity mapping, secret redaction, and HTML escaping.\n- Read-only CLI supports catalog listing/details and offline scanner-output import to JSON or standalone HTML.
 
 ## Still outstanding
-- Dedicated adapters for all 27 tools, plus output fixtures for each supported tool version.
+- Dedicated executable adapters for all 27 tools, plus output fixtures for each supported tool version. Generic report importers are not executable adapters and do not prove compatibility with every upstream release.
 - Complete source, licence, bundled asset, configuration, and transitive dependency audits.
 - Concrete isolated supervisor, immutable worker images, resource enforcement, and network egress enforcement.
-- CLI, API, dashboard, reporting, end-to-end tests, and authorized lab validation.
+- Authenticated engagement API, full engagement dashboard, end-to-end tests, and authorized lab validation. A loopback-only catalogue/report-import dashboard and offline JSON/HTML reporting are implemented.
 - No upstream binaries, repositories, templates, or containers are installed or executed by this metadata catalog.
 
 ## Safety
@@ -54,3 +54,13 @@ require engagement scope, exact target and operation authorization, resolved
 address pinning, port allowlists, bounded resources, and human approval where
 policy requires it. Imported scanner output is evidence input, not a validated
 finding.
+
+
+## Root license inventory
+
+A root-license-file observation for each catalog entry is recorded in
+`audit/phase1-upstream-license-inventory.csv`. These are preliminary root
+license observations only, not full source, dependency, bundled-asset, template,
+plugin, or legal-compliance audits. See
+[Phase 1 Completion Gates](PHASE1_COMPLETION_GATES.md) for outstanding review
+and release requirements.
