@@ -2,6 +2,8 @@
 
 The current orchestration layer contains an explicit job state-transition table, a SQLite-backed job metadata store, and a policy-to-job coordinator.
 
+The job store uses SQLite schema version 4 and creates a separate immutable resolved-address table when an allow decision is bound to a job. Existing jobs migrated from older schemas receive a legacy-unbound adapter identity and CRITICAL risk classification; they cannot be dispatched as current adapter jobs.
+
 The job store:
 - Persists job identity, authorized capability risk and adapter versions, request digest, resource budgets, policy decision ID/version/expiry, approval reference, resolved policy-approved IP addresses, and timestamps.
 - Does not persist raw request bodies, credentials, or scanner output.
