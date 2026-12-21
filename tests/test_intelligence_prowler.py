@@ -1,11 +1,9 @@
-import copy
 import json
 
 import pytest
 
 from nexusai.intelligence.domain_signals import SecurityDomain, SignalKind
 from nexusai.intelligence.prowler import parse_prowler_ocsf_json
-
 
 def prowler_finding(**overrides):
     record = {
