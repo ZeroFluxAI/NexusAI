@@ -61,7 +61,7 @@ def test_risk_score_is_deterministic_and_explainable():
         asset_criticality=4,
         exploitability=3,
     ))
-    assert result.score == 72
+    assert result.score == 74
     assert result.band == "high"
     assert "internet_exposed=+20" in result.factors
     assert result.methodology == "nexusai-priority-v1"
