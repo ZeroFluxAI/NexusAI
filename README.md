@@ -24,6 +24,8 @@ Core platform contracts:
 - [Policy Engine Specification](documentation/POLICY_ENGINE_SPEC.md)
 - [Evidence and Finding Lifecycle](documentation/EVIDENCE_AND_FINDINGS.md)
 - [JSON Schemas](nexusai/schemas/)
+- [Audit Ledger](nexusai/audit/README.md)
+- [Policy Package](nexusai/policy/README.md)
 
 ## Source integrations
 
@@ -32,4 +34,4 @@ Their original licences and notices remain applicable.
 
 ## Development status
 
-Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. Five schemas have passed JSON syntax parsing. Policy enforcement, isolated adapter execution, integration validation, and production readiness are not yet established.
+Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. The initial default-deny policy evaluator and an in-memory hash-chained audit ledger are implemented but not yet wired to dispatch or durable storage. Nine JSON Schemas are provided; policy and audit schemas still require formal meta-validation. No integrations have been executed, and production readiness is not established.
