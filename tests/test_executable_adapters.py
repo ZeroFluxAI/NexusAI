@@ -8,9 +8,9 @@ from nexusai.adapters.executable import (
 
 
 def _parameters(tool_id: str) -> dict[str, str]:
-    if tool_id in {"httpx", "katana", "whatweb", "nuclei", "owasp-zap", "nikto", "ffuf", "feroxbuster", "wafw00f"}:
+    if tool_id in {"httpx", "katana", "whatweb", "nuclei", "owasp-zap", "nikto", "feroxbuster", "wafw00f"}:
         return {"url": "https://example.org"}
-    if tool_id == "schemathesis":
+    if tool_id == "ffuf":\n        return {"url": "https://example.org", "wordlist": "/workspace/wordlist.txt"}\n    if tool_id == "schemathesis":
         return {"schema_url": "https://example.org/openapi.json"}
     if tool_id in {"semgrep", "gitleaks", "trufflehog", "bandit", "osv-scanner", "trivy", "checkov", "syft", "grype"}:
         return {"input_path": "/workspace/source"}
