@@ -42,6 +42,7 @@ class JobRecord:
     capability_version: str
     capability_risk_level: RiskLevel
     requested_by: str
+    requested_by_role: str
     status: JobStatus
     request_digest: str
     request_ref: str | None
@@ -111,7 +112,7 @@ class JobStore:
 
     def _initialize(self) -> None:
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 5:
+        if version > 6:
             raise RuntimeError(f"Job database schema version {version} is newer than this application.")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS jobs (
@@ -195,7 +196,11 @@ class JobStore:
         columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")}
         if "request_ref" not in columns:
             self._connection.execute("ALTER TABLE jobs ADD COLUMN request_ref TEXT")
-        self._connection.execute("PRAGMA user_version = 5")
+        if "requested_by_role" not in columns:
+            self._connection.execute(
+                "ALTER TABLE jobs ADD COLUMN requested_by_role TEXT NOT NULL DEFAULT 'operator'"
+            )
+        self._connection.execute("PRAGMA user_version = 6")
 
     @staticmethod
     def _validate_uuid(value: str, field: str) -> str:
@@ -273,6 +278,7 @@ class JobStore:
             capability_version=row["capability_version"],
             capability_risk_level=RiskLevel(row["capability_risk_level"]),
             requested_by=row["requested_by"],
+            requested_by_role=row["requested_by_role"],
             status=JobStatus(row["status"]),
             request_digest=row["request_digest"],
             request_ref=row["request_ref"],
@@ -304,6 +310,7 @@ class JobStore:
         capability_risk_level: RiskLevel,
         requested_by: str,
         request_digest: str,
+        requested_by_role: str = "operator",
         budget: ResourceBudget,
         idempotency_key: str | None = None,
         job_id: str | None = None,
@@ -319,6 +326,8 @@ class JobStore:
             raise ValueError("Capability, adapter, version and actor identifiers are required.")
         if not isinstance(capability_risk_level, RiskLevel):
             raise TypeError("capability_risk_level must be a RiskLevel.")
+        if requested_by_role not in {"owner", "admin", "operator", "reviewer", "viewer"}:
+            raise ValueError("requested_by_role is not a supported engagement role.")
         if request_ref is not None:
             try:
                 parsed_ref = uuid.UUID(hex=request_ref)
@@ -355,6 +364,7 @@ class JobStore:
                             or existing["capability_version"] != capability_version
                             or existing["capability_risk_level"] != capability_risk_level.value
                             or existing["requested_by"] != requested_by
+                            or existing["requested_by_role"] != requested_by_role
                             or existing["timeout_seconds"] != budget.timeout_seconds
                             or existing["max_operations"] != budget.max_operations
                             or existing["max_output_bytes"] != budget.max_output_bytes
@@ -369,15 +379,15 @@ class JobStore:
                 self._connection.execute(
                     """INSERT INTO jobs (
                         job_id, engagement_id, capability_id, adapter_id, adapter_version,
-                        capability_version, capability_risk_level, requested_by, status,
+                        capability_version, capability_risk_level, requested_by, requested_by_role, status,
                         request_digest, request_ref, timeout_seconds, max_operations,
                         max_output_bytes, max_concurrency, cancel_requested,
                         policy_decision_id, approval_id, policy_version, policy_expires_at,
                         created_at, updated_at, finished_at, idempotency_key
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
                     (
                         job_id, engagement_id, capability_id, adapter_id, adapter_version,
-                        capability_version, capability_risk_level.value, requested_by,
+                        capability_version, capability_risk_level.value, requested_by, requested_by_role,
                         request_digest, request_ref, budget.timeout_seconds, budget.max_operations,
                         budget.max_output_bytes, budget.max_concurrency, now, now,
                         idempotency_key,
