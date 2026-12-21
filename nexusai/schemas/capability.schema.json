@@ -2,10 +2,11 @@
   "$schema":"https://json-schema.org/draft/2020-12/schema",
   "$id":"https://zerofluxai.github.io/NexusAI/schemas/capability.schema.json",
   "title":"NexusAI Capability Descriptor","type":"object","additionalProperties":false,
-  "required":["id","schema_version","adapter_id","name","version","risk_level","side_effects","input_schema","output_schema","enabled"],
+  "required":["id","schema_version","adapter_id","adapter_version","name","version","risk_level","side_effects","input_schema","output_schema","enabled"],
   "properties":{
     "id":{"type":"string","minLength":1,"maxLength":160},"schema_version":{"const":1},
     "adapter_id":{"type":"string","minLength":1,"maxLength":160},
+    "adapter_version":{"type":"string","minLength":1,"maxLength":64},
     "name":{"type":"string","minLength":1,"maxLength":160},
     "version":{"type":"string","minLength":1,"maxLength":64},
     "risk_level":{"enum":["read_only","low","moderate","high","critical"]},
