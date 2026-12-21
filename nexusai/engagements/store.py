@@ -302,6 +302,11 @@ class EngagementStore:
             try:
                 if self._member(engagement_id, actor).role not in _ADMIN_ROLES:
                     raise EngagementAccessDenied("Only engagement owners and admins may manage members.")
+                actor_role = self._member(engagement_id, actor).role
+                if actor_role not in _ADMIN_ROLES:
+                    raise EngagementAccessDenied("Only engagement owners and admins may manage members.")
+                if role == "admin" and actor_role != "owner":
+                    raise EngagementAccessDenied("Only the engagement owner may appoint an admin.")
                 self._db.execute(
                     "INSERT INTO memberships VALUES(?,?,?,?,?)",
                     (engagement_id, subject, role, actor, now),
@@ -345,6 +350,59 @@ class EngagementStore:
             effect=row["effect"], target_pattern=row["target_pattern"],
             operations=tuple(json.loads(row["operations_json"])),
         ) for row in rows)
+
+    def remove_member(self, engagement_id: str, subject: str, *, actor: str) -> None:
+        self._uuid(engagement_id, "engagement_id")
+        subject, actor = self._subject(subject), self._subject(actor)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                actor_role = self._member(engagement_id, actor).role
+                target_role = self._member(engagement_id, subject).role
+                if target_role == "owner":
+                    raise EngagementAccessDenied("The engagement owner cannot be removed.")
+                if actor_role not in _ADMIN_ROLES or (target_role == "admin" and actor_role != "owner"):
+                    raise EngagementAccessDenied("Actor cannot remove this engagement member.")
+                self._db.execute(
+                    "DELETE FROM memberships WHERE engagement_id=? AND subject=?",
+                    (engagement_id, subject),
+                )
+                self._event(engagement_id, actor, "membership.removed", {"subject": subject})
+                self._db.commit()
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
+
+    def replace_scope(self, engagement_id: str, scope: tuple[ScopeRule, ...], *, actor: str) -> None:
+        self._uuid(engagement_id, "engagement_id")
+        actor = self._subject(actor)
+        if not isinstance(scope, tuple) or not scope or len(scope) > 10_000:
+            raise ValueError("scope must be a non-empty tuple of at most 10000 ScopeRule values.")
+        if any(not isinstance(rule, ScopeRule) or rule.engagement_id != engagement_id for rule in scope):
+            raise ValueError("Every scope rule must belong to this engagement.")
+        if len({rule.rule_id for rule in scope}) != len(scope):
+            raise ValueError("Scope rule IDs must be unique.")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                if self._member(engagement_id, actor).role not in _ADMIN_ROLES:
+                    raise EngagementAccessDenied("Only engagement owners and admins may modify scope.")
+                self._db.execute("DELETE FROM scope_rules WHERE engagement_id=?", (engagement_id,))
+                for rule in scope:
+                    self._db.execute(
+                        "INSERT INTO scope_rules VALUES(?,?,?,?,?)",
+                        (engagement_id, rule.rule_id, rule.effect, rule.target_pattern,
+                         json.dumps(list(rule.operations), separators=(",", ":"))),
+                    )
+                self._event(engagement_id, actor, "engagement.scope_replaced", {
+                    "scope_rule_ids": sorted(rule.rule_id for rule in scope),
+                })
+                self._db.commit()
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
 
     def request_approval(
         self, engagement_id: str, request_digest: str, *,
