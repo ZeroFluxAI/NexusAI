@@ -214,7 +214,8 @@ def test_supervisor_enforces_its_own_output_ceiling(tmp_path):
         limits=WorkerLimits(30, 128 * 1024 * 1024, 500, 16, 1024 * 1024, 128 * 1024 * 1024),
         budget=replace(spec.budget, max_output_bytes=128 * 1024 * 1024),
     )
-    supervisor.provision(oversized)
+    with pytest.raises(PodmanSupervisorError, match="host resource ceiling"):
+        supervisor.provision(oversized)
     supervisor.close()
 
 
