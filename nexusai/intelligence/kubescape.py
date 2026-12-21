@@ -21,7 +21,7 @@ from nexusai.intelligence.domain_signals import (
 MAX_REPORT_BYTES = 50 * 1024 * 1024
 MAX_RESULTS = 100_000
 MAX_CONTROLS_PER_RESOURCE = 10_000
-_STATUSES = {"failed", "passed", "skipped", "excluded", "irrelevant", "error", "unknown", ""}
+_STATUSES = {"failed", "passed", "skipped", "excluded", "irrelevant", "error", ""}
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
