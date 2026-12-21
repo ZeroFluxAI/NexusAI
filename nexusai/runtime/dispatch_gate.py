@@ -38,6 +38,7 @@ class DispatchAuthorization:
     policy_version: str
     policy_expires_at: datetime
     approval_id: str | None = None
+    request_ref: str | None = None
 
     def __post_init__(self) -> None:
         try:
@@ -73,6 +74,13 @@ class DispatchAuthorization:
             int(self.request_digest, 16)
         except ValueError as exc:
             raise WorkerContractError("Dispatch request digest is malformed.") from exc
+        if self.request_ref is not None:
+            try:
+                request_reference = UUID(hex=self.request_ref)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise WorkerContractError("Request reference must be an opaque UUID-hex value.") from exc
+            if request_reference.hex != self.request_ref:
+                raise WorkerContractError("Request reference must be canonical lowercase UUID hex.")
         if not isinstance(self.policy_version, str) or not self.policy_version.strip():
             raise WorkerContractError("Policy version is required.")
         if not isinstance(self.policy_expires_at, datetime) or self.policy_expires_at.tzinfo is None:
