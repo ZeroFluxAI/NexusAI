@@ -196,16 +196,31 @@ def _handler(token: str | None):
             if self.headers.get("Transfer-Encoding"):
                 self._json(400, {"error": "transfer_encoding_not_supported"})
                 return
+            content_lengths = self.headers.get_all("Content-Length", [])
+            if len(content_lengths) != 1:
+                self._json(400, {"error": "exactly_one_content_length_required"})
+                return
+            content_type = self.headers.get("Content-Type", "")
+            if content_type.split(";", 1)[0].strip().lower() != "application/json":
+                self._json(415, {"error": "application_json_required"})
+                return
             try:
-                length = int(self.headers.get("Content-Length", ""))
-            except ValueError:
+                length = int(content_lengths[0])
+            except (TypeError, ValueError):
                 self._json(411, {"error": "content_length_required"})
                 return
-            if length < 0 or length > MAX_REQUEST_BYTES:
+            if length <= 0:
+                self._json(400, {"error": "empty_request_body"})
+                return
+            if length > MAX_REQUEST_BYTES:
                 self._json(413, {"error": "request_too_large"})
                 return
             try:
-                payload = json.loads(self.rfile.read(length))
+                raw_body = self.rfile.read(length)
+                if len(raw_body) != length:
+                    self._json(400, {"error": "incomplete_request_body"})
+                    return
+                payload = json.loads(raw_body)
                 if not isinstance(payload, dict):
                     raise ValueError("request body must be an object")
                 tool_id, output_format, content = payload.get("tool_id"), payload.get("format"), payload.get("content")
