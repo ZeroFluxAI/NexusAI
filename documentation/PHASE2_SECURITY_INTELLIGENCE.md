@@ -102,6 +102,36 @@ score rather than increasing it.
 - kube-bench JSON output structs: https://github.com/aquasecurity/kube-bench/blob/main/check/controls.go
 - kube-bench check result fields and states: https://github.com/aquasecurity/kube-bench/blob/main/check/check.go
 
+## Example API usage
+
+```python
+from nexusai.intelligence import (
+    correlate_domain_signals,
+    parse_kube_bench_json,
+    parse_prowler_ocsf_json,
+    parse_scoutsuite_report,
+)
+
+prowler_signals = parse_prowler_ocsf_json(prowler_json_text)
+scout_signals = parse_scoutsuite_report(scoutsuite_export_text, provider="aws")
+kube_signals = parse_kube_bench_json(kube_bench_json_text, cluster_id="cluster-prod")
+
+# A caller must map each signal to a known weakness explicitly before correlation.
+signals = tuple(prowler_signals + scout_signals + kube_signals)
+weakness_by_signal_id = {
+    signal.signal_id: explicit_weakness_mapping[signal.signal_id]
+    for signal in signals
+}
+groups = correlate_domain_signals(
+    signals,
+    weakness_keys=weakness_by_signal_id,
+)
+```
+
+These functions parse caller-supplied exports and return immutable typed signals.
+The example does not launch scanners, collect cloud data, access Kubernetes,
+or remediate resources.
+
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
 - Multiple observations from one source do not count as independent sourcing.
