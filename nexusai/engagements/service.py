@@ -49,10 +49,14 @@ class AuthenticatedPrincipal:
     _verification_proof: object = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        for field in ("subject", "issuer", "authentication_context"):
+        limits = {"subject": 128, "issuer": 512, "authentication_context": 256}
+        for field, limit in limits.items():
             value = getattr(self, field)
-            if not isinstance(value, str) or not value.strip() or len(value) > 256:
-                raise ValueError(f"{field} must be a bounded non-empty string.")
+            if (
+                not isinstance(value, str) or not value.strip() or len(value) > limit
+                or any(ord(char) < 33 for char in value)
+            ):
+                raise ValueError(f"{field} must be a bounded non-empty string without control characters.")
         if type(self.authenticated) is not bool:
             raise TypeError("authenticated must be a boolean.")
 
