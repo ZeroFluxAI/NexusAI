@@ -182,3 +182,21 @@ def test_production_mode_disables_plaintext_sqlite_backup(tmp_path, monkeypatch)
         backup_sqlite_connection(connection, destination)
     assert not destination.exists()
     connection.close()
+
+
+def test_key_rotation_refuses_database_with_other_open_connections(tmp_path):
+    source = tmp_path / "active.db"
+    old_key, new_key = b"1" * 32, b"2" * 32
+    active = connect_database(source, encryption_key=old_key)
+    active.execute("CREATE TABLE active_data(value TEXT)")
+    active.execute("INSERT INTO active_data VALUES('still-open')")
+    with pytest.raises(EncryptedDatabaseError, match="offline database"):
+        rotate_encrypted_database_key(
+            source, old_key=old_key, new_key=new_key,
+            encrypted_backup_path=tmp_path / "active-before-rotation.db",
+        )
+    assert active.execute("SELECT value FROM active_data").fetchone()[0] == "still-open"
+    active.close()
+    reopened = connect_database(source, encryption_key=old_key)
+    assert reopened.execute("SELECT value FROM active_data").fetchone()[0] == "still-open"
+    reopened.close()
