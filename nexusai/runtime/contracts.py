@@ -57,11 +57,14 @@ class HostResourceCeiling:
     process_count: int = 32
     file_size_bytes: int = 256 * 1024**2
     output_bytes: int = 10 * 1024**2
+    max_operations: int = 1000
+    max_concurrency: int = 1
 
     def __post_init__(self) -> None:
         values = (
             self.timeout_seconds, self.memory_bytes, self.cpu_millicores,
             self.process_count, self.file_size_bytes, self.output_bytes,
+            self.max_operations, self.max_concurrency,
         )
         if any(type(value) is not int or value <= 0 for value in values):
             raise WorkerContractError("Host resource ceilings must be positive integers.")
@@ -72,18 +75,23 @@ class HostResourceCeiling:
             or self.process_count > 256
             or self.file_size_bytes > 1024**3
             or self.output_bytes > 1024**3
+            or self.max_operations > 100_000
+            or self.max_concurrency > 64
         ):
             raise WorkerContractError("Host resource ceilings cannot exceed the v1 absolute maxima.")
 
-    def permits(self, limits: WorkerLimits) -> bool:
+    def permits(self, limits: WorkerLimits, budget: ResourceBudget) -> bool:
         return (
             isinstance(limits, WorkerLimits)
+            and isinstance(budget, ResourceBudget)
             and limits.timeout_seconds <= self.timeout_seconds
             and limits.memory_bytes <= self.memory_bytes
             and limits.cpu_millicores <= self.cpu_millicores
             and limits.process_count <= self.process_count
             and limits.file_size_bytes <= self.file_size_bytes
             and limits.output_bytes <= self.output_bytes
+            and budget.max_operations <= self.max_operations
+            and budget.max_concurrency <= self.max_concurrency
         )
 
 
