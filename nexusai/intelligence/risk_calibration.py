@@ -13,6 +13,7 @@ import json
 
 
 _BANDS = ("informational", "low", "moderate", "high", "critical")
+MAX_BENCHMARK_CASES = 100_000
 _LABEL_TO_INDEX = {name: index for index, name in enumerate(_BANDS)}
 
 
@@ -95,8 +96,8 @@ def evaluate_risk_calibration(
         signed_error += error
         correct += int(error == 0)
         count += 1
-        if count > 100_000:
-            raise ValueError("Benchmark dataset exceeds 100000 cases.")
+        if count > MAX_BENCHMARK_CASES:
+            raise ValueError(f"Benchmark dataset exceeds {MAX_BENCHMARK_CASES} cases.")
     if count == 0:
         raise ValueError("At least one labeled benchmark case is required.")
     return RiskCalibrationReport(
@@ -130,7 +131,12 @@ def calibrate_risk_thresholds(
     Requires at least 20 cases and representation of all five observed bands.
     The result is a proposal only; it never changes production scoring rules.
     """
-    dataset = tuple(cases)
+    bounded_cases: list[RiskBenchmarkCase] = []
+    for case in cases:
+        if len(bounded_cases) >= MAX_BENCHMARK_CASES:
+            raise ValueError(f"Benchmark dataset exceeds {MAX_BENCHMARK_CASES} cases.")
+        bounded_cases.append(case)
+    dataset = tuple(bounded_cases)
     baseline = evaluate_risk_calibration(dataset)
     if len(dataset) < 20:
         raise ValueError("At least 20 labeled cases are required for threshold calibration.")
@@ -220,8 +226,8 @@ def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
         cases = root.get("cases")
     else:
         cases = root
-    if not isinstance(cases, list) or not cases or len(cases) > 100_000:
-        raise ValueError("Risk benchmark cases must be a non-empty list of at most 100000 entries.")
+    if not isinstance(cases, list) or not cases or len(cases) > MAX_BENCHMARK_CASES:
+        raise ValueError(f"Risk benchmark cases must be a non-empty list of at most {MAX_BENCHMARK_CASES} entries.")
     parsed: list[RiskBenchmarkCase] = []
     for index, value in enumerate(cases):
         if not isinstance(value, Mapping):

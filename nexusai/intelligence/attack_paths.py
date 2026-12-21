@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from nexusai.intelligence.relationships import (
-    AssetRelationship, RelationshipPath, enumerate_explicit_paths,
+    MAX_RELATIONSHIPS, AssetRelationship, RelationshipPath, enumerate_explicit_paths,
 )
 
 
@@ -49,6 +49,10 @@ def analyze_evidence_backed_attack_paths(
         raise TypeError("relationships must be a sequence of AssetRelationship objects.")
     if not isinstance(source_by_observation_id, Mapping):
         raise TypeError("source_by_observation_id must be a mapping.")
+    if len(relationships) > MAX_RELATIONSHIPS:
+        raise ValueError(f"relationships exceeds the {MAX_RELATIONSHIPS} edge limit.")
+    if len(source_by_observation_id) > MAX_RELATIONSHIPS:
+        raise ValueError(f"source mapping exceeds the {MAX_RELATIONSHIPS} entry limit.")
     edges = tuple(relationships)
     observation_ids = [edge.observation_id for edge in edges if isinstance(edge, AssetRelationship)]
     if len(observation_ids) != len(edges):
