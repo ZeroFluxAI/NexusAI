@@ -20,7 +20,7 @@ import subprocess
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import RLock
 from typing import Callable, Mapping
 
