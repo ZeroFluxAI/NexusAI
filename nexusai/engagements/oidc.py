@@ -40,6 +40,8 @@ def _strict_jwt_json_segments(token: str) -> dict[str, Any]:
         raise ValueError("JWT must have three non-empty compact segments.")
     decoded = []
     for segment in parts[:2]:
+        if any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in segment):
+            raise ValueError("JWT segments must use unpadded base64url encoding.")
         padded = segment + "=" * (-len(segment) % 4)
         raw = base64.b64decode(padded, altchars=b"-_", validate=True)
         value = json.loads(
