@@ -333,3 +333,11 @@ def test_policy_request_repr_omits_actor_target_and_sensitive_parameters(tmp_pat
     assert "untrusted-spoof" not in rendered
     assert "8.8.8.8" not in rendered
     assert "ports" not in rendered
+
+
+def test_scope_rule_repr_does_not_disclose_target_patterns():
+    rule = ScopeRule(
+        str(uuid.uuid4()), "allow-sensitive", "allow",
+        "10.0.0.0/8", ("scan",),
+    )
+    assert "10.0.0.0/8" not in repr(rule)
