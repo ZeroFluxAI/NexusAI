@@ -107,7 +107,7 @@ def parse_defectdojo_findings_json(payload: str) -> tuple[DomainSignal, ...]:
         )
         signals.append(DomainSignal(
             signal_id=f"defectdojo:{signal_hash}",
-            domain=SecurityDomain.CLOUD,
+            domain=SecurityDomain.GENERAL,
             kind=SignalKind.DETECTION,
             source="DefectDojo",
             asset_key=asset,
