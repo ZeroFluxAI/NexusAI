@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Mapping
 
 from nexusai.core.digests import canonical_json_bytes, sha256_digest
+from nexusai.core.encrypted_sqlite import DatabaseKeyProvider
 from nexusai.evidence.encrypted_file_store import EncryptedFileBlobStore
 
 
@@ -17,11 +18,29 @@ class EncryptedJobRequestStore:
         self,
         root: str | Path,
         *,
-        encryption_key: bytes,
+        encryption_key: bytes | None = None,
+        key_provider: DatabaseKeyProvider | None = None,
+        key_id: str | None = None,
         max_request_bytes: int = 1_048_576,
     ) -> None:
         if type(max_request_bytes) is not int or not 1024 <= max_request_bytes <= 1_048_576:
             raise ValueError("max_request_bytes must be between 1 KiB and 1 MiB.")
+        if key_provider is None:
+            if key_id is not None:
+                raise ValueError("key_id requires a configured key_provider.")
+            if not isinstance(encryption_key, bytes) or len(encryption_key) != 32:
+                raise ValueError("Encrypted job requests require an exact 32-byte key.")
+        else:
+            if encryption_key is not None:
+                raise ValueError("Specify either encryption_key or key_provider, not both.")
+            if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
+                raise ValueError("A bounded key_id is required with key_provider.")
+            try:
+                encryption_key = key_provider.get_key(key_id)
+            except Exception:
+                raise RuntimeError("Deployment key provider could not resolve the job request key.") from None
+            if not isinstance(encryption_key, bytes) or len(encryption_key) != 32:
+                raise RuntimeError("Deployment key provider returned invalid job request key material.")
         self._max_request_bytes = max_request_bytes
         self._blobs = EncryptedFileBlobStore(
             root, encryption_key, max_bytes=max_request_bytes + 4096,
@@ -108,6 +127,16 @@ class EncryptedJobRequestStore:
     @staticmethod
     def _reject_constant(_value):
         raise ValueError("Non-standard JSON constant.")
+
+    def reencrypt_to(
+        self, destination_root: str | Path, new_key: bytes,
+    ) -> "EncryptedJobRequestStore":
+        """Stage a complete key rotation while preserving all durable blob refs."""
+        rotated_blobs = self._blobs.reencrypt_to(destination_root, new_key)
+        rotated = object.__new__(EncryptedJobRequestStore)
+        rotated._max_request_bytes = self._max_request_bytes
+        rotated._blobs = rotated_blobs
+        return rotated
 
     def delete(self, request_ref: str) -> None:
         self._blobs.delete(request_ref)
