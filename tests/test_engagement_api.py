@@ -130,6 +130,7 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert "request_ref" not in result["job"]
         assert "8.8.8.8" not in json.dumps(result)
         durable_job = jobs.get_job(job_id)
+        assert durable_job.request_ref not in repr(durable_job)
         stored_request = request_store.get(
             job_id, durable_job.request_ref,
             expected_digest=durable_job.request_digest,
