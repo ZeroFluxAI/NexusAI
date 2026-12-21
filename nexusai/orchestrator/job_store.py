@@ -7,7 +7,6 @@ retains only an opaque reference outside this initial metadata layer.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -227,7 +226,9 @@ class JobStore:
         if not capability_id.strip() or not requested_by.strip():
             raise ValueError("capability_id and requested_by are required.")
         if idempotency_key is not None and (
-            not idempotency_key.strip() or len(idempotency_key) > 128
+            not isinstance(idempotency_key, str)
+            or not idempotency_key.strip()
+            or len(idempotency_key) > 128
         ):
             raise ValueError("idempotency_key must be 1-128 non-whitespace characters.")
 
@@ -254,7 +255,7 @@ class JobStore:
                         request_digest, timeout_seconds, max_operations,
                         max_output_bytes, max_concurrency, cancel_requested,
                         created_at, updated_at, finished_at, idempotency_key
-                    ) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?)""",
+                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?)""",
                     (
                         job_id, engagement_id, capability_id, requested_by,
                         request_digest, budget.timeout_seconds, budget.max_operations,
@@ -301,7 +302,7 @@ class JobStore:
         job_id = self._validate_uuid(job_id, "job_id")
         if not isinstance(new_status, JobStatus):
             raise TypeError("new_status must be a JobStatus.")
-        if not actor.strip() or len(reason) > 256:
+        if not isinstance(actor, str) or not actor.strip() or not isinstance(reason, str) or not reason.strip() or len(reason) > 256:
             raise ValueError("actor is required and reason must be at most 256 characters.")
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
@@ -344,6 +345,8 @@ class JobStore:
                 raise
 
     def request_cancel(self, job_id: str, *, actor: str) -> JobRecord:
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
         job = self.get_job(job_id)
         if job.status in _TERMINAL:
             raise InvalidTransition(f"Cannot cancel terminal job state {job.status.value}.")
