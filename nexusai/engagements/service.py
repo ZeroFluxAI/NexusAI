@@ -158,7 +158,7 @@ class EngagementAuthorizationService:
         approve: bool,
         reason: str = "",
     ) -> ApprovalRequest:
-        if not isinstance(principal, AuthenticatedPrincipal) or principal.authenticated is not True:
+        if not _is_verified_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
         return self._store.decide_approval(
             approval_id, approver=principal.subject, approve=approve, reason=reason,
