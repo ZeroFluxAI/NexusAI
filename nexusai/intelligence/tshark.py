@@ -10,7 +10,6 @@ import csv
 import hashlib
 import ipaddress
 import io
-from collections.abc import Iterable
 
 from nexusai.intelligence.domain_signals import (
     DomainSignal,
