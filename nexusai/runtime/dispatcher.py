@@ -224,17 +224,36 @@ class WorkerDispatcher:
                 observation_error=observation_error,
             )
         except Exception as exc:
+            cleanup_audit_error = None
             if not worker_finished and verified is not None:
-                self._stop_or_raise(verified.handle, exc)
-                self._coordinator.record_runtime_event(
-                    spec.job_id,
-                    "worker.termination_confirmed",
-                    actor=self._actor,
-                    payload_digest=sha256_digest({
-                        "worker_id": verified.attestation.worker_id,
-                        "reason": "worker_lifecycle_error",
-                    }),
-                )
+                try:
+                    self._stop_or_raise(verified.handle, exc)
+                except WorkerDispatchError:
+                    try:
+                        self._coordinator.record_runtime_event(
+                            spec.job_id,
+                            "worker.termination_failed",
+                            actor=self._actor,
+                            payload_digest=sha256_digest({
+                                "worker_id": verified.attestation.worker_id,
+                                "reason": "worker_lifecycle_error",
+                            }),
+                        )
+                    except Exception:
+                        pass
+                    raise
+                try:
+                    self._coordinator.record_runtime_event(
+                        spec.job_id,
+                        "worker.termination_confirmed",
+                        actor=self._actor,
+                        payload_digest=sha256_digest({
+                            "worker_id": verified.attestation.worker_id,
+                            "reason": "worker_lifecycle_error",
+                        }),
+                    )
+                except Exception as audit_exc:
+                    cleanup_audit_error = audit_exc
             try:
                 current = self._coordinator.get_job(spec.job_id)
                 if current.status == JobStatus.RUNNING:
@@ -254,6 +273,10 @@ class WorkerDispatcher:
                 raise WorkerDispatchError(
                     "Worker lifecycle failed and durable job finalization also failed."
                 ) from state_error
+            if cleanup_audit_error is not None:
+                raise WorkerDispatchError(
+                    "Worker stopped, but the cleanup audit event could not be recorded."
+                ) from cleanup_audit_error
             if isinstance(exc, WorkerDispatchError):
                 raise
             raise WorkerDispatchError("Worker lifecycle failed.") from exc
