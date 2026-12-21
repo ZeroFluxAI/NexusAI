@@ -18,6 +18,7 @@ from nexusai.core.digests import sha256_digest
 from nexusai.core.models import JobStatus, ResourceBudget
 from nexusai.orchestrator.state_machine import InvalidTransition, validate_transition
 from nexusai.policy.engine import PolicyDecision
+from nexusai.runtime.dispatch_gate import DispatchAuthorization
 
 
 class JobNotFound(KeyError):
@@ -332,6 +333,48 @@ class JobStore:
         if row is None:
             raise JobNotFound(job_id)
         return self._record(row)
+
+    def get_dispatch_authorization(
+        self, job_id: str, *, policy_version: str
+    ) -> DispatchAuthorization:
+        """Build dispatch authorization only from a live, running durable job.
+
+        Callers cannot construct authority from model output: this method reads
+        the persisted decision, approval reference, request digest and lease
+        under the store lock and rejects cancelled, terminal, stale or expired
+        jobs. The returned value is a snapshot; the execution guard must still
+        be polled by the worker supervisor throughout the run.
+        """
+        job_id = self._validate_uuid(job_id, "job_id")
+        if not isinstance(policy_version, str) or not policy_version.strip():
+            raise ValueError("policy_version is required.")
+        now = datetime.now(timezone.utc)
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+            ).fetchone()
+        if row is None:
+            raise JobNotFound(job_id)
+        if row["status"] != JobStatus.RUNNING.value or row["cancel_requested"]:
+            raise InvalidTransition("Only a non-cancelled running job can be dispatched.")
+        if not row["policy_decision_id"] or not row["policy_version"] or not row["policy_expires_at"]:
+            raise InvalidTransition("Job has no persisted policy authorization.")
+        if row["policy_version"] != policy_version:
+            raise InvalidTransition("Persisted policy version is stale.")
+        try:
+            expires_at = datetime.fromisoformat(row["policy_expires_at"])
+        except (TypeError, ValueError) as exc:
+            raise InvalidTransition("Persisted policy expiry is malformed.") from exc
+        if expires_at.tzinfo is None or expires_at <= now:
+            raise InvalidTransition("Persisted policy authorization has expired.")
+        return DispatchAuthorization(
+            job_id=row["job_id"],
+            request_digest=row["request_digest"],
+            policy_decision_id=row["policy_decision_id"],
+            policy_version=row["policy_version"],
+            policy_expires_at=expires_at,
+            approval_id=row["approval_id"],
+        )
 
     def authorize_job(
         self,
