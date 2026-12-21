@@ -88,8 +88,16 @@ class EgressDestination:
             ipaddress.ip_address("168.63.129.16"),
             ipaddress.ip_address("fd00:ec2::254"),
         }
-        if parsed in blocked_metadata or parsed.is_loopback or parsed.is_link_local or parsed.is_multicast or parsed.is_unspecified or parsed.is_reserved:
-            raise WorkerContractError("Special-use and metadata IP destinations are prohibited.")
+        if (
+            parsed in blocked_metadata
+            or (isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None)
+            or parsed.is_loopback
+            or parsed.is_link_local
+            or parsed.is_multicast
+            or parsed.is_unspecified
+            or parsed.is_reserved
+        ):
+            raise WorkerContractError("Special-use, mapped, and metadata IP destinations are prohibited.")
         if not isinstance(self.ports, tuple) or not self.ports or len(self.ports) > 32:
             raise WorkerContractError("Each egress destination requires 1-32 explicit ports.")
         if any(type(port) is not int or not 1 <= port <= 65535 for port in self.ports):
