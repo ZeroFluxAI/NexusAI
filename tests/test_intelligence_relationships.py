@@ -99,3 +99,12 @@ def test_relationship_graph_bounds_edges_and_asset_iterables():
 
     with pytest.raises(TypeError, match="not a string"):
         enumerate_explicit_paths([], start_assets="root", target_assets=["target"])
+
+
+def test_relationship_graph_caps_traversal_work_even_when_no_path_is_found():
+    graph = [edge("root", f"branch-{index}", obs=f"edge-{index}") for index in range(20)]
+    with pytest.raises(ValueError, match="expansion limit"):
+        enumerate_explicit_paths(
+            graph, start_assets=["root"], target_assets=["missing"],
+            max_expansions=5,
+        )
