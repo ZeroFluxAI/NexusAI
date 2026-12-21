@@ -259,6 +259,10 @@ multi-user case-management service.
 - ScoutSuite rule processing and finding-item paths: https://github.com/nccgroup/ScoutSuite/blob/master/ScoutSuite/core/processingengine.py
 - kube-bench JSON output structs: https://github.com/aquasecurity/kube-bench/blob/main/check/controls.go
 - kube-bench check result fields and states: https://github.com/aquasecurity/kube-bench/blob/main/check/check.go
+- Kubescape posture JSON output and coverage fields: https://github.com/kubescape/kubescape/blob/master/docs/scan-coverage.md
+- BloodHound OpenGraph graph/node/edge JSON contract: https://bloodhound.specterops.io/opengraph/developer/graph-data
+- DefectDojo API v2 findings and import/export API: https://docs.defectdojo.com/en/api/api-v2-docs/
+- Faraday Server API v3 vulnerability endpoint and cookie authentication: https://docs.faradaysec.com/API-Server/
 - Tetragon JSON event examples: https://github.com/cilium/tetragon/blob/main/testdata/events.json
 - Tetragon event envelope and supported event types: https://github.com/cilium/tetragon/blob/main/api/v1/tetragon/events.proto
 
