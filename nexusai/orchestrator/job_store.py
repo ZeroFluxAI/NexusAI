@@ -936,6 +936,26 @@ class JobStore:
             job.job_id, JobStatus.CANCELLED, actor=actor, reason="Cancellation requested before execution."
         )
 
+    def list_events_for_job(self, job_id: str, *, limit: int = 100) -> tuple[JobEvent, ...]:
+        job_id = self._validate_uuid(job_id, "job_id")
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        with self._lock:
+            rows = self._connection.execute(
+                """SELECT * FROM job_events WHERE job_id=?
+                   ORDER BY sequence DESC LIMIT ?""",
+                (job_id, limit),
+            ).fetchall()
+        return tuple(JobEvent(
+            sequence=row["sequence"], event_id=row["event_id"],
+            engagement_id=row["engagement_id"], job_id=row["job_id"],
+            event_type=row["event_type"], actor=row["actor"],
+            occurred_at=row["occurred_at"], correlation_id=row["correlation_id"],
+            payload_digest=row["payload_digest"],
+            previous_event_digest=row["previous_event_digest"],
+            event_digest=row["event_digest"],
+        ) for row in rows)
+
     def list_events(self, job_id: str | None = None) -> tuple[JobEvent, ...]:
         query = "SELECT * FROM job_events"
         args: tuple[str, ...] = ()
