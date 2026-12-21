@@ -17,6 +17,7 @@ from threading import RLock
 from nexusai.core.digests import sha256_digest
 from nexusai.core.models import JobStatus, ResourceBudget
 from nexusai.orchestrator.state_machine import InvalidTransition, validate_transition
+from nexusai.policy.engine import PolicyDecision
 
 
 class JobNotFound(KeyError):
@@ -37,6 +38,8 @@ class JobRecord:
     request_digest: str
     budget: ResourceBudget
     cancel_requested: bool
+    policy_decision_id: str | None
+    policy_expires_at: str | None
     created_at: str
     updated_at: str
     finished_at: str | None
@@ -110,6 +113,8 @@ class JobStore:
                 max_output_bytes INTEGER NOT NULL CHECK (max_output_bytes > 0),
                 max_concurrency INTEGER NOT NULL CHECK (max_concurrency > 0),
                 cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
+                policy_decision_id TEXT,
+                policy_expires_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 finished_at TEXT,
@@ -208,6 +213,8 @@ class JobStore:
                 max_concurrency=row["max_concurrency"],
             ),
             cancel_requested=bool(row["cancel_requested"]),
+            policy_decision_id=row["policy_decision_id"],
+            policy_expires_at=row["policy_expires_at"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             finished_at=row["finished_at"],
@@ -270,8 +277,9 @@ class JobStore:
                         job_id, engagement_id, capability_id, requested_by, status,
                         request_digest, timeout_seconds, max_operations,
                         max_output_bytes, max_concurrency, cancel_requested,
+                        policy_decision_id, policy_expires_at,
                         created_at, updated_at, finished_at, idempotency_key
-                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?)""",
+                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?, NULL, ?)""",
                     (
                         job_id, engagement_id, capability_id, requested_by,
                         request_digest, budget.timeout_seconds, budget.max_operations,
@@ -307,6 +315,135 @@ class JobStore:
             raise JobNotFound(job_id)
         return self._record(row)
 
+    def authorize_job(
+        self,
+        job_id: str,
+        decision: PolicyDecision,
+        *,
+        actor: str,
+    ) -> JobRecord:
+        """Bind a queued job to a fresh, matching allow decision."""
+        job_id = self._validate_uuid(job_id, "job_id")
+        if not isinstance(decision, PolicyDecision) or decision.allowed is not True:
+            raise ValueError("A successful PolicyDecision is required.")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        now = datetime.now(timezone.utc)
+        if decision.expires_at.tzinfo is None or decision.expires_at <= now:
+            raise InvalidTransition("Policy decision has expired.")
+        decision_id = str(uuid.uuid4())
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                current = JobStatus(row["status"])
+                validate_transition(current, JobStatus.AUTHORIZED)
+                if decision.request_digest != row["request_digest"]:
+                    raise InvalidTransition("Policy decision request digest does not match the job.")
+                now_text = now.isoformat()
+                expires_text = decision.expires_at.astimezone(timezone.utc).isoformat()
+                payload_digest = sha256_digest({
+                    "decision_id": decision_id,
+                    "request_digest": decision.request_digest,
+                    "policy_version": decision.policy_version,
+                    "expires_at": expires_text,
+                })
+                self._connection.execute(
+                    """UPDATE jobs SET status=?, policy_decision_id=?,
+                    policy_expires_at=?, updated_at=? WHERE job_id=? AND status=?""",
+                    (JobStatus.AUTHORIZED.value, decision_id, expires_text,
+                     now_text, job_id, current.value),
+                )
+                self._append_event(
+                    engagement_id=row["engagement_id"],
+                    job_id=job_id,
+                    event_type="job.authorized",
+                    actor=actor,
+                    correlation_id=job_id,
+                    payload_digest=payload_digest,
+                    occurred_at=now_text,
+                )
+                updated = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                self._connection.execute("COMMIT")
+                return self._record(updated)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def start_job(self, job_id: str, *, actor: str) -> JobRecord:
+        """Start only while the job's bound policy decision remains fresh."""
+        job_id = self._validate_uuid(job_id, "job_id")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        now = datetime.now(timezone.utc)
+        now_text = now.isoformat()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                current = JobStatus(row["status"])
+                validate_transition(current, JobStatus.RUNNING)
+                expiry_value = row["policy_expires_at"]
+                if not row["policy_decision_id"] or not expiry_value:
+                    raise InvalidTransition("Job has no bound policy decision.")
+                expiry = datetime.fromisoformat(expiry_value)
+                if expiry.tzinfo is None or expiry <= now:
+                    payload_digest = sha256_digest({
+                        "reason": "policy_decision_expired",
+                        "policy_decision_id": row["policy_decision_id"],
+                    })
+                    self._connection.execute(
+                        """UPDATE jobs SET status=?, updated_at=?, finished_at=?
+                        WHERE job_id=? AND status=?""",
+                        (JobStatus.DENIED.value, now_text, now_text, job_id, current.value),
+                    )
+                    self._append_event(
+                        engagement_id=row["engagement_id"],
+                        job_id=job_id,
+                        event_type="job.denied.policy_expired",
+                        actor=actor,
+                        correlation_id=job_id,
+                        payload_digest=payload_digest,
+                        occurred_at=now_text,
+                    )
+                else:
+                    payload_digest = sha256_digest({
+                        "policy_decision_id": row["policy_decision_id"],
+                        "policy_expires_at": expiry_value,
+                    })
+                    self._connection.execute(
+                        """UPDATE jobs SET status=?, updated_at=?
+                        WHERE job_id=? AND status=?""",
+                        (JobStatus.RUNNING.value, now_text, job_id, current.value),
+                    )
+                    self._append_event(
+                        engagement_id=row["engagement_id"],
+                        job_id=job_id,
+                        event_type="job.started",
+                        actor=actor,
+                        correlation_id=job_id,
+                        payload_digest=payload_digest,
+                        occurred_at=now_text,
+                    )
+                updated = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                self._connection.execute("COMMIT")
+                return self._record(updated)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
     def transition(
         self,
         job_id: str,
@@ -318,6 +455,8 @@ class JobStore:
         job_id = self._validate_uuid(job_id, "job_id")
         if not isinstance(new_status, JobStatus):
             raise TypeError("new_status must be a JobStatus.")
+        if new_status in {JobStatus.AUTHORIZED, JobStatus.RUNNING}:
+            raise InvalidTransition("Use authorize_job() or start_job() for protected execution states.")
         if not isinstance(actor, str) or not actor.strip() or not isinstance(reason, str) or not reason.strip() or len(reason) > 256:
             raise ValueError("actor is required and reason must be at most 256 characters.")
         now = datetime.now(timezone.utc).isoformat()
