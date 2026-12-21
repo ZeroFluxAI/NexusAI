@@ -86,7 +86,7 @@ class SQLiteFindingStore:
             raise ValueError("timeout must be between 0.1 and 60 seconds.")
         database_path = (
             ":memory:" if str(database) == ":memory:"
-            else prepare_private_sqlite_path(database)
+            else prepare_private_sqlite_path(database, encrypted=encryption_key is not None)
         )
         self._database_path = database_path
         self._lock = threading.RLock()
