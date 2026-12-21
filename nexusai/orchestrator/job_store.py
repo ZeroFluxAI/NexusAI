@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import RLock
 
 from nexusai.core.digests import sha256_digest
-from nexusai.core.models import JobStatus, ResourceBudget
+from nexusai.core.models import JobStatus, ResourceBudget, RiskLevel
 from nexusai.orchestrator.state_machine import InvalidTransition, validate_transition
 from nexusai.policy.engine import PolicyDecision
 from nexusai.runtime.dispatch_gate import DispatchAuthorization
@@ -34,6 +34,10 @@ class JobRecord:
     job_id: str
     engagement_id: str
     capability_id: str
+    adapter_id: str
+    adapter_version: str
+    capability_version: str
+    capability_risk_level: RiskLevel
     requested_by: str
     status: JobStatus
     request_digest: str
@@ -98,13 +102,17 @@ class JobStore:
 
     def _initialize(self) -> None:
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 2:
+        if version > 3:
             raise RuntimeError(f"Job database schema version {version} is newer than this application.")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS jobs (
                 job_id TEXT PRIMARY KEY,
                 engagement_id TEXT NOT NULL,
                 capability_id TEXT NOT NULL,
+                adapter_id TEXT NOT NULL,
+                adapter_version TEXT NOT NULL,
+                capability_version TEXT NOT NULL,
+                capability_risk_level TEXT NOT NULL CHECK (capability_risk_level IN ('read_only','low','moderate','high','critical')),
                 requested_by TEXT NOT NULL,
                 status TEXT NOT NULL CHECK (status IN (
                     'queued','awaiting_approval','authorized','running',
@@ -157,7 +165,17 @@ class JobStore:
             ):
                 if name not in columns:
                     self._connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
-        self._connection.execute("PRAGMA user_version = 2")
+        if version in {1, 2}:
+            columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")}
+            for name, definition in (
+                ("adapter_id", "TEXT NOT NULL DEFAULT 'legacy-unbound'"),
+                ("adapter_version", "TEXT NOT NULL DEFAULT 'legacy-unbound'"),
+                ("capability_version", "TEXT NOT NULL DEFAULT 'legacy-unbound'"),
+                ("capability_risk_level", "TEXT NOT NULL DEFAULT 'critical'"),
+            ):
+                if name not in columns:
+                    self._connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+        self._connection.execute("PRAGMA user_version = 3")
 
     @staticmethod
     def _validate_uuid(value: str, field: str) -> str:
@@ -220,6 +238,10 @@ class JobStore:
             job_id=row["job_id"],
             engagement_id=row["engagement_id"],
             capability_id=row["capability_id"],
+            adapter_id=row["adapter_id"],
+            adapter_version=row["adapter_version"],
+            capability_version=row["capability_version"],
+            capability_risk_level=RiskLevel(row["capability_risk_level"]),
             requested_by=row["requested_by"],
             status=JobStatus(row["status"]),
             request_digest=row["request_digest"],
@@ -245,6 +267,10 @@ class JobStore:
         *,
         engagement_id: str,
         capability_id: str,
+        adapter_id: str,
+        adapter_version: str,
+        capability_version: str,
+        capability_risk_level: RiskLevel,
         requested_by: str,
         request_digest: str,
         budget: ResourceBudget,
@@ -257,8 +283,10 @@ class JobStore:
         request_digest = request_digest.lower()
         if not isinstance(budget, ResourceBudget):
             raise TypeError("budget must be a ResourceBudget.")
-        if not isinstance(capability_id, str) or not capability_id.strip() or not isinstance(requested_by, str) or not requested_by.strip():
-            raise ValueError("capability_id and requested_by are required.")
+        if any(not isinstance(value, str) or not value.strip() for value in (capability_id, adapter_id, adapter_version, capability_version, requested_by)):
+            raise ValueError("Capability, adapter, version and actor identifiers are required.")
+        if not isinstance(capability_risk_level, RiskLevel):
+            raise TypeError("capability_risk_level must be a RiskLevel.")
         if idempotency_key is not None and (
             not isinstance(idempotency_key, str)
             or not idempotency_key.strip()
@@ -279,6 +307,10 @@ class JobStore:
                         if (
                             existing["request_digest"] != request_digest
                             or existing["capability_id"] != capability_id
+                            or existing["adapter_id"] != adapter_id
+                            or existing["adapter_version"] != adapter_version
+                            or existing["capability_version"] != capability_version
+                            or existing["capability_risk_level"] != capability_risk_level.value
                             or existing["requested_by"] != requested_by
                             or existing["timeout_seconds"] != budget.timeout_seconds
                             or existing["max_operations"] != budget.max_operations
@@ -293,14 +325,16 @@ class JobStore:
 
                 self._connection.execute(
                     """INSERT INTO jobs (
-                        job_id, engagement_id, capability_id, requested_by, status,
+                        job_id, engagement_id, capability_id, adapter_id, adapter_version,
+                        capability_version, capability_risk_level, requested_by, status,
                         request_digest, timeout_seconds, max_operations,
                         max_output_bytes, max_concurrency, cancel_requested,
                         policy_decision_id, approval_id, policy_version, policy_expires_at,
                         created_at, updated_at, finished_at, idempotency_key
-                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
                     (
-                        job_id, engagement_id, capability_id, requested_by,
+                        job_id, engagement_id, capability_id, adapter_id, adapter_version,
+                        capability_version, capability_risk_level.value, requested_by,
                         request_digest, budget.timeout_seconds, budget.max_operations,
                         budget.max_output_bytes, budget.max_concurrency, now, now,
                         idempotency_key,
@@ -371,6 +405,10 @@ class JobStore:
             job_id=row["job_id"],
             engagement_id=row["engagement_id"],
             capability_id=row["capability_id"],
+            adapter_id=row["adapter_id"],
+            adapter_version=row["adapter_version"],
+            capability_version=row["capability_version"],
+            capability_risk_level=RiskLevel(row["capability_risk_level"]),
             request_digest=row["request_digest"],
             budget=ResourceBudget(
                 timeout_seconds=row["timeout_seconds"],
