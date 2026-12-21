@@ -90,7 +90,7 @@ class WorkerDispatcher:
         verified: VerifiedWorker | None = None
         worker_finished = False
         try:
-            if not self._host_limits.permits(spec.limits):
+            if not self._host_limits.permits(spec.limits, spec.budget):
                 raise WorkerDispatchError(
                     "Worker resource request exceeds the configured host ceiling."
                 )
