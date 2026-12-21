@@ -547,6 +547,7 @@ class EngagementStore:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._member(engagement_id, actor)
                 self._event(engagement_id, actor, event_type, {"payload_digest": payload_digest})
                 self._db.commit()
             except Exception:
