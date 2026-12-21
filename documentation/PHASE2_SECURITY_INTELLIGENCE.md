@@ -211,9 +211,10 @@ score rather than increasing it.
 
 ### Risk benchmark evaluation and quality-aware triage
 
-- Evaluate ordinal priority bands against caller-labeled benchmark cases using
-  band accuracy, mean absolute band error, signed band bias, and a confusion
-  matrix. Duplicate/empty datasets are rejected.
+- Accept bounded offline JSON benchmark datasets and evaluate ordinal
+  priority bands against caller-labeled cases using band accuracy, mean
+  absolute band error, signed band bias, and a confusion matrix.
+  Duplicate/empty datasets and malformed labels are rejected.
 - Benchmark labels use the same five score bands as the priority heuristic: informational (0), low (1–34), moderate (35–59), high (60–79), and critical (80–100). Mean absolute/signed errors are measured in ordinal band steps.
 - Do not interpret the priority score as a probability; benchmark evaluation
   does not auto-tune weights or claim statistical calibration without a
