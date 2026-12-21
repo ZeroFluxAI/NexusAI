@@ -1,0 +1,32 @@
+# Runtime
+
+The runtime package defines the isolated-worker contract and coordinates a
+single job through a trusted, injected supervisor.
+
+## Current components
+
+- `contracts.py`: immutable worker launch specification, resource limits,
+  filesystem mounts, resolved-IP egress policy, supervisor protocol,
+  isolation attestation, and bounded result envelope.
+- `dispatch_gate.py`: fail-closed dormant provisioning, one-time challenge
+  verification, policy-lease rechecks, and explicit start gate.
+- `dispatcher.py`: lifecycle coordination for prepare, attest, start, wait,
+  result validation, confirmed stop on lifecycle errors, and durable terminal
+  job-state updates.
+
+## Critical deployment boundary
+
+No Docker, Podman, subprocess, remote worker, firewall or egress-proxy
+implementation is included. A concrete supervisor must enforce controls at
+the OS/container/hypervisor boundary and cryptographically verify attestations.
+The Python protocol is not proof of isolation.
+
+The dispatcher requires a job already moved to RUNNING through the
+policy-bound coordinator. It derives dispatch authorization from the durable
+job record; it does not accept authorization from AI output. The supervisor
+must poll the supplied execution guard during execution, enforce hard resource
+and output limits, and confirm process-tree termination.
+
+The runtime does not enable any upstream security tool. Pentest-AI remains
+disabled until the user explicitly accepts its AUP and a concrete supervisor
+passes security review. No production readiness or runtime-test claim is made.
