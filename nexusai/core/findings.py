@@ -51,8 +51,10 @@ class FindingValidation:
     notes: str = ""
 
     def __post_init__(self) -> None:
-        if not self.method.strip() or not self.validator.strip():
-            raise ValueError("Validation method and validator are required.")
+        if not isinstance(self.method, str) or not self.method.strip():
+            raise ValueError("Validation method is required.")
+        if not isinstance(self.validator, str) or not self.validator.strip():
+            raise ValueError("Validator identity is required.")
         if not isinstance(self.validator_kind, ValidatorKind):
             raise TypeError("validator_kind must be a ValidatorKind.")
         if not isinstance(self.result, ValidationResult):
@@ -65,8 +67,21 @@ class FindingValidation:
         normalized = tuple(str(uuid.UUID(item)) for item in self.evidence_ids)
         if len(set(normalized)) != len(normalized):
             raise ValueError("Validation evidence references must be unique.")
-        if len(self.notes) > 4000:
-            raise ValueError("Validation notes exceed the 4000-character limit.")
+        if not isinstance(self.notes, str) or len(self.notes) > 4000:
+            raise ValueError("Validation notes must be at most 4000 characters.")
+
+
+@dataclass(frozen=True, slots=True)
+class FindingTransitionEvent:
+    event_id: str
+    finding_id: str
+    from_status: FindingStatus
+    to_status: FindingStatus
+    actor: str
+    occurred_at: str
+    reason_digest: str
+    validation_digest: str | None
+    event_digest: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +97,7 @@ class FindingRecord:
     created_at: str
     updated_at: str
     validation: FindingValidation | None = None
+    history: tuple[FindingTransitionEvent, ...] = ()
 
     def __post_init__(self) -> None:
         for field, value in (
@@ -90,7 +106,7 @@ class FindingRecord:
         ):
             if str(uuid.UUID(value)) != value:
                 raise ValueError(f"{field} must be a canonical UUID.")
-        if not self.title.strip() or len(self.title) > 300:
+        if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 300:
             raise ValueError("Finding title must be 1-300 characters.")
         if not isinstance(self.status, FindingStatus):
             raise TypeError("status must be a FindingStatus.")
@@ -99,15 +115,22 @@ class FindingRecord:
         for value in (self.created_at, self.updated_at):
             if datetime.fromisoformat(value).tzinfo is None:
                 raise ValueError("Finding timestamps must include a timezone.")
+        normalized_observations = tuple(str(uuid.UUID(item)) for item in self.observation_ids)
+        normalized_evidence = tuple(str(uuid.UUID(item)) for item in self.evidence_ids)
+        if len(set(normalized_observations)) != len(normalized_observations):
+            raise ValueError("Observation IDs must be unique.")
+        if len(set(normalized_evidence)) != len(normalized_evidence):
+            raise ValueError("Evidence IDs must be unique.")
+        if self.status == FindingStatus.OBSERVED and not self.observation_ids:
+            raise ValueError("Observed findings require at least one observation.")
         if self.status == FindingStatus.VALIDATED:
             if self.validation is None or self.validation.result != ValidationResult.CONFIRMED:
                 raise ValueError("Validated findings require a confirmed validation record.")
-            if not self.evidence_ids:
-                raise ValueError("Validated findings require evidence.")
-        if len(set(self.observation_ids)) != len(self.observation_ids):
-            raise ValueError("Observation IDs must be unique.")
-        if len(set(self.evidence_ids)) != len(self.evidence_ids):
-            raise ValueError("Evidence IDs must be unique.")
+            if not self.evidence_ids or not set(self.validation.evidence_ids).issubset(self.evidence_ids):
+                raise ValueError("Validated findings require all validation evidence to be linked.")
+        if self.status == FindingStatus.REJECTED:
+            if self.validation is None or self.validation.result == ValidationResult.CONFIRMED:
+                raise ValueError("Rejected findings require a non-confirming validation record.")
 
 
 _ALLOWED_TRANSITIONS = {
@@ -125,6 +148,50 @@ _ALLOWED_TRANSITIONS = {
 }
 
 
+def _transition_event(
+    finding: FindingRecord,
+    new_status: FindingStatus,
+    *,
+    actor: str,
+    reason: str,
+    occurred_at: str,
+    validation: FindingValidation | None,
+) -> FindingTransitionEvent:
+    validation_digest = None
+    if validation is not None:
+        validation_digest = sha256_digest({
+            "method": validation.method,
+            "validator": validation.validator,
+            "validator_kind": validation.validator_kind.value,
+            "validated_at": validation.validated_at,
+            "result": validation.result.value,
+            "evidence_ids": list(validation.evidence_ids),
+        })
+    event_id = str(uuid.uuid4())
+    reason_digest = sha256_digest({"reason": reason})
+    digest_fields = {
+        "event_id": event_id,
+        "finding_id": finding.finding_id,
+        "from_status": finding.status.value,
+        "to_status": new_status.value,
+        "actor": actor,
+        "occurred_at": occurred_at,
+        "reason_digest": reason_digest,
+        "validation_digest": validation_digest,
+    }
+    return FindingTransitionEvent(
+        event_id=event_id,
+        finding_id=finding.finding_id,
+        from_status=finding.status,
+        to_status=new_status,
+        actor=actor,
+        occurred_at=occurred_at,
+        reason_digest=reason_digest,
+        validation_digest=validation_digest,
+        event_digest=sha256_digest(digest_fields),
+    )
+
+
 def transition_finding(
     finding: FindingRecord,
     new_status: FindingStatus,
@@ -135,7 +202,7 @@ def transition_finding(
     observation_ids: tuple[str, ...] = (),
     evidence_catalog: EvidenceCatalog | None = None,
 ) -> FindingRecord:
-    """Apply a documented transition; models cannot act as validators."""
+    """Apply a documented transition; model output cannot act as a validator."""
     if not isinstance(new_status, FindingStatus):
         raise TypeError("new_status must be a FindingStatus.")
     if not isinstance(actor, str) or not actor.strip():
@@ -148,10 +215,17 @@ def transition_finding(
         )
 
     now = datetime.now(timezone.utc).isoformat()
+    event = _transition_event(
+        finding, new_status, actor=actor, reason=reason,
+        occurred_at=now, validation=validation,
+    )
+    history = finding.history + (event,)
+
     if new_status == FindingStatus.OBSERVED:
         if not observation_ids:
             raise ValueError("Observed findings require at least one observation.")
-        merged_observations = tuple(sorted(set(finding.observation_ids) | set(observation_ids)))
+        normalized = tuple(str(uuid.UUID(item)) for item in observation_ids)
+        merged_observations = tuple(sorted(set(finding.observation_ids) | set(normalized)))
         return FindingRecord(
             finding_id=finding.finding_id,
             engagement_id=finding.engagement_id,
@@ -164,6 +238,7 @@ def transition_finding(
             created_at=finding.created_at,
             updated_at=now,
             validation=None,
+            history=history,
         )
 
     if new_status in {FindingStatus.VALIDATED, FindingStatus.REJECTED}:
@@ -196,6 +271,7 @@ def transition_finding(
             created_at=finding.created_at,
             updated_at=now,
             validation=validation,
+            history=history,
         )
 
     if new_status == FindingStatus.CANDIDATE:
@@ -212,6 +288,7 @@ def transition_finding(
             created_at=finding.created_at,
             updated_at=now,
             validation=None,
+            history=history,
         )
 
     raise ValueError("Unsupported finding transition.")
