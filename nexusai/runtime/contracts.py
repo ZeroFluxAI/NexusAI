@@ -90,6 +90,8 @@ class NetworkEgressPolicy:
             self.redirect_revalidation_required, self.destination_pinning_required,
         )):
             raise WorkerContractError("Network policy flags must be booleans.")
+        if self.allow_dns or self.allow_control_plane:
+            raise WorkerContractError("Workers receive resolved IP allowlists only; DNS and control-plane egress stay disabled.")
         if not self.redirect_revalidation_required or not self.destination_pinning_required:
             raise WorkerContractError("Redirect revalidation and destination pinning are mandatory.")
 
