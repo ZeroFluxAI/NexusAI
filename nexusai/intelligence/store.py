@@ -191,6 +191,53 @@ class SQLiteFindingStore:
             ).fetchone()
         return None if row is None else _record(row)
 
+    def get_finding_by_fingerprint(self, fingerprint: str) -> FindingRecord | None:
+        if not isinstance(fingerprint, str) or not fingerprint.strip():
+            raise ValueError("fingerprint must be a non-empty string.")
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM findings WHERE fingerprint = ?", (fingerprint,)
+            ).fetchone()
+        return None if row is None else _record(row)
+
+    def append_evidence(
+        self, finding_id: str, evidence_ids: tuple[str, ...]
+    ) -> FindingRecord:
+        """Append new evidence references without deleting or changing lifecycle state."""
+        if not isinstance(finding_id, str) or not finding_id.strip():
+            raise ValueError("finding_id must be a non-empty string.")
+        additions = json.loads(_json_tuple(evidence_ids))
+        with self._lock:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                row = self._connection.execute(
+                    "SELECT evidence_json FROM findings WHERE finding_id = ?",
+                    (finding_id,),
+                ).fetchone()
+                if row is None:
+                    raise ValueError("Finding does not exist.")
+                try:
+                    existing = json.loads(row["evidence_json"])
+                except (TypeError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("Stored finding evidence JSON is corrupt.") from exc
+                if not isinstance(existing, list) or any(not isinstance(x, str) for x in existing):
+                    raise RuntimeError("Stored finding evidence JSON has an invalid shape.")
+                merged = list(dict.fromkeys(existing + additions))
+                if len(merged) > 10_000:
+                    raise ValueError("Finding evidence exceeds 10000 unique references.")
+                self._connection.execute(
+                    "UPDATE findings SET evidence_json = ? WHERE finding_id = ?",
+                    (json.dumps(merged, separators=(",", ":"), ensure_ascii=False), finding_id),
+                )
+                self._connection.execute("COMMIT")
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+        record = self.get_finding(finding_id)
+        assert record is not None
+        return record
+
     def list_findings(self, *, status: FindingStatus | None = None, limit: int = 100) -> tuple[FindingRecord, ...]:
         if type(limit) is not int or not 1 <= limit <= 10_000:
             raise ValueError("limit must be an integer from 1 to 10000.")
