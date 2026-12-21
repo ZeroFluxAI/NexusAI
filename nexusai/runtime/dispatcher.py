@@ -218,6 +218,18 @@ class WorkerDispatcher:
                     )
                 except Exception as exc:
                     observation_error = type(exc).__name__
+                    try:
+                        self._coordinator.record_runtime_event(
+                            spec.job_id,
+                            "worker.observation_link_failed",
+                            actor=self._actor,
+                            payload_digest=sha256_digest({
+                                "error_type": observation_error,
+                                "evidence_id": evidence.evidence_id,
+                            }),
+                        )
+                    except Exception:
+                        observation_error = "ObservationLinkAndAuditFailed"
             return DispatchOutcome(
                 result=result,
                 job_status=final.status,
