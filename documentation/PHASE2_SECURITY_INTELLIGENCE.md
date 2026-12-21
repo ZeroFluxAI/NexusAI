@@ -399,9 +399,15 @@ or remediate resources.
 
 - CI runs the Python test matrix on 3.11, 3.12, and 3.13.
 - Ruff checks intelligence modules, intelligence tests, and offline integration tests.
-- Bandit runs high-severity static security checks over the intelligence package.
+- Bandit runs high-severity static security checks over the complete `nexusai` application package.
+- CI audits the installed Python dependency environment with `pip-audit`.
+- Persistent SQLite database files are created/restricted to owner-only mode (0600) on POSIX and symlink database paths are rejected. This is file-permission hardening, not database encryption; deployments must protect database files, WAL/SHM files, backups, and host accounts accordingly.
 - API client tests use mocked HTTP and a loopback-only local server, including
   redirect blocking; no live API credentials or external services are required.
+
+## Storage confidentiality boundary
+
+The finding and evidence metadata SQLite catalogs are not encrypted by this application. POSIX database files are restricted to mode 0600, but this does not protect against privileged users, compromised accounts, unprotected backups, filesystem snapshots, or all platform-specific ACL configurations. Evidence blob storage is separately required to declare encryption-at-rest and access-control capabilities; the interface does not itself prove that a deployment backend implements them. Production deployments must use encrypted storage/volumes and protected backups, and must verify effective ACLs and restore procedures.
 
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
