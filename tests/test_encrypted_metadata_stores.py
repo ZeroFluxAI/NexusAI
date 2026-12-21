@@ -68,3 +68,23 @@ def test_wrong_key_does_not_open_any_encrypted_metadata_store(tmp_path):
         assert "authenticated" in str(exc).lower()
     else:
         raise AssertionError("Wrong database key must fail closed.")
+
+
+
+def test_production_mode_refuses_plaintext_store_creation(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUSAI_REQUIRE_ENCRYPTED_DB", "1")
+    constructors = (
+        (SQLiteFindingStore, "findings.db"),
+        (EvidenceCatalog, "evidence.db"),
+        (JobStore, "jobs.db"),
+        (EngagementStore, "engagements.db"),
+    )
+    for constructor, filename in constructors:
+        path = tmp_path / filename
+        try:
+            constructor(path)
+        except ValueError as exc:
+            assert "encryption is mandatory" in str(exc)
+        else:
+            raise AssertionError(f"{constructor.__name__} must fail closed without a database key.")
+        assert not path.exists()
