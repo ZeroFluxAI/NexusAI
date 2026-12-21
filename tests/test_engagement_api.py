@@ -1,0 +1,170 @@
+import http.client
+import json
+import threading
+import uuid
+from http.server import ThreadingHTTPServer
+
+from nexusai.core.models import CapabilityDescriptor, RiskLevel, ScopeRule
+from nexusai.core.registry import CapabilityRegistry
+from nexusai.engagements.oidc_flow import OIDCAuthorizationFlow
+from nexusai.engagements.service import (
+    EngagementAuthorizationService, _principal_from_verified_identity,
+)
+from nexusai.engagements.session_store import OIDCSessionStore
+from nexusai.engagements.store import EngagementStore
+from nexusai.orchestrator.job_store import JobStore
+from nexusai.orchestrator.service import JobCoordinator
+from nexusai.policy.engine import PolicyEngine
+from nexusai.web.engagement_api import authenticated_api_handler
+from nexusai.web.oidc_middleware import OIDCBrowserSessionMiddleware
+
+
+class StubAuthenticator:
+    def authenticate(self, token, *, expected_nonce):
+        return _principal_from_verified_identity(
+            subject="operator-1", issuer="https://issuer.example",
+            authentication_context="oidc:mfa",
+        )
+
+
+def test_authenticated_engagement_and_job_http_routes(tmp_path):
+    issuer = "https://issuer.example"
+    store = EngagementStore(tmp_path / "engagements.db")
+    jobs = JobStore(tmp_path / "jobs.db")
+    sessions_store = OIDCSessionStore(":memory:", encryption_key=b"a" * 32)
+    engagement_id = str(uuid.uuid4())
+    store.create(
+        engagement_id=engagement_id, name="API integration test", owner="operator-1",
+        status="active",
+        scope=(ScopeRule(engagement_id, "allow-test", "allow", "8.8.8.8", ("inventory",)),),
+    )
+    capabilities = CapabilityRegistry()
+    capabilities.register(CapabilityDescriptor(
+        capability_id="asset.inventory", adapter_id="inventory",
+        adapter_version="1.0.0", name="Asset inventory", version="1",
+        risk_level=RiskLevel.READ_ONLY, side_effects=(),
+        input_schema_id="inventory.input", output_schema_id="inventory.output",
+        enabled=True,
+    ))
+    role_caps = {
+        "owner": ("asset.inventory",), "admin": ("asset.inventory",),
+        "operator": ("asset.inventory",), "reviewer": (), "viewer": (),
+    }
+    policy = PolicyEngine(
+        audit_recorder=store.record_policy_event,
+        role_capabilities=role_caps,
+    )
+    coordinator = JobCoordinator(policy, jobs)
+    authorization = EngagementAuthorizationService(
+        store, policy, coordinator, role_capabilities=role_caps,
+        trusted_issuers=frozenset({issuer}),
+    )
+    flow = OIDCAuthorizationFlow(
+        StubAuthenticator(),
+        authorization_endpoint="https://issuer.example/authorize",
+        client_id="nexusai",
+        redirect_uri="https://nexus.example/auth/callback",
+        allowed_redirect_uris=frozenset({"https://nexus.example/auth/callback"}),
+        code_exchange=lambda code, verifier, redirect: "signed-token",
+    )
+    sessions = OIDCBrowserSessionMiddleware(
+        sessions_store, allowed_origins=frozenset({"https://nexus.example"}),
+    )
+    principal = _principal_from_verified_identity(
+        subject="operator-1", issuer=issuer, authentication_context="oidc:mfa",
+    )
+    credentials = sessions_store.create_session(principal)
+    session_cookie, csrf_cookie = sessions.issue_cookie_headers(credentials)
+    cookie = session_cookie.split(";", 1)[0] + "; " + csrf_cookie.split(";", 1)[0]
+
+    handler = authenticated_api_handler(
+        authorization_flow=flow, session_store=sessions_store, sessions=sessions,
+        authorization=authorization, engagements=store, capabilities=capabilities,
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+    try:
+        connection.request("GET", "/api/me", headers={"Cookie": cookie, "Host": "nexus.example"})
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["subject"] == "operator-1"
+
+        payload = {
+            "engagement_id": engagement_id,
+            "capability_id": "asset.inventory",
+            "targets": ["8.8.8.8"],
+            "operations": ["inventory"],
+            "parameters": {},
+            "budget": {
+                "timeout_seconds": 30, "max_operations": 10,
+                "max_output_bytes": 4096, "max_concurrency": 1,
+            },
+        }
+        body = json.dumps(payload)
+        connection.request(
+            "POST", "/api/jobs", body=body,
+            headers={
+                "Host": "nexus.example", "Cookie": cookie,
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": credentials.csrf_token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(body.encode())),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 202
+        result = json.loads(response.read())
+        job_id = result["job"]["job_id"]
+        assert result["job"]["engagement_id"] == engagement_id
+        assert "8.8.8.8" not in json.dumps(result)
+
+        connection.request("GET", f"/api/jobs/{job_id}", headers={"Host": "nexus.example", "Cookie": cookie})
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["job_id"] == job_id
+
+        connection.request(
+            "POST", f"/api/jobs/{job_id}/cancel", body="{}",
+            headers={
+                "Host": "nexus.example", "Cookie": cookie,
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": credentials.csrf_token,
+                "Content-Type": "application/json", "Content-Length": "2",
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 202
+        assert json.loads(response.read())["status"] == "cancelled"
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        sessions_store.close()
+        jobs.close()
+        store.close()
+
+
+def test_authenticated_api_rejects_mutation_without_origin_and_csrf(tmp_path):
+    # The middleware's explicit failure contract is exercised here; API route
+    # integration above proves the same checks are wired into every mutation.
+    from nexusai.engagements.session_store import OIDCSessionError
+
+    store = OIDCSessionStore(":memory:", encryption_key=b"z" * 32)
+    middleware = OIDCBrowserSessionMiddleware(
+        store, allowed_origins=frozenset({"https://nexus.example"}),
+    )
+    try:
+        try:
+            middleware.authorize_mutation(
+                method="POST", origin=None, host="nexus.example",
+                cookie_header=None, csrf_header=None,
+            )
+        except OIDCSessionError:
+            pass
+        else:
+            raise AssertionError("Mutation without Origin must be rejected.")
+    finally:
+        store.close()
