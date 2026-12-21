@@ -1,6 +1,5 @@
 """Local SQLite file permission hardening helpers."""
 from __future__ import annotations
-from __future__ import annotations
 
 import os
 from pathlib import Path
@@ -8,7 +7,7 @@ import sqlite3
 import stat
 
 
-def prepare_private_sqlite_path(value: str | Path) -> str:
+def prepare_private_sqlite_path(value: str | Path, *, encrypted: bool = False) -> str:
     """Create/secure a local database file before SQLite opens it.
 
     On POSIX systems the database is restricted to the current user (0600).
@@ -17,6 +16,14 @@ def prepare_private_sqlite_path(value: str | Path) -> str:
     chmod alone is not treated as an ACL security boundary there.
     """
     path = Path(value).expanduser()
+    encryption_required = (
+        os.environ.get("NEXUSAI_REQUIRE_ENCRYPTED_DB") == "1"
+        or os.environ.get("NEXUSAI_ENV", "").strip().lower() == "production"
+    )
+    if str(path) != ":memory:" and encryption_required and encrypted is not True:
+        raise ValueError("Persistent metadata encryption is mandatory; refusing to create a plaintext database file.")
+    if type(encrypted) is not bool:
+        raise TypeError("encrypted must be a boolean.")
     if path.is_symlink():
         raise ValueError("SQLite database path must not be a symbolic link.")
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
