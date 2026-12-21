@@ -516,3 +516,18 @@ resolve its active key through a deployment key provider. Operators must retain
 the old root and key until the new root is fully verified and the application
 configuration has been switched; this is a staged migration, not an automatic
 multi-store transaction.
+
+
+## OIDC/JWT parser and key-rotation performance
+
+OIDC ID-token compact header and claims segments are now pre-parsed with strict
+UTF-8 JSON handling before signature verification; duplicate keys and
+non-standard numeric constants are rejected, and unsupported JOSE header
+parameters are not accepted. Issuer JWKS are cached with a bounded configurable
+TTL (default five minutes), protected by a lock, and refreshed once for an
+unknown key ID with a 30-second forced-refresh cooldown to support normal key
+rotation without allowing unbounded refresh amplification. Token endpoint
+responses require exactly one JSON Content-Type and strict JSON parsing.
+Confidential OIDC clients can use HTTP Basic client authentication so secrets
+are not sent in the form body; the deployment must source those secrets from
+its vault.
