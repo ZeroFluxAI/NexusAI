@@ -105,7 +105,8 @@ class SQLiteFindingStore:
                     updated_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS lifecycle_events (
-                    event_id TEXT PRIMARY KEY,
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT NOT NULL UNIQUE,
                     finding_id TEXT NOT NULL REFERENCES findings(finding_id),
                     from_status TEXT NOT NULL,
                     to_status TEXT NOT NULL,
@@ -117,7 +118,7 @@ class SQLiteFindingStore:
                 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status);
                 CREATE INDEX IF NOT EXISTS idx_findings_asset ON findings(asset_key);
                 CREATE INDEX IF NOT EXISTS idx_events_finding_time
-                    ON lifecycle_events(finding_id, occurred_at, rowid);
+                    ON lifecycle_events(finding_id, sequence);
             """)
             rows = self._connection.execute("SELECT version FROM schema_meta").fetchall()
             if not rows:
@@ -215,7 +216,7 @@ class SQLiteFindingStore:
                     raise ValueError("Event from_status does not match the stored finding status.")
                 existing_rows = self._connection.execute(
                     """SELECT event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json
-                    FROM lifecycle_events WHERE finding_id=? ORDER BY occurred_at,event_id""",
+                    FROM lifecycle_events WHERE finding_id=? ORDER BY sequence""",
                     (event.finding_id,),
                 ).fetchall()
                 events = tuple(self._decode_event(item) for item in existing_rows) + (event,)
