@@ -136,10 +136,11 @@ documented source/security/licence gates. Pentest-AI's AUP has not been accepted
 ## Validation status
 - Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
   3.13.
-- Phase 2 commit `38e5564566b30186077d0156cb5b80adfa1de7d2` passed all four CI
-  jobs (Python 3.11, 3.12, 3.13, and Ruff); Python 3.11 reported 223 passing
-  tests: https://github.com/ZeroFluxAI/NexusAI/actions/runs/50794374775.
-- Later commits add further input validation and documentation; their CI must
+- Phase 2 commit `e5a722a03b758e4a29f46e426f892993467f83e8` passed all five CI
+  jobs (Python 3.11, 3.12, 3.13, Ruff, and Bandit high-severity static checks);
+  Python 3.12 reported 228 passing tests:
+  https://github.com/ZeroFluxAI/NexusAI/actions/runs/50794959292.
+- Later commits add SharpHound ZIP support and documentation; their CI must
   pass before the current branch head is considered verified.
 - Offline integration tests use synthetic fixtures and mocked HTTP. No live
   DefectDojo/Faraday credentials were supplied, no external scanner has been
