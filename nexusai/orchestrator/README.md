@@ -3,12 +3,15 @@
 The current orchestration layer contains an explicit job state-transition table and a SQLite-backed job metadata store.
 
 The job store:
-- Persists job identity, status, request digest, resource budgets, cancellation flag, and timestamps.
+- Persists job identity, status, request digest, resource budgets, cancellation flag, policy decision ID/version/expiry, and timestamps.
 - Does not persist raw request bodies, credentials, or scanner output.
 - Supports engagement-scoped idempotency keys.
 - Applies state transitions transactionally and rejects invalid transitions.
-- Records state changes in a hash-chained event table within the same SQLite transaction.
-- Supports cooperative cancellation requests for running jobs.
+- Prevents generic status updates from setting jobs to authorized or running.
+- Requires a successful, unexpired policy decision with an exact matching request digest before authorization.
+- Requires the same policy version and an unexpired policy lease before starting a job.
+- Supports cooperative cancellation and periodic execution-guard checks for running jobs.
+- Records state changes in a hash-chained event table in the same SQLite transaction.
 - Exposes audit-chain verification for the stored event sequence.
 
-The store is a single-process SQLite primitive, not a distributed scheduler. It does not claim jobs across workers, launch adapters, enforce execution timeouts, or guarantee that a running external process has stopped after cancellation is requested. The adapter runtime must poll cancellation and report confirmed termination. Database directory permissions and backups remain deployment responsibilities.
+The store is a single-process SQLite primitive, not a distributed scheduler. It does not claim jobs across workers, launch adapters, enforce process-level timeouts, or guarantee that a running external process has stopped after cancellation is requested. The adapter runtime must poll the execution guard/cancellation state and report confirmed termination. Database directory permissions and backups remain deployment responsibilities.

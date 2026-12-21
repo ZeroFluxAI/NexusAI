@@ -1,0 +1,19 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/job-event.schema.json",
+  "title":"NexusAI Job Event","type":"object","additionalProperties":false,
+  "required":["sequence","event_id","engagement_id","job_id","event_type","actor","occurred_at","correlation_id","payload_digest","previous_event_digest","event_digest"],
+  "properties":{
+    "sequence":{"type":"integer","minimum":1},
+    "event_id":{"type":"string","format":"uuid"},
+    "engagement_id":{"type":"string","format":"uuid"},
+    "job_id":{"type":"string","format":"uuid"},
+    "event_type":{"type":"string","minLength":1,"maxLength":128},
+    "actor":{"type":"string","minLength":1,"maxLength":128},
+    "occurred_at":{"type":"string","format":"date-time"},
+    "correlation_id":{"type":"string","minLength":1,"maxLength":128},
+    "payload_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "previous_event_digest":{"type":["string","null"],"pattern":"^[a-f0-9]{64}$"},
+    "event_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+  }
+}
