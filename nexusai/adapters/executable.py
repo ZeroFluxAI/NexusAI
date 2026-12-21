@@ -130,13 +130,18 @@ def _domain_flag(flag: str, *extra: str):
     return build
 
 
+def _nmap(data: Mapping[str, object]):
+    target = _target(data["target"])
+    if "ports" in data:
+        return (("-n", "-Pn", "-sV", "-p", _ports(data["ports"]), "-oX", "-", target), "xml")
+    return (("-n", "-Pn", "-sV", "--top-ports", "1000", "-oX", "-", target), "xml")
+
+
 def _builders() -> dict[str, ToolCommandPolicy]:
     policies: dict[str, ToolCommandPolicy] = {}
     def add(tool: str, binary: str, builder, required=("target",), optional=()):
         policies[tool] = ToolCommandPolicy(binary, builder, frozenset(required), frozenset(optional))
-    add("nmap", "/usr/bin/nmap", lambda d: (
-        ("-n", "-Pn", "-sV", "-p", _ports(d.get("ports", "top-1000")), "-oX", "-", _target(d["target"])), "xml"
-    ), optional=("ports",))
+    add("nmap", "/usr/bin/nmap", _nmap, optional=("ports",))
     add("amass", "/usr/local/bin/amass", lambda d: (("enum", "-d", _target(d["target"]), "-json", "-"), "jsonl"))
     add("subfinder", "/usr/local/bin/subfinder", lambda d: (("-d", _target(d["target"]), "-json", "-o", "/output/dnsx.jsonl"), "jsonl"))
     add("httpx", "/usr/local/bin/httpx", lambda d: (("-u", _url(d["url"]), "-json", "-silent", "-o", "/output/httpx.jsonl"), "jsonl"), required=("url",))
