@@ -155,9 +155,11 @@ class EngagementAuthorizationService:
             not isinstance(rule, ScopeRule) for rule in scope
         ):
             raise ValueError("scope must be a non-empty tuple of ScopeRule values.")
-        engagement_id = engagement_id or str(uuid4())
-        if any(rule.engagement_id != engagement_id for rule in scope):
+        if engagement_id is None:
+            engagement_id = str(uuid4())
             scope = tuple(replace(rule, engagement_id=engagement_id) for rule in scope)
+        elif any(rule.engagement_id != engagement_id for rule in scope):
+            raise ValueError("Every initial scope rule must reference the new engagement ID.")
         return self._store.create(
             name=name, owner=principal.subject, scope=scope,
             engagement_id=engagement_id, status=status,
