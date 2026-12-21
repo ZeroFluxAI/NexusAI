@@ -630,12 +630,26 @@ class PodmanWorkerSupervisor:
             if result.returncode != 0:
                 state, worker_id, digest = "unknown", None, None
             else:
-                data = json.loads(result.stdout)
-                if isinstance(data, list):
-                    data = data[0] if len(data) == 1 else {}
-                running = bool((data.get("State") or {}).get("Running"))
-                state = "running" if running else "stopped"
-                worker_id, digest = row["worker_id"], row["spec_digest"]
+                try:
+                    data = json.loads(result.stdout)
+                    if isinstance(data, list):
+                        data = data[0] if len(data) == 1 else {}
+                    config = data.get("Config") or {}
+                    labels = config.get("Labels") or {}
+                    runtime_state = data.get("State")
+                    running = runtime_state.get("Running") if isinstance(runtime_state, dict) else None
+                    identity_matches = (
+                        labels.get("nexusai.job_id") == job_id
+                        and labels.get("nexusai.worker_id") == row["worker_id"]
+                        and labels.get("nexusai.spec_digest") == row["spec_digest"]
+                    )
+                    if not identity_matches or type(running) is not bool:
+                        state, worker_id, digest = "unknown", None, None
+                    else:
+                        state = "running" if running else "stopped"
+                        worker_id, digest = row["worker_id"], row["spec_digest"]
+                except (ValueError, TypeError, AttributeError):
+                    state, worker_id, digest = "unknown", None, None
         payload = self._snapshot_payload(job_id, state, inspected, worker_id, digest)
         signature = hmac.new(self._key, payload, hashlib.sha256).hexdigest()
         return WorkerRecoverySnapshot(
