@@ -50,6 +50,20 @@ def test_imports_threats_and_preserves_mitigated_state():
     assert second.active is False
 
 
+def test_supports_treatment_outcomes_na_and_tba_severity():
+    document = model()
+    threats = document["detail"]["diagrams"][0]["diagramJson"]["cells"][0]["threats"]
+    threats[0]["status"] = "Accepted"
+    threats[0]["severity"] = "TBA"
+    threats[1]["status"] = "N/A"
+    imported = parse_threat_dragon_json(json.dumps(document))
+    assert imported[0].status == "accepted"
+    assert imported[0].active is False
+    assert imported[0].severity == "info"
+    assert imported[1].status == "n/a"
+    assert imported[1].active is False
+
+
 def test_accepts_direct_cells_shape_and_empty_diagrams():
     document = model()
     diagram = document["detail"]["diagrams"][0]
