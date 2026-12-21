@@ -346,7 +346,7 @@ def encrypt_plaintext_sqlite_database(
         verified.close()
         if temporary.read_bytes().startswith(b"SQLite format 3"):
             raise EncryptedDatabaseError("Migration produced a plaintext SQLite header.")
-        os.replace(temporary, target)
+        _publish_new_file(temporary, target)
         if os.name == "posix":
             os.chmod(target, 0o600)
         _fsync_path(target)
