@@ -21,14 +21,14 @@ def test_okta_system_log_import_minimizes_identity_pii_and_hashes_ip():
         "outcome": {"result": "SUCCESS"},
         "target": [],
     }
-    signals = parse_okta_system_log_jsonl(json.dumps(event))
+    signals = parse_okta_system_log_jsonl(json.dumps(event), pseudonymization_key=b"K" * 32)
     assert len(signals) == 1
     signal = signals[0]
     assert signal.asset_key == "okta:user:00u123"
     assert "person@example.org" not in signal.summary
     assert "Sensitive Person" not in str(signal.attributes)
     attrs = dict(signal.attributes)
-    assert attrs["source_ip_sha256"] != "192.0.2.44"
+    assert attrs["source_ip_hmac"] != "192.0.2.44"
     assert attrs["outcome"] == "SUCCESS"
 
 
@@ -44,7 +44,7 @@ def test_okta_import_rejects_duplicate_keys_duplicate_events_and_bad_ip():
         parse_okta_system_log_jsonl(json.dumps(event) + "\n" + json.dumps(event))
     event["client"] = {"ipAddress": "not-an-ip"}
     with pytest.raises(ValueError, match="IP address"):
-        parse_okta_system_log_jsonl(json.dumps(event))
+        parse_okta_system_log_jsonl(json.dumps(event), pseudonymization_key=b"K" * 32)
 
 
 def test_okta_membership_edge_requires_explicit_user_and_group_targets():
@@ -66,7 +66,7 @@ def test_entra_signin_csv_supports_actual_export_headers_and_redacts_pii():
         "2026-12-21T12:00:00Z,11111111-2222-3333-4444-555555555555,"
         "private.user@example.org,Office Portal,app-123,198.51.100.8,Success\n"
     )
-    signals = parse_entra_signin_csv(csv_payload)
+    signals = parse_entra_signin_csv(csv_payload, pseudonymization_key=b"K" * 32)
     assert len(signals) == 1
     signal = signals[0]
     assert signal.asset_key.startswith("entra:user:")
@@ -74,7 +74,7 @@ def test_entra_signin_csv_supports_actual_export_headers_and_redacts_pii():
     attrs = dict(signal.attributes)
     assert attrs["status"] == "Success"
     assert attrs["app_id"] == "app-123"
-    assert attrs["source_ip_sha256"] != "198.51.100.8"
+    assert attrs["source_ip_hmac"] != "198.51.100.8"
 
 
 def test_entra_import_rejects_duplicate_headers_and_missing_timezone():
@@ -197,7 +197,7 @@ def test_entra_signin_csv_handles_bom_and_unknown_ip_without_raw_address():
     payload = "\ufeffDate (UTC),User ID,Application,Status,IP Address\n2026-12-21T12:00:00Z,user-1,app-1,Success,-\n"
     signals = parse_entra_signin_csv(payload)
     assert len(signals) == 1
-    assert "source_ip_sha256" not in dict(signals[0].attributes)
+    assert "source_ip_hmac" not in dict(signals[0].attributes)
 
 
 
@@ -218,7 +218,7 @@ def test_aws_cloudtrail_iam_membership_is_hashed_and_success_only():
         },
         "requestParameters": {"groupName": "SensitiveAdmins", "userName": "private.user"},
     }
-    signals = parse_aws_cloudtrail_json(json.dumps({"Records": [event]}))
+    signals = parse_aws_cloudtrail_json(json.dumps({"Records": [event]}), pseudonymization_key=b"K" * 32)
     assert len(signals) == 2
     detection = next(item for item in signals if item.kind.value == "detection")
     edge = next(item for item in signals if item.kind.value == "identity_edge")
@@ -240,13 +240,13 @@ def test_aws_cloudtrail_rejects_bad_account_duplicate_event_and_failed_membershi
         "requestParameters": {"groupName": "g1", "userName": "u1"},
     }
     failed = dict(event, errorCode="AccessDenied")
-    signals = parse_aws_cloudtrail_json(json.dumps({"Records": [failed]}))
+    signals = parse_aws_cloudtrail_json(json.dumps({"Records": [failed]}), pseudonymization_key=b"K" * 32)
     assert len(signals) == 1
     assert signals[0].kind.value == "detection"
     with pytest.raises(ValueError, match="12-digit"):
-        parse_aws_cloudtrail_json(json.dumps({"Records": [dict(event, recipientAccountId="1234")]}))
+        parse_aws_cloudtrail_json(json.dumps({"Records": [dict(event, recipientAccountId="1234")]}), pseudonymization_key=b"K" * 32)
     with pytest.raises(ValueError, match="Duplicate AWS"):
-        parse_aws_cloudtrail_json(json.dumps({"Records": [event, event]}))
+        parse_aws_cloudtrail_json(json.dumps({"Records": [event, event]}), pseudonymization_key=b"K" * 32)
 
 
 def test_identity_membership_edges_require_successful_provider_outcomes():
