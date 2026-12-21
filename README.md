@@ -7,8 +7,7 @@ evidence provenance, normalized observations, and reporting.
 ## Phase 1 tool ecosystem
 The metadata catalog covers 27 tools across network discovery, attack-surface
 mapping, web and API testing, SAST, secrets, dependency security, SBOM, and IaC.
-It does not install, enable, or execute listed projects. Selected bounded
-parsers support Nuclei, ProjectDiscovery httpx, SARIF 2.1.0, Gitleaks, and Trivy.
+It does not install, enable, or execute listed projects. Selected bounded parsers support Nuclei, ProjectDiscovery httpx, SARIF 2.1.0, Gitleaks, Trivy, Nmap XML, Bandit, OSV-Scanner, Checkov, Grype, and TruffleHog.
 Imported output remains tool_reported, not independently validated.
 
 A read-only metadata CLI and offline report importer/exporter are available:
