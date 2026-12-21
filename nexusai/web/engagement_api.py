@@ -163,6 +163,36 @@ def authenticated_api_handler(
             )
             return principal
 
+        def _policy_request(self, payload, principal, *, extra_fields=frozenset()):
+            if not isinstance(capabilities, CapabilityRegistry):
+                raise RuntimeError("capability_registry_unavailable")
+            required = {"engagement_id", "capability_id", "targets", "operations", "parameters", "budget"}
+            if not required.issubset(payload) or set(payload) - required - set(extra_fields):
+                raise ValueError("invalid_policy_request_fields")
+            targets, operations, parameters, budget_data = (
+                payload["targets"], payload["operations"],
+                payload["parameters"], payload["budget"],
+            )
+            if (
+                not isinstance(targets, list) or not 1 <= len(targets) <= 256
+                or not isinstance(operations, list) or not 1 <= len(operations) <= 64
+                or not isinstance(parameters, dict) or len(parameters) > 128
+                or not isinstance(budget_data, dict)
+                or set(budget_data) != {
+                    "timeout_seconds", "max_operations", "max_output_bytes", "max_concurrency",
+                }
+            ):
+                raise ValueError("invalid_policy_request_shape")
+            capability = capabilities.get(payload["capability_id"])
+            membership = engagements.membership(payload["engagement_id"], principal.subject)
+            return PolicyRequest(
+                engagement_id=payload["engagement_id"],
+                actor=principal.subject, actor_role=membership.role,
+                actor_authenticated=True, capability=capability,
+                targets=tuple(targets), operations=tuple(operations),
+                parameters=parameters, budget=ResourceBudget(**budget_data),
+            )
+
         def do_GET(self):
             parsed = urlsplit(self.path)
             if parsed.path == "/auth/login":
@@ -217,6 +247,15 @@ def authenticated_api_handler(
                     })
                     return
                 parts = [part for part in parsed.path.split("/") if part]
+                if parsed.path == "/api/approvals":
+                    params = parse_qs(parsed.query)
+                    limits = params.get("limit", ["100"])
+                    if len(limits) != 1 or not limits[0].isascii() or not limits[0].isdecimal() or len(limits[0]) > 3:
+                        raise ValueError("invalid_limit")
+                    self._send(200, authorization.list_pending_approvals(
+                        principal, limit=int(limits[0]),
+                    ))
+                    return
                 if parsed.path == "/api/engagements":
                     self._send(200, authorization.list_engagements(principal))
                     return
@@ -275,36 +314,8 @@ def authenticated_api_handler(
                     if not authorization.request_storage_ready:
                         self._send(503, {"error": "encrypted_request_storage_unavailable"})
                         return
-                    if not isinstance(capabilities, CapabilityRegistry):
-                        self._send(503, {"error": "capability_registry_unavailable"})
-                        return
-                    required = {"engagement_id", "capability_id", "targets", "operations", "parameters", "budget"}
-                    if not required.issubset(payload) or set(payload) - required - {"approval_id", "idempotency_key"}:
-                        raise ValueError("invalid_job_submission_fields")
-                    targets, operations, parameters, budget_data = (
-                        payload["targets"], payload["operations"],
-                        payload["parameters"], payload["budget"],
-                    )
-                    if (
-                        not isinstance(targets, list) or not 1 <= len(targets) <= 256
-                        or not isinstance(operations, list) or not 1 <= len(operations) <= 64
-                        or not isinstance(parameters, dict) or len(parameters) > 128
-                        or not isinstance(budget_data, dict)
-                        or set(budget_data) != {"timeout_seconds", "max_operations", "max_output_bytes", "max_concurrency"}
-                    ):
-                        raise ValueError("invalid_job_submission_shape")
-                    capability = capabilities.get(payload["capability_id"])
-                    membership = engagements.membership(payload["engagement_id"], principal.subject)
-                    request = PolicyRequest(
-                        engagement_id=payload["engagement_id"],
-                        actor=principal.subject,
-                        actor_role=membership.role,
-                        actor_authenticated=True,
-                        capability=capability,
-                        targets=tuple(targets),
-                        operations=tuple(operations),
-                        parameters=parameters,
-                        budget=ResourceBudget(**budget_data),
+                    request = self._policy_request(
+                        payload, principal, extra_fields={"approval_id", "idempotency_key"},
                     )
                     submission = authorization.submit(
                         principal, request,
@@ -321,6 +332,19 @@ def authenticated_api_handler(
                             "expires_at": decision.expires_at.isoformat(),
                         },
                     })
+                    return
+                if parsed.path == "/api/approvals":
+                    request = self._policy_request(
+                        payload, principal,
+                        extra_fields={"designated_approver", "reason", "ttl_seconds"},
+                    )
+                    approval = authorization.request_approval(
+                        principal, request,
+                        designated_approver=payload.get("designated_approver"),
+                        reason=payload.get("reason"),
+                        ttl_seconds=payload.get("ttl_seconds", 900),
+                    )
+                    self._send(201, approval)
                     return
                 if parsed.path == "/api/engagements":
                     name = payload.get("name")
@@ -346,6 +370,21 @@ def authenticated_api_handler(
                         scope=tuple(scope), status=status,
                     )
                     self._send(201, record)
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "approvals"] and parts[3] == "decision":
+                    if set(payload) - {"approve", "reason"} or "approve" not in payload:
+                        raise ValueError("invalid_approval_decision")
+                    approval = authorization.decide_approval(
+                        principal, parts[2], approve=payload["approve"],
+                        reason=payload.get("reason", ""),
+                    )
+                    self._send(200, approval)
+                    return
+                if len(parts) == 5 and parts[:2] == ["api", "engagements"] and parts[3:] == ["members", "remove"]:
+                    if set(payload) != {"subject"}:
+                        raise ValueError("invalid_member_removal")
+                    authorization.remove_member(principal, parts[2], payload["subject"])
+                    self._send(204, None)
                     return
                 if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "cancel":
                     job = authorization.cancel_job(principal, parts[2])
