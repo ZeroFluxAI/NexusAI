@@ -1,0 +1,198 @@
+"""Privacy-minimizing native identity-provider export importers.
+
+Supported offline formats:
+- Okta System Log JSON Lines export.
+- Microsoft Entra ID sign-in log CSV export.
+
+Raw user principal names and raw source IP addresses are never copied into
+normalized attributes. Stable provider object IDs remain for identity linking;
+source IPs are represented by SHA-256 digests for cross-record correlation.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
+from nexusai.intelligence.domain_signals import DomainSignal, SecurityDomain, SignalKind, validate_domain_signal_batch
+
+MAX_EXPORT_BYTES = 25 * 1024 * 1024
+MAX_EVENTS = 50_000
+MAX_LINE_BYTES = 256 * 1024
+MAX_FIELD_LENGTH = 2048
+
+
+def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON object key: {key!r}.")
+        result[key] = value
+    return result
+
+
+def _text(value: object, field: str, *, required: bool = True, limit: int = MAX_FIELD_LENGTH) -> str:
+    if value is None and not required:
+        return ""
+    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
+        raise ValueError(f"{field} must be a {'non-empty ' if required else ''}string up to {limit} characters.")
+    if any(ord(char) < 32 and char not in "\t" for char in value):
+        raise ValueError(f"{field} contains control characters.")
+    return value.strip()
+
+
+def _timestamp(value: str, field: str) -> str:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{field} must be an ISO-8601 timestamp.") from exc
+    if parsed.tzinfo is None:
+        raise ValueError(f"{field} must include a timezone.")
+    return parsed.astimezone().isoformat()
+
+
+def _ip_digest(value: str) -> str:
+    if not value:
+        return ""
+    import ipaddress
+    try:
+        parsed = ipaddress.ip_address(value)
+    except ValueError as exc:
+        raise ValueError("source IP address is invalid.") from exc
+    return hashlib.sha256(parsed.compressed.encode("ascii")).hexdigest()
+
+
+def parse_okta_system_log_jsonl(payload: str) -> tuple[DomainSignal, ...]:
+    """Parse Okta System Log JSONL into user-scoped detections and explicit edges."""
+    if not isinstance(payload, str):
+        raise TypeError("Okta export must be text.")
+    raw = payload.encode("utf-8")
+    if len(raw) > MAX_EXPORT_BYTES:
+        raise ValueError("Okta export exceeds the 25 MiB limit.")
+    digest = hashlib.sha256(raw).hexdigest()
+    evidence_id = f"okta-system-log:{digest}"
+    signals: list[DomainSignal] = []
+    seen: set[str] = set()
+    lines = payload.splitlines()
+    if len(lines) > MAX_EVENTS:
+        raise ValueError("Okta export exceeds the 50000 event limit.")
+    for line_number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        if len(line.encode("utf-8")) > MAX_LINE_BYTES:
+            raise ValueError(f"Okta event line {line_number} exceeds the 256 KiB limit.")
+        try:
+            event = json.loads(line, object_pairs_hook=_pairs)
+        except (json.JSONDecodeError, RecursionError) as exc:
+            raise ValueError(f"Okta event line {line_number} is invalid JSON.") from exc
+        if not isinstance(event, Mapping):
+            raise ValueError(f"Okta event line {line_number} must be a JSON object.")
+        event_id = _text(event.get("uuid"), "Okta uuid", limit=128)
+        if event_id in seen:
+            raise ValueError("Duplicate Okta event UUID.")
+        seen.add(event_id)
+        event_type = _text(event.get("eventType"), "Okta eventType", limit=256)
+        published = _timestamp(_text(event.get("published"), "Okta published", limit=64), "published")
+        actor = event.get("actor")
+        if not isinstance(actor, Mapping):
+            raise ValueError("Okta actor must be an object.")
+        actor_id = _text(actor.get("id"), "Okta actor.id", limit=256)
+        outcome = event.get("outcome", {})
+        if not isinstance(outcome, Mapping):
+            raise ValueError("Okta outcome must be an object.")
+        outcome_result = _text(outcome.get("result", "UNKNOWN"), "Okta outcome.result", limit=64)
+        source_ip = ""
+        client = event.get("client")
+        if client is not None:
+            if not isinstance(client, Mapping):
+                raise ValueError("Okta client must be an object.")
+            source_ip = _ip_digest(_text(client.get("ipAddress", ""), "Okta client.ipAddress", required=False, limit=64))
+        actor_asset = f"okta:user:{actor_id}"
+        signal_id = "okta-event:" + hashlib.sha256(f"{event_id}:{digest}".encode()).hexdigest()
+        attrs = [("event_type", event_type), ("outcome", outcome_result), ("published", published)]
+        if source_ip:
+            attrs.append(("source_ip_sha256", source_ip))
+        signals.append(DomainSignal(
+            signal_id=signal_id, domain=SecurityDomain.IDENTITY, kind=SignalKind.DETECTION,
+            source="okta_system_log", asset_key=actor_asset,
+            summary=f"Okta identity event: {event_type}"[:500],
+            evidence_ids=(evidence_id,), attributes=tuple(attrs),
+        ))
+        targets = event.get("target", [])
+        if not isinstance(targets, list) or len(targets) > 64:
+            raise ValueError("Okta target must be a list of at most 64 entries.")
+        if "group.user_membership." in event_type:
+            users = [x for x in targets if isinstance(x, Mapping) and x.get("type") == "User"]
+            groups = [x for x in targets if isinstance(x, Mapping) and x.get("type") == "AppUser"]
+            for user in users:
+                for group in groups:
+                    user_id = _text(user.get("id"), "Okta target user id", limit=256)
+                    group_id = _text(group.get("id"), "Okta target group id", limit=256)
+                    edge_id = hashlib.sha256(f"{event_id}:membership:{user_id}:{group_id}".encode()).hexdigest()
+                    signals.append(DomainSignal(
+                        signal_id=f"okta-edge:{edge_id}", domain=SecurityDomain.IDENTITY,
+                        kind=SignalKind.IDENTITY_EDGE, source="okta_system_log",
+                        asset_key=f"okta:user:{user_id}",
+                        summary="Explicit Okta group membership event",
+                        evidence_ids=(evidence_id,),
+                        attributes=(("target_asset", f"okta:group:{group_id}"),
+                                    ("relationship_type", event_type)),
+                    ))
+    return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
+
+
+def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
+    """Parse Microsoft Entra sign-in CSV without retaining UPNs or raw IPs."""
+    if not isinstance(payload, str):
+        raise TypeError("Entra sign-in export must be text.")
+    raw = payload.encode("utf-8-sig")
+    if len(raw) > MAX_EXPORT_BYTES:
+        raise ValueError("Entra sign-in export exceeds the 25 MiB limit.")
+    evidence_id = f"entra-signins:{hashlib.sha256(raw).hexdigest()}"
+    reader = csv.DictReader(io.StringIO(payload, newline=""))
+    if reader.fieldnames is None or len(reader.fieldnames) > 128:
+        raise ValueError("Entra CSV must contain a bounded header.")
+    names = {name.strip().lower(): name for name in reader.fieldnames if name}
+    required = {"userid", "createddatetime", "appdisplayname", "status"}
+    if not required.issubset(names):
+        raise ValueError("Entra CSV is missing required sign-in columns.")
+    signals: list[DomainSignal] = []
+    seen: set[str] = set()
+    for index, row in enumerate(reader, 1):
+        if index > MAX_EVENTS:
+            raise ValueError("Entra sign-in export exceeds the 50000 row limit.")
+        if None in row or any(value is not None and len(value) > MAX_FIELD_LENGTH for value in row.values()):
+            raise ValueError(f"Entra CSV row {index} has excess columns or an oversized field.")
+        def field(name: str, *, required_value: bool = True) -> str:
+            raw_value = row.get(names.get(name, ""), "")
+            return _text(raw_value or "", f"Entra {name}", required=required_value, limit=MAX_FIELD_LENGTH)
+        user_id = field("userid")
+        created = _timestamp(field("createddatetime"), "createdDateTime")
+        app = field("appdisplayname", required_value=False)
+        status = field("status")
+        app_id = field("appid", required_value=False) if "appid" in names else ""
+        ip_value = field("ipaddress", required_value=False) if "ipaddress" in names else ""
+        ip_hash = _ip_digest(ip_value)
+        event_key = hashlib.sha256(f"{user_id}:{created}:{app_id}:{status}:{index}".encode()).hexdigest()
+        if event_key in seen:
+            raise ValueError("Duplicate Entra sign-in event identity.")
+        seen.add(event_key)
+        attrs = [("created_datetime", created), ("status", status)]
+        if app_id:
+            attrs.append(("app_id", app_id))
+        if app:
+            attrs.append(("app_display_name", app[:256]))
+        if ip_hash:
+            attrs.append(("source_ip_sha256", ip_hash))
+        signals.append(DomainSignal(
+            signal_id=f"entra-signin:{event_key}", domain=SecurityDomain.IDENTITY,
+            kind=SignalKind.DETECTION, source="microsoft_entra_signins",
+            asset_key=f"entra:user:{user_id}",
+            summary="Microsoft Entra identity sign-in event",
+            evidence_ids=(evidence_id,), attributes=tuple(attrs),
+        ))
+    return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS)
