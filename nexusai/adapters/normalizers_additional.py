@@ -195,3 +195,61 @@ def normalize_generic_jsonl(
         tool_id, json.dumps(records, ensure_ascii=False), max_bytes=max_bytes,
         max_records=max_records,
     )
+
+
+def normalize_generic_xml(
+    tool_id: str, content: str, *, max_bytes: int = 10 * 1024 * 1024,
+    max_records: int = 100_000,
+) -> tuple[ToolObservation, ...]:
+    """Import XML records without resolving entities or asserting validation."""
+    import xml.etree.ElementTree as ET
+
+    if tool_id not in {"owasp-zap", "schemathesis", "nikto"}:
+        raise ValueError("Unsupported XML tool.")
+    if not isinstance(content, str):
+        raise TypeError("content must be text.")
+    if len(content.encode("utf-8")) > max_bytes:
+        raise OutputParseError(f"{tool_id} XML exceeds the byte limit.")
+    upper = content.upper()
+    if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
+        raise OutputParseError("DTD and entity declarations are not permitted.")
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError as exc:
+        raise OutputParseError(f"{tool_id} XML is malformed.") from exc
+
+    records = []
+    if tool_id == "owasp-zap":
+        records = root.findall(".//alertitem") or root.findall(".//alert")
+    elif tool_id == "schemathesis":
+        records = [
+            case for case in root.findall(".//testcase")
+            if case.find("failure") is not None or case.find("error") is not None
+        ]
+    elif tool_id == "nikto":
+        records = root.findall(".//item") or root.findall(".//vulnerability")
+    if len(records) > max_records:
+        raise OutputParseError("XML observation count exceeds the parser limit.")
+
+    out = []
+    for index, node in enumerate(records, 1):
+        attrs = dict(node.attrib)
+        children = {
+            child.tag.rsplit("}", 1)[-1]: (child.text or "").strip()
+            for child in list(node)
+            if child.text and child.text.strip()
+        }
+        data = {**attrs, **children}
+        title = _pick(data, "alert", "name", "testcase", "testName", "id", "title")
+        description = _pick(data, "desc", "description", "message", "failure", "error")
+        target = _pick(data, "uri", "url", "file", "classname", "name")
+        severity = _pick(data, "riskdesc", "severity", "risk")
+        if tool_id == "schemathesis":
+            severity = "unknown"
+        out.append(_make(
+            tool_id, _pick(data, "pluginid", "id", "name") or f"xml-record:{index}",
+            title or f"{tool_id} XML observation",
+            description or "Imported XML tool output.", severity, "unknown",
+            target or "unknown", (), data,
+        ))
+    return tuple(out)
