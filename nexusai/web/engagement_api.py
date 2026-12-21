@@ -265,6 +265,9 @@ def authenticated_api_handler(
                 if parsed.path == "/api/engagements":
                     self._send(200, authorization.list_engagements(principal))
                     return
+                if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "scope":
+                    self._send(200, authorization.get_scope_rules(principal, parts[2]))
+                    return
                 if len(parts) == 3 and parts[:2] == ["api", "engagements"]:
                     engagement = engagements.get(parts[2])
                     engagements.membership(parts[2], principal.subject)
@@ -412,6 +415,26 @@ def authenticated_api_handler(
                 if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "cancel":
                     job = authorization.cancel_job(principal, parts[2])
                     self._send(202, job)
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "scope":
+                    if set(payload) != {"rules"} or not isinstance(payload["rules"], list) or not 1 <= len(payload["rules"]) <= 10_000:
+                        raise ValueError("invalid_scope_rules")
+                    rules = []
+                    for item in payload["rules"]:
+                        if (
+                            not isinstance(item, dict)
+                            or set(item) != {"rule_id", "effect", "target_pattern", "operations"}
+                            or not isinstance(item["operations"], list)
+                            or not 1 <= len(item["operations"]) <= 64
+                        ):
+                            raise ValueError("invalid_scope_rule")
+                        rules.append(ScopeRule(
+                            engagement_id=parts[2], rule_id=item["rule_id"],
+                            effect=item["effect"], target_pattern=item["target_pattern"],
+                            operations=tuple(item["operations"]),
+                        ))
+                    authorization.replace_scope(principal, parts[2], tuple(rules))
+                    self._send(204, None)
                     return
                 if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "status":
                     status = payload.get("status")
