@@ -148,7 +148,11 @@ def decide_recovery(
         UUID(expected_job_id)
     except (TypeError, ValueError):
         return unresolved("Expected job identity is invalid.")
-    if not isinstance(expected_spec_digest, str) or len(expected_spec_digest) != 64:
+    if (
+        not isinstance(expected_spec_digest, str)
+        or len(expected_spec_digest) != 64
+        or any(char not in "0123456789abcdef" for char in expected_spec_digest)
+    ):
         return unresolved("Expected launch-spec digest is invalid.")
     if not isinstance(max_snapshot_age, timedelta) or max_snapshot_age <= timedelta(0):
         return unresolved("Snapshot freshness window is invalid.")
