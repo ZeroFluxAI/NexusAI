@@ -340,7 +340,7 @@ def test_worker_execution_guard_rechecks_membership_role_and_engagement_state(tm
     snapshot = coordinator.dispatch_authorization(submission.job.job_id)
     assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is True
 
-    store.add_member(engagement_id, "operator-1", "viewer", actor="owner-1")
+    store.change_member_role(engagement_id, "operator-1", "viewer", actor="owner-1")
     assert coordinator.verify_dispatch_authorization(snapshot) is False
     assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is False
     jobs.close()
