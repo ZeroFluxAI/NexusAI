@@ -127,6 +127,7 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         result = json.loads(response.read())
         job_id = result["job"]["job_id"]
         assert result["job"]["engagement_id"] == engagement_id
+        assert "request_ref" not in result["job"]
         assert "8.8.8.8" not in json.dumps(result)
 
         connection.request(
