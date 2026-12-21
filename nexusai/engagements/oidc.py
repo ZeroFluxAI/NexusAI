@@ -5,7 +5,9 @@ verified, issuer-pinned JWKS callback and an authorization-request nonce.
 """
 from __future__ import annotations
 
+import base64
 import hmac
+import json
 from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -15,6 +17,38 @@ from nexusai.engagements.service import AuthenticatedPrincipal, _principal_from_
 
 class OIDCAuthenticationError(ValueError):
     """Raised for any invalid or unverifiable OIDC ID token."""
+
+
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JWT JSON key.")
+        result[key] = value
+    return result
+
+
+def _reject_nonstandard_json_constant(_value):
+    raise ValueError("Non-standard JWT JSON constant.")
+
+
+def _strict_jwt_json_segments(token: str) -> dict[str, Any]:
+    parts = token.split(".")
+    if len(parts) != 3 or any(not part for part in parts):
+        raise ValueError("JWT must have three non-empty compact segments.")
+    decoded = []
+    for segment in parts[:2]:
+        padded = segment + "=" * (-len(segment) % 4)
+        raw = base64.b64decode(padded, altchars=b"-_", validate=True)
+        value = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_nonstandard_json_constant,
+        )
+        if not isinstance(value, dict):
+            raise ValueError("JWT header and claims must be JSON objects.")
+        decoded.append(value)
+    return {"header": decoded[0], "claims": decoded[1]}
 
 
 class OIDCAuthenticator:
@@ -79,7 +113,12 @@ class OIDCAuthenticator:
         try:
             import jwt
             from jwt import PyJWK
+            strict_segments = _strict_jwt_json_segments(token)
             header = jwt.get_unverified_header(token)
+            if header != strict_segments["header"]:
+                raise OIDCAuthenticationError("OIDC token header is ambiguous.")
+            if set(header) - {"alg", "kid", "typ"}:
+                raise OIDCAuthenticationError("OIDC token contains unsupported header parameters.")
             algorithm = header.get("alg")
             kid = header.get("kid")
             if (
@@ -153,7 +192,10 @@ class OIDCAuthenticator:
             if not isinstance(nonce, str) or not hmac.compare_digest(nonce, expected_nonce):
                 raise OIDCAuthenticationError("OIDC nonce verification failed.")
             subject = claims.get("sub")
-            if not isinstance(subject, str) or not subject or len(subject) > 256:
+            if (
+                not isinstance(subject, str) or not subject or len(subject) > 256
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in subject)
+            ):
                 raise OIDCAuthenticationError("OIDC subject is invalid.")
             issued_at, expires_at = claims.get("iat"), claims.get("exp")
             if (
