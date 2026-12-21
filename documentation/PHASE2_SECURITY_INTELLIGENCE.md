@@ -216,6 +216,18 @@ score rather than increasing it.
   absolute band error, signed band bias, and a confusion matrix.
   Duplicate/empty datasets and malformed labels are rejected.
 - Benchmark labels use the same five score bands as the priority heuristic: informational (0), low (1–34), moderate (35–59), high (60–79), and critical (80–100). Mean absolute/signed errors are measured in ordinal band steps.
+Example benchmark input (labels must come from a reviewed dataset, not be
+generated from the same model):
+
+```json
+{
+  "cases": [
+    {"case_id": "case-001", "predicted_score": 72, "observed_band": "high"},
+    {"case_id": "case-002", "predicted_score": 18, "observed_band": "low"}
+  ]
+}
+```
+
 - Do not interpret the priority score as a probability; benchmark evaluation
   does not auto-tune weights or claim statistical calibration without a
   representative labeled dataset.
