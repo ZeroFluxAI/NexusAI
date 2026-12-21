@@ -36,6 +36,13 @@ applied or verified.
 - If graceful termination cannot be confirmed, force-kill and verify again.
   If both paths fail, surface a critical orphan-worker incident and retain the
   job as non-terminal until reconciled.
+- Recovery must verify the snapshot signature, trusted supervisor identity,
+  freshness, job binding and spec digest against durable job authorization.
+  `unknown` state remains unresolved and non-terminal. `running` state must be
+  terminated and confirmed before any terminal job transition. `stopped` state
+  alone is not proof of successful execution: require an authenticated,
+  durable completion record before importing a result or selecting a terminal
+  outcome. Never automatically relaunch a RUNNING job after restart.
 
 ## 2. Isolation
 
