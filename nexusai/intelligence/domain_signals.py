@@ -66,8 +66,12 @@ class DomainSignal:
             raise TypeError("evidence_ids must be an immutable tuple.")
         if not self.evidence_ids:
             raise ValueError("Domain signals require at least one evidence reference.")
-        if any(not isinstance(x, str) or not x.strip() or len(x) > 128 for x in self.evidence_ids):
-            raise ValueError("Evidence references must be non-empty strings up to 128 characters.")
+        if any(
+            not isinstance(x, str) or not x.strip() or len(x) > 128
+            or any(ord(char) < 32 for char in x)
+            for x in self.evidence_ids
+        ):
+            raise ValueError("Evidence references must be non-empty strings up to 128 characters without controls.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("Evidence references must be unique.")
         if not isinstance(self.attributes, tuple):
@@ -79,10 +83,16 @@ class DomainSignal:
             if not isinstance(pair, tuple) or len(pair) != 2:
                 raise TypeError("Each attribute must be a (key, value) tuple.")
             key, value = pair
-            if not isinstance(key, str) or not key.strip() or len(key) > 64:
-                raise ValueError("Attribute keys must be non-empty strings up to 64 characters.")
-            if not isinstance(value, str) or len(value) > 512:
-                raise ValueError("Attribute values must be strings up to 512 characters.")
+            if (
+                not isinstance(key, str) or not key.strip() or len(key) > 64
+                or any(ord(char) < 32 for char in key)
+            ):
+                raise ValueError("Attribute keys must be non-empty strings up to 64 characters without controls.")
+            if (
+                not isinstance(value, str) or len(value) > 512
+                or any(ord(char) < 32 for char in value)
+            ):
+                raise ValueError("Attribute values must be strings up to 512 characters without controls.")
             if key in keys:
                 raise ValueError("Attribute keys must be unique.")
             keys.add(key)
