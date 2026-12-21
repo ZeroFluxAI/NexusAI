@@ -116,3 +116,18 @@ def test_threshold_calibration_requires_representative_labeled_bands():
     ]
     with pytest.raises(ValueError, match="all five"):
         calibrate_risk_thresholds(incomplete)
+
+
+def test_evaluates_proposed_thresholds_on_separate_holdout_cases():
+    holdout = (
+        RiskBenchmarkCase("holdout-info", 0, "informational"),
+        RiskBenchmarkCase("holdout-low", 40, "low"),
+        RiskBenchmarkCase("holdout-moderate", 50, "moderate"),
+        RiskBenchmarkCase("holdout-high", 70, "high"),
+        RiskBenchmarkCase("holdout-critical", 90, "critical"),
+    )
+    report = evaluate_risk_calibration(holdout, thresholds=(43, 60, 80))
+    assert report.band_accuracy == 1.0
+    assert report.mean_absolute_band_error == 0.0
+    with pytest.raises(ValueError, match="three increasing"):
+        evaluate_risk_calibration(holdout, thresholds=(60, 40, 80))
