@@ -17,7 +17,7 @@ The job store:
   left RUNNING after process, host or supervisor failure; this inventory does
   not itself authorize marking a job complete.
 - Records state changes in a hash-chained event table in the same SQLite transaction.
-- Exposes audit-chain verification for the stored event sequence.
+- Exposes audit-chain verification for the stored event sequence. The authorization event digest also binds the sorted resolved-IP allowlist; dispatch rechecks this digest and the full audit chain before accepting a live authorization snapshot.
 - Appends allowlisted worker lifecycle events (attestation, start, completion,
   output capture, successful/failed observation linkage, observation-audit failures and termination outcome) to the same
   durable hash chain without storing raw output or secrets.
