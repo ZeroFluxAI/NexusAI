@@ -107,9 +107,9 @@ control has been installed or verified.
 - [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
 - [ ] Live domain-specific adapters and relationship extraction with uncertainty; explicit-edge attack-path candidates are implemented offline.
 - [x] Deterministic evidence-quality scoring with explicit provenance factors and independent-source safeguards.
-- [x] Ordinal risk benchmark evaluator and bounded JSON dataset importer (accuracy, band error, bias, confusion matrix).
+- [x] Ordinal risk benchmark evaluator, bounded JSON dataset importer, and reviewed-data threshold proposal utility (accuracy, band error, bias, confusion matrix).
 - [x] Separate evidence-quality-aware triage routing.
-- [ ] Evaluate on a representative labeled dataset and review thresholds before claiming calibration.
+- [ ] Evaluate and approve proposed thresholds using a representative, independently reviewed labeled dataset before production adoption.
 - [x] Append-only finding lifecycle transition validation and event replay.
 - [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
 - [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
