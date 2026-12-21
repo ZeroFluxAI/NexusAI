@@ -13,11 +13,12 @@ import ipaddress
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 from threading import RLock
 from typing import Callable, Iterable
 from urllib.parse import urlsplit
 
-from nexusai.core.digests import sha256_digest
+from nexusai.core.digests import canonical_json_bytes, sha256_digest
 from nexusai.core.models import CapabilityDescriptor, ResourceBudget, RiskLevel, ScopeRule
 
 
@@ -110,7 +111,11 @@ def _canonical_host(value: str) -> str:
     labels = host.split(".")
     # Numeric final labels and shorthand numeric hosts can be interpreted as
     # alternate IP forms by clients; reject them instead of resolving as DNS.
-    if labels[-1].isdigit() or all(label.isdigit() for label in labels):
+    if labels[-1].isdigit() or all(label.isdigit() for label in labels) or any(
+        label.startswith("0x") and len(label) > 2
+        and all(char in "0123456789abcdef" for char in label[2:])
+        for label in labels
+    ):
         raise PolicyError("Ambiguous numeric hostname forms are not permitted.")
     if any(
         not label or len(label) > 63 or label.startswith("-")
@@ -322,7 +327,10 @@ class PolicyEngine:
             request = copy.deepcopy(request)
             if self._audit_recorder is None:
                 return deny("AUDIT_SINK_NOT_CONFIGURED")
-            digest = request.request_digest
+            payload_bytes = canonical_json_bytes(request.digest_payload())
+            if len(payload_bytes) > 1_048_576:
+                return deny("REQUEST_SIZE_LIMIT_EXCEEDED")
+            digest = sha256_digest(request.digest_payload())
             if not request.engagement_id.strip() or not request.actor.strip() or not request.actor_role.strip():
                 return deny("IDENTITY_REQUIRED")
             if request.actor_authenticated is not True:
@@ -335,8 +343,16 @@ class PolicyEngine:
                 return deny("ENGAGEMENT_NOT_ACTIVE")
             if not request.capability.enabled:
                 return deny("CAPABILITY_DISABLED")
+            if not isinstance(request.targets, (tuple, list)) or not isinstance(request.operations, (tuple, list)):
+                return deny("INVALID_TARGET_OR_OPERATION_COLLECTION")
             if not request.targets or not request.operations:
                 return deny("TARGETS_AND_OPERATIONS_REQUIRED")
+            if len(request.targets) > 128 or len(request.operations) > 64:
+                return deny("TARGET_OR_OPERATION_COUNT_LIMIT_EXCEEDED")
+            if not isinstance(request.parameters, dict):
+                return deny("INVALID_PARAMETERS")
+            if any(not isinstance(target, str) for target in request.targets):
+                return deny("INVALID_TARGET")
             if any(not isinstance(op, str) or not op.strip() for op in request.operations):
                 return deny("INVALID_OPERATION")
             if len(set(request.operations)) != len(request.operations):
@@ -353,8 +369,12 @@ class PolicyEngine:
                 return deny("RESOURCE_BUDGET_EXCEEDS_POLICY")
 
             normalized = [canonicalize_target(target) for target in request.targets]
+            bounded_rules = tuple(islice(rules, 10_001))
+            if len(bounded_rules) > 10_000:
+                return deny("SCOPE_RULE_COUNT_LIMIT_EXCEEDED")
             rule_list = tuple(
-                rule for rule in rules if rule.engagement_id == request.engagement_id
+                rule for rule in bounded_rules
+                if rule.engagement_id == request.engagement_id
             )
             matched: set[str] = set()
             resolved: set[str] = set()
@@ -377,7 +397,10 @@ class PolicyEngine:
                     if self._resolver is None:
                         return deny("DNS_RESOLVER_NOT_CONFIGURED", tuple(sorted(matched)))
                     try:
-                        addresses = tuple(sorted(set(self._resolver(target))))
+                        raw_addresses = tuple(islice(self._resolver(target), 65))
+                        if len(raw_addresses) > 64:
+                            return deny("DNS_ANSWER_LIMIT_EXCEEDED", tuple(sorted(matched)))
+                        addresses = tuple(sorted(set(raw_addresses)))
                     except Exception:
                         return deny("DNS_RESOLUTION_FAILED", tuple(sorted(matched)))
                     if not addresses:
