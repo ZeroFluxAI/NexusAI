@@ -70,6 +70,13 @@ score rather than increasing it.
 - Reject duplicate JSON keys, executable JavaScript, malformed paths, oversized reports, and unbounded finding batches.
 - Importer parses offline exports only; no credentials or cloud APIs are used.
 
+### Finding lifecycle foundation
+- Generate a deterministic exact-key finding fingerprint from normalized asset and weakness identifiers; this does not perform fuzzy matching.
+- Validate append-only lifecycle events across observed, triaged, validated, accepted-risk, remediation-planned, remediated, dismissed, closed, and reopened states.
+- Require actor, reason, timezone-aware timestamp, and evidence references for each transition.
+- Replay immutable ordered event batches, rejecting stale states, invalid transitions, duplicate event IDs, cross-finding events, and out-of-order timestamps.
+- This is a pure validation/replay primitive, not persistent storage, an approval system, or a remediation executor.
+
 ### Format references
 - Zeek `conn.log`: https://docs.zeek.org/en/current/reference/logs/conn.html
 - Suricata EVE JSON: https://docs.suricata.io/en/latest/output/eve/eve-json-format.html
