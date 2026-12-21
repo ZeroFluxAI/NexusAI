@@ -36,7 +36,7 @@ Status: curated scope. Catalog entries are metadata only, not executable integra
 - Immutable metadata catalog for 27 tools with unique IDs and deterministic lookup/filtering.
 - Catalog entries are fixed to catalog_only; they cannot enable themselves.
 - Strict bounded JSONL parser.
-- Normalizers for Nuclei JSONL, ProjectDiscovery httpx JSONL, SARIF 2.1.0, Gitleaks JSON, and Trivy JSON.
+- Normalizers for Nuclei/httpx JSONL, SARIF 2.1.0, Gitleaks/Trivy/Bandit/OSV-Scanner/Checkov/Grype JSON, TruffleHog JSONL, and bounded Nmap XML.
 - Imported observations remain tool_reported and unvalidated.
 - Gitleaks secret match values are excluded from displayed title and description.
 - Unit tests added for catalog, parser bounds, format parsing, severity mapping, secret redaction, and HTML escaping.\n- Read-only CLI supports catalog listing/details and offline scanner-output import to JSON or standalone HTML.
