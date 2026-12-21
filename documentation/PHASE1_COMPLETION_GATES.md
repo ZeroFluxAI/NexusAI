@@ -83,7 +83,7 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 - [x] CI runs Python 3.11/3.12/3.13, Ruff, Bandit, pip-audit and Gitleaks.
 - [x] Automated tests cover synthetic imports, mocked APIs, offline pipeline,
       SQLCipher, encrypted evidence, engagement approvals and mocked Podman.
-- [ ] Latest branch-head CI must pass after the final code changes.
+- [x] Latest branch-head CI passed on commit `4a07a1875a48f7b118ae701c55130b1ae54b4219`: 376 tests passed on Python 3.11, 3.12 and 3.13; Ruff, Bandit/security-static, dependency audit, secret scan and CodeQL passed.
 - [ ] Adapter contract/integration tests against pinned disposable tools.
 - [ ] Security tests for scope bypass, redirects, DNS rebinding, metadata access,
       argv injection, secret leakage, mount escape, output overflow, orphan
