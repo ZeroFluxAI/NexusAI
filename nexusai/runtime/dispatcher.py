@@ -270,7 +270,7 @@ class WorkerDispatcher:
             ):
                 try:
                     self._stop_or_raise(verified.handle, exc)
-                except WorkerDispatchError:
+                except WorkerTerminationUnconfirmed as cleanup_exc:
                     try:
                         self._coordinator.record_runtime_event(
                             spec.job_id,
@@ -283,7 +283,9 @@ class WorkerDispatcher:
                         )
                     except Exception:
                         pass
-                    raise
+                    raise WorkerDispatchError(
+                        "CRITICAL: worker termination is unconfirmed; job remains RUNNING for reconciliation."
+                    ) from cleanup_exc
                 try:
                     self._coordinator.record_runtime_event(
                         spec.job_id,
