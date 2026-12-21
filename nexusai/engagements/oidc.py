@@ -177,7 +177,12 @@ class OIDCAuthenticator:
             if not self._required_amr.issubset(set(amr)):
                 raise OIDCAuthenticationError("OIDC authentication methods do not meet policy.")
             audiences = claims.get("aud")
-            if isinstance(audiences, list) and len(audiences) > 1 and claims.get("azp") != self._client_id:
+            authorized_party = claims.get("azp")
+            if (
+                (authorized_party is not None and authorized_party != self._client_id)
+                or (isinstance(audiences, list) and len(audiences) > 1
+                    and authorized_party != self._client_id)
+            ):
                 raise OIDCAuthenticationError("OIDC authorized party does not match this client.")
             context = "oidc:" + (acr or ",".join(sorted(set(amr))) or "authenticated")
             return _principal_from_verified_identity(
