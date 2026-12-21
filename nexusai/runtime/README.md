@@ -107,3 +107,32 @@ adapter identity/version, engagement and evidence provenance. A linkage error
 is surfaced in `DispatchOutcome.observation_error`; it does not rewrite a
 completed job's execution status. Observations remain unvalidated and cannot
 be promoted to findings without the separate finding-validation workflow.
+
+
+## Restart recovery contract
+
+`recovery.py` provides pure decision logic; it does not mutate job state,
+terminate a worker or import evidence. The supervisor must return a signed,
+fresh `WorkerRecoverySnapshot`, and the deployment must verify it against its
+trusted supervisor keys. Snapshot and worker-result payloads have canonical
+SHA-256 digests so completion evidence can bind exact data rather than a
+caller-supplied status string.
+
+A stopped worker is not sufficient evidence of successful completion.
+`WorkerCompletionRecord` binds the job, supervisor, worker, launch-spec
+digest, exact worker-result digest and completion timestamp. Its signature
+must be verified by a deployment-provided trust callback. The pure
+`decide_recovery()` policy returns one of four decisions:
+
+- `unresolved`: missing, stale, untrusted, mismatched or unknown evidence;
+- `terminate_required`: a trusted snapshot says the worker is still running;
+- `completion_required`: the worker is stopped but authenticated completion
+  evidence is absent;
+- `result_importable`: the stopped worker and authenticated completion record
+  match; a separate guarded workflow may then import the result.
+
+The policy never relaunches a worker and never marks a job terminal. A caller
+must still confirm process-tree termination, recheck durable authorization,
+apply the normal result/output bounds, capture evidence and append audit
+events before any state transition. Runtime and adversarial recovery tests
+remain required before production use.
