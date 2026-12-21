@@ -6,9 +6,16 @@ adapters before constructing these types.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
+from nexusai.intelligence.correlation import (
+    CorrelationGroup,
+    SecurityObservation,
+    SignalConfidence,
+    correlate_observations,
+)
 from nexusai.intelligence.relationships import AssetRelationship
 
 
@@ -120,3 +127,58 @@ def validate_domain_signal_batch(
             raise ValueError("Duplicate signal_id in batch.")
         ids.add(signal.signal_id)
     return signals
+
+
+
+def observation_from_signal(
+    signal: DomainSignal,
+    *,
+    weakness_key: str,
+    confidence: SignalConfidence = SignalConfidence.UNKNOWN,
+) -> SecurityObservation:
+    """Convert a domain signal only when the caller supplies its weakness identity."""
+    if not isinstance(signal, DomainSignal):
+        raise TypeError("signal must be a DomainSignal.")
+    if not isinstance(weakness_key, str) or not weakness_key.strip() or len(weakness_key) > 256:
+        raise ValueError("weakness_key must be a non-empty string up to 256 characters.")
+    if not isinstance(confidence, SignalConfidence):
+        raise TypeError("confidence must be a SignalConfidence.")
+    return SecurityObservation(
+        observation_id=signal.signal_id,
+        source=signal.source,
+        domain=signal.domain.value,
+        asset_key=signal.asset_key,
+        weakness_key=weakness_key.strip(),
+        title=signal.summary[:300],
+        confidence=confidence,
+        evidence_ids=signal.evidence_ids,
+    )
+
+
+def correlate_domain_signals(
+    signals: tuple[DomainSignal, ...],
+    *,
+    weakness_keys: Mapping[str, str],
+    confidence_by_signal_id: Mapping[str, SignalConfidence] | None = None,
+) -> tuple[CorrelationGroup, ...]:
+    """Correlate signals only with an explicit signal-ID to weakness-key map."""
+    batch = validate_domain_signal_batch(signals)
+    if not isinstance(weakness_keys, Mapping):
+        raise TypeError("weakness_keys must be a mapping of signal IDs to explicit weakness keys.")
+    signal_ids = {signal.signal_id for signal in batch}
+    if set(weakness_keys) != signal_ids:
+        raise ValueError("weakness_keys must contain exactly one entry for every signal ID.")
+    confidence_map = {} if confidence_by_signal_id is None else confidence_by_signal_id
+    if not isinstance(confidence_map, Mapping):
+        raise TypeError("confidence_by_signal_id must be a mapping when supplied.")
+    if set(confidence_map) - signal_ids:
+        raise ValueError("confidence map contains unknown signal IDs.")
+    observations = tuple(
+        observation_from_signal(
+            signal,
+            weakness_key=weakness_keys[signal.signal_id],
+            confidence=confidence_map.get(signal.signal_id, SignalConfidence.UNKNOWN),
+        )
+        for signal in batch
+    )
+    return correlate_observations(observations)
