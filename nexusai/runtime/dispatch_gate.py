@@ -121,12 +121,15 @@ def _require_authorization(
     *,
     current_policy_version: str,
     execution_guard: Callable[[], bool],
+    authorization_verifier: Callable[[DispatchAuthorization], bool],
 ) -> None:
     now = datetime.now(timezone.utc)
     if not _authorization_is_fresh(
         authorization, spec, current_policy_version=current_policy_version, now=now
     ):
         raise WorkerContractError("Dispatch authorization is stale or mismatched.")
+    if not callable(authorization_verifier) or authorization_verifier(authorization) is not True:
+        raise WorkerContractError("Dispatch authorization is not present in live durable state.")
     if not callable(execution_guard) or execution_guard() is not True:
         raise WorkerContractError("Execution guard denied dispatch.")
 
@@ -138,6 +141,7 @@ def prepare_verified_worker(
     *,
     current_policy_version: str,
     execution_guard: Callable[[], bool],
+    authorization_verifier: Callable[[DispatchAuthorization], bool],
 ) -> VerifiedWorker:
     """Provision a dormant sandbox and verify its signed isolation attestation.
 
@@ -148,6 +152,7 @@ def prepare_verified_worker(
     _require_authorization(
         authorization, spec, current_policy_version=current_policy_version,
         execution_guard=execution_guard,
+        authorization_verifier=authorization_verifier,
     )
     handle = supervisor.provision(spec)
     if not isinstance(handle, str) or not handle.strip():
@@ -169,6 +174,7 @@ def prepare_verified_worker(
         _require_authorization(
             authorization, spec, current_policy_version=current_policy_version,
             execution_guard=execution_guard,
+            authorization_verifier=authorization_verifier,
         )
         return VerifiedWorker(handle=handle, attestation=attestation, spec_digest=spec.spec_digest, challenge=challenge)
     except Exception:
@@ -184,6 +190,7 @@ def start_verified_worker(
     *,
     current_policy_version: str,
     execution_guard: Callable[[], bool],
+    authorization_verifier: Callable[[DispatchAuthorization], bool],
 ) -> None:
     """Start the tool only after rechecking policy and the verified dormant worker."""
     try:
@@ -198,6 +205,7 @@ def start_verified_worker(
         _require_authorization(
             authorization, spec, current_policy_version=current_policy_version,
             execution_guard=execution_guard,
+            authorization_verifier=authorization_verifier,
         )
         if supervisor.start(worker.handle, spec) is not True:
             raise WorkerContractError("Supervisor refused to start the verified worker.")
