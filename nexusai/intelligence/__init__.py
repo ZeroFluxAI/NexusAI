@@ -24,6 +24,7 @@ from nexusai.intelligence.identity import (
     AssetIdentityResolution,
     resolve_asset_identities,
 )
+from nexusai.intelligence.kube_bench import parse_kube_bench_json
 from nexusai.intelligence.lifecycle import (
     FindingLifecycleEvent,
     FindingLifecycleSnapshot,
@@ -69,6 +70,7 @@ __all__ = [
     "enumerate_explicit_paths",
     "finding_fingerprint",
     "iter_jsonl_records",
+    "parse_kube_bench_json",
     "parse_prowler_ocsf_json",
     "parse_scoutsuite_report",
     "parse_suricata_eve_jsonl",
