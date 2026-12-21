@@ -1,8 +1,8 @@
-"""Fail-closed launch gate for an injected, trusted worker supervisor.
+"""Fail-closed worker provisioning and start gate.
 
-This gate verifies policy/job binding and supervisor attestation. It does not
-implement container/process isolation and cannot make an untrusted supervisor
-safe. No adapter code is invoked by this module.
+A supervisor must provision a dormant sandbox first. The tool executable must
+not start until the supervisor's isolation attestation and policy lease have
+both been verified.
 """
 from __future__ import annotations
 
@@ -36,15 +36,15 @@ class DispatchAuthorization:
                 UUID(self.approval_id)
         except (ValueError, TypeError, AttributeError) as exc:
             raise WorkerContractError("Dispatch authorization IDs must be UUIDs.") from exc
-        if len(self.request_digest) != 64:
+        if not isinstance(self.request_digest, str) or len(self.request_digest) != 64:
             raise WorkerContractError("Dispatch request digest must be SHA-256.")
         try:
             int(self.request_digest, 16)
         except ValueError as exc:
             raise WorkerContractError("Dispatch request digest is malformed.") from exc
-        if not self.policy_version.strip():
+        if not isinstance(self.policy_version, str) or not self.policy_version.strip():
             raise WorkerContractError("Policy version is required.")
-        if self.policy_expires_at.tzinfo is None:
+        if not isinstance(self.policy_expires_at, datetime) or self.policy_expires_at.tzinfo is None:
             raise WorkerContractError("Policy expiry must be timezone-aware.")
 
 
@@ -52,6 +52,7 @@ class DispatchAuthorization:
 class VerifiedWorker:
     handle: str
     attestation: IsolationAttestation
+    spec_digest: str
 
 
 def _authorization_is_fresh(
@@ -69,7 +70,23 @@ def _authorization_is_fresh(
     )
 
 
-def launch_verified_worker(
+def _require_authorization(
+    authorization: DispatchAuthorization,
+    spec: WorkerLaunchSpec,
+    *,
+    current_policy_version: str,
+    execution_guard: Callable[[], bool],
+) -> None:
+    now = datetime.now(timezone.utc)
+    if not _authorization_is_fresh(
+        authorization, spec, current_policy_version=current_policy_version, now=now
+    ):
+        raise WorkerContractError("Dispatch authorization is stale or mismatched.")
+    if not callable(execution_guard) or execution_guard() is not True:
+        raise WorkerContractError("Execution guard denied dispatch.")
+
+
+def prepare_verified_worker(
     supervisor: WorkerSupervisor,
     spec: WorkerLaunchSpec,
     authorization: DispatchAuthorization,
@@ -77,21 +94,17 @@ def launch_verified_worker(
     current_policy_version: str,
     execution_guard: Callable[[], bool],
 ) -> VerifiedWorker:
-    """Launch only after fresh authorization and verified isolation attestation.
+    """Provision a dormant sandbox and verify its signed isolation attestation.
 
-    The caller must still avoid sending tool input until this function returns.
-    The execution_guard must consult the durable job store for cancellation and
-    current policy-lease state. Any failure after launch triggers termination.
+    The supervisor's provision() operation must not start the tool executable.
+    Dispatch authorization must be loaded from the authoritative durable job
+    store, never from model output or an untrusted caller.
     """
-    now = datetime.now(timezone.utc)
-    if not _authorization_is_fresh(
-        authorization, spec, current_policy_version=current_policy_version, now=now
-    ):
-        raise WorkerContractError("Dispatch authorization is stale or mismatched.")
-    if not callable(execution_guard) or not execution_guard():
-        raise WorkerContractError("Execution guard denied dispatch.")
-
-    handle = supervisor.launch(spec)
+    _require_authorization(
+        authorization, spec, current_policy_version=current_policy_version,
+        execution_guard=execution_guard,
+    )
+    handle = supervisor.provision(spec)
     if not isinstance(handle, str) or not handle.strip():
         raise WorkerContractError("Supervisor did not return a valid worker handle.")
 
@@ -103,23 +116,51 @@ def launch_verified_worker(
             raise WorkerContractError("Supervisor attestation signature is not trusted.")
         if not attestation.satisfies(spec):
             raise WorkerContractError("Isolation attestation is stale or does not satisfy the launch contract.")
-
-        now = datetime.now(timezone.utc)
-        if not _authorization_is_fresh(
-            authorization, spec, current_policy_version=current_policy_version, now=now
-        ):
-            raise WorkerContractError("Policy authorization expired during worker startup.")
-        if not execution_guard():
-            raise WorkerContractError("Execution guard denied dispatch after worker startup.")
-        return VerifiedWorker(handle=handle, attestation=attestation)
+        _require_authorization(
+            authorization, spec, current_policy_version=current_policy_version,
+            execution_guard=execution_guard,
+        )
+        return VerifiedWorker(handle=handle, attestation=attestation, spec_digest=spec.spec_digest)
     except Exception:
-        try:
-            terminated = supervisor.terminate(handle, reason="dispatch_gate_failed")
-        except Exception:
-            terminated = False
-        if not terminated:
-            try:
-                supervisor.kill(handle, reason="dispatch_gate_failed")
-            except Exception:
-                pass
+        _stop_untrusted_worker(supervisor, handle)
         raise
+
+
+def start_verified_worker(
+    supervisor: WorkerSupervisor,
+    worker: VerifiedWorker,
+    spec: WorkerLaunchSpec,
+    authorization: DispatchAuthorization,
+    *,
+    current_policy_version: str,
+    execution_guard: Callable[[], bool],
+) -> None:
+    """Start the tool only after rechecking policy and the verified dormant worker."""
+    if worker.spec_digest != spec.spec_digest or not worker.attestation.satisfies(spec):
+        _stop_untrusted_worker(supervisor, worker.handle)
+        raise WorkerContractError("Verified worker no longer matches the launch specification.")
+    if supervisor.verify_attestation(worker.attestation) is not True:
+        _stop_untrusted_worker(supervisor, worker.handle)
+        raise WorkerContractError("Worker attestation signature is no longer trusted.")
+    try:
+        _require_authorization(
+            authorization, spec, current_policy_version=current_policy_version,
+            execution_guard=execution_guard,
+        )
+        if supervisor.start(worker.handle, spec) is not True:
+            raise WorkerContractError("Supervisor refused to start the verified worker.")
+    except Exception:
+        _stop_untrusted_worker(supervisor, worker.handle)
+        raise
+
+
+def _stop_untrusted_worker(supervisor: WorkerSupervisor, handle: str) -> None:
+    try:
+        terminated = supervisor.terminate(handle, reason="dispatch_gate_failed")
+    except Exception:
+        terminated = False
+    if not terminated:
+        try:
+            supervisor.kill(handle, reason="dispatch_gate_failed")
+        except Exception:
+            pass
