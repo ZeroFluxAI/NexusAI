@@ -153,6 +153,8 @@ class PodmanWorkerSupervisor:
             resolved = source.resolve(strict=True)
             if not resolved.is_file() and not resolved.is_dir():
                 raise PodmanSupervisorError("Mount source must be a regular file or directory.")
+            if mount.access != "read_only":
+                raise PodmanSupervisorError("Host bind mounts must be read-only; writable output uses the isolated tmpfs.")
             if "," in str(resolved) or "," in mount.destination:
                 raise PodmanSupervisorError("Mount paths containing Podman mount separators are prohibited.")
             mode = "ro" if mount.access == "read_only" else "rw"
