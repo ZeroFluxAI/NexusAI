@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from nexusai.intelligence.approvals import ApprovalStatus
+from nexusai.intelligence.lifecycle import finding_fingerprint
 from nexusai.intelligence.store import SQLiteFindingStore
 
 
@@ -105,8 +106,36 @@ def test_approval_rejects_self_approval_bad_timestamps_and_invalid_decision(tmp_
 def test_schema_v1_migrates_to_v2_with_approval_tables(tmp_path: Path):
     database = tmp_path / "legacy.sqlite"
     connection = sqlite3.connect(database)
+    connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("CREATE TABLE schema_meta (version INTEGER NOT NULL)")
     connection.execute("INSERT INTO schema_meta(version) VALUES (1)")
+    connection.execute("""CREATE TABLE findings (
+        finding_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE,
+        asset_key TEXT NOT NULL, weakness_key TEXT NOT NULL, title TEXT NOT NULL,
+        status TEXT NOT NULL, evidence_json TEXT NOT NULL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )""")
+    connection.execute("""CREATE TABLE lifecycle_events (
+        event_id TEXT PRIMARY KEY, finding_id TEXT NOT NULL REFERENCES findings(finding_id),
+        from_status TEXT NOT NULL, to_status TEXT NOT NULL, actor TEXT NOT NULL,
+        reason TEXT NOT NULL, occurred_at TEXT NOT NULL, evidence_json TEXT NOT NULL
+    )""")
+    fingerprint = finding_fingerprint("asset:legacy", "CWE-1")
+    connection.execute(
+        "INSERT INTO findings VALUES (?,?,?,?,?,?,?,?,?)",
+        ("legacy-finding", fingerprint, "asset:legacy", "CWE-1", "Legacy finding",
+         "validated", '["legacy:evidence"]', "2026-12-21T10:00:00Z", "2026-12-21T10:02:00Z"),
+    )
+    connection.execute(
+        "INSERT INTO lifecycle_events VALUES (?,?,?,?,?,?,?,?)",
+        ("legacy-event-1", "legacy-finding", "observed", "triaged", "analyst",
+         "First review", "2026-12-21T10:01:00Z", '["legacy:evidence"]'),
+    )
+    connection.execute(
+        "INSERT INTO lifecycle_events VALUES (?,?,?,?,?,?,?,?)",
+        ("legacy-event-2", "legacy-finding", "triaged", "validated", "lead",
+         "Validation", "2026-12-21T10:02:00Z", '["legacy:evidence"]'),
+    )
     connection.commit()
     connection.close()
     with SQLiteFindingStore(database) as store:
@@ -118,3 +147,7 @@ def test_schema_v1_migrates_to_v2_with_approval_tables(tmp_path: Path):
         }
         assert version == 2
         assert {"approval_requests", "approval_events"} <= tables
+        assert store.get_finding("legacy-finding").status.value == "validated"
+        snapshot = store.lifecycle_snapshot("legacy-finding")
+        assert snapshot.event_ids == ("legacy-event-1", "legacy-event-2")
+        assert snapshot.status.value == "validated"
