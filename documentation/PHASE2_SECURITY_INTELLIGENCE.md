@@ -401,6 +401,7 @@ or remediate resources.
 - Ruff checks intelligence modules, intelligence tests, and offline integration tests.
 - Bandit runs high-severity static security checks over the complete `nexusai` application package.
 - CI audits the installed Python dependency environment with `pip-audit`.
+- CI runs Gitleaks over all reachable Git history (`--log-opts=--all`); the latest scan reported no leaks.
 - Persistent SQLite database files are created/restricted to owner-only mode (0600) on POSIX and symlink database paths are rejected. Finding and evidence catalogs expose an online SQLite backup API that writes an atomic snapshot and verifies `PRAGMA integrity_check`; backups remain plaintext and must be protected like the source database. This is file-permission hardening, not database encryption; deployments must protect database files, WAL/SHM files, backups, and host accounts accordingly.
 - API client tests use mocked HTTP and a loopback-only local server, including
   redirect blocking; no live API credentials or external services are required.
