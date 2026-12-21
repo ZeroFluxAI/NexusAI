@@ -138,7 +138,7 @@ def test_adapter_factory_rejects_dns_egress_without_explicit_authorization():
     profile = make_profile(network_policy_resolver=lambda auth, params: NetworkEgressPolicy(
         allowed_destinations=(), allow_dns=True,
     ))
-    with pytest.raises(ValueError, match="DNS egress"):
+    with pytest.raises(ValueError, match="DNS and control-plane egress"):
         build_worker_launch_spec(
             StubCoordinator(authorization), job_id=authorization.job_id,
             profile=profile,
