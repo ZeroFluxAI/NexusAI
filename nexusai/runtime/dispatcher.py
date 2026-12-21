@@ -40,12 +40,16 @@ class WorkerDispatcher:
         coordinator: JobCoordinator,
         supervisor: WorkerSupervisor,
         *,
+        launch_spec_validator: Callable[[WorkerLaunchSpec, object], bool],
         actor: str = "nexusai-runtime",
     ) -> None:
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required.")
+        if not callable(launch_spec_validator):
+            raise TypeError("launch_spec_validator is required and must be callable.")
         self._coordinator = coordinator
         self._supervisor = supervisor
+        self._launch_spec_validator = launch_spec_validator
         self._actor = actor
 
     def dispatch(self, spec: WorkerLaunchSpec) -> DispatchOutcome:
@@ -65,6 +69,10 @@ class WorkerDispatcher:
         started = False
         try:
             authorization = self._coordinator.dispatch_authorization(spec.job_id)
+            if self._launch_spec_validator(spec, authorization) is not True:
+                raise WorkerDispatchError(
+                    "Launch specification is not approved by the trusted adapter manifest validator."
+                )
             verified = prepare_verified_worker(
                 self._supervisor,
                 spec,
