@@ -71,3 +71,19 @@ at submission time.
   membership revocation, audit failure and job cancellation.
 - Add external audit-chain anchoring or signed checkpoints for truncation
   detection.
+
+
+## Service-layer management and job control
+
+The trusted authorization service exposes engagement creation, membership-scoped
+listing and retrieval, owner/admin member management, scope replacement, status
+changes, bounded engagement job listing, job reads and operator/admin cancellation.
+Approval reads are limited to the requester, designated approver, or an
+engagement administrator. The underlying store repeats role checks for member,
+scope, status and approval mutations; service methods never accept an actor
+identity from request payloads.
+
+The service layer is not itself an HTTP session implementation. The dashboard
+does not expose these methods as public endpoints until deployment supplies
+trusted session resolution, CSRF/state handling, rate limits and issuer/key
+configuration.
