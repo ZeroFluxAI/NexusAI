@@ -1,8 +1,9 @@
 """Bridge curated executable argv builders to authorized isolated worker specs."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from nexusai.adapters.executable import (
     EXECUTABLE_ADAPTERS, AdapterCommand, ExecutableAdapterRegistry,
@@ -61,6 +62,35 @@ class WorkerAdapterProfile:
             raise TypeError("Trusted network, mount, target and operation resolvers are required.")
         if not isinstance(self.environment_names, tuple) or len(self.environment_names) > 64:
             raise ValueError("environment_names must be a bounded immutable tuple.")
+
+
+class WorkerAdapterProfileRegistry:
+    """Immutable administrator-owned capability-to-runtime-profile registry."""
+
+    def __init__(self, profiles: Iterable[WorkerAdapterProfile]) -> None:
+        items = []
+        for profile in profiles:
+            if len(items) >= 100:
+                raise ValueError("Worker adapter profile registry is limited to 100 profiles.")
+            if not isinstance(profile, WorkerAdapterProfile):
+                raise TypeError("All worker profiles must be WorkerAdapterProfile instances.")
+            items.append(profile)
+        mapping = {profile.capability_id: profile for profile in items}
+        if len(mapping) != len(items):
+            raise ValueError("Worker adapter capability profiles must be unique.")
+        self._profiles = MappingProxyType(mapping)
+
+    def get(self, capability_id: str) -> WorkerAdapterProfile:
+        if not isinstance(capability_id, str) or not capability_id:
+            raise ValueError("capability_id must be a non-empty string.")
+        try:
+            return self._profiles[capability_id]
+        except KeyError:
+            raise KeyError("No administrator worker profile is enabled for this capability.") from None
+
+    @property
+    def capability_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self._profiles))
 
 
 def build_worker_launch_spec(
@@ -156,6 +186,25 @@ def build_worker_launch_spec(
         mounts=mounts,
         network=network,
         environment_names=profile.environment_names,
+    )
+
+
+def dispatch_authorized_job(
+    dispatcher: WorkerDispatcher,
+    coordinator: JobCoordinator,
+    profiles: WorkerAdapterProfileRegistry,
+    *,
+    job_id: str,
+    adapter_registry: ExecutableAdapterRegistry = EXECUTABLE_ADAPTERS,
+) -> DispatchOutcome:
+    """Select only an admin-registered profile for the durable job capability."""
+    if not isinstance(profiles, WorkerAdapterProfileRegistry):
+        raise TypeError("profiles must be a WorkerAdapterProfileRegistry.")
+    job = coordinator.get_job(job_id)
+    profile = profiles.get(job.capability_id)
+    return dispatch_tool_job(
+        dispatcher, coordinator, job_id=job_id, profile=profile,
+        adapter_registry=adapter_registry,
     )
 
 
