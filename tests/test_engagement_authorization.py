@@ -150,3 +150,51 @@ def test_paused_engagement_fails_closed(tmp_path):
     bound = service.bind(principal("operator-1"), make_request(engagement_id))
     assert bound.request.engagement_active is False
     store.close()
+
+
+
+def test_scope_changes_are_audited_and_member_removal_revokes_access(tmp_path):
+    store, _, _, service, engagement_id = setup_services(tmp_path)
+    store.replace_scope(
+        engagement_id,
+        (ScopeRule(engagement_id, "deny-ip", "deny", "8.8.8.8", ("scan",)),),
+        actor="owner-1",
+    )
+    rules = store.scope_rules(engagement_id, actor="operator-1")
+    assert rules[0].effect == "deny"
+    store.remove_member(engagement_id, "operator-1", actor="owner-1")
+    with pytest.raises(EngagementAccessDenied):
+        service.bind(principal("operator-1"), make_request(engagement_id))
+    assert store.verify_audit_chain()
+    store.close()
+
+
+def test_approval_is_invalidated_when_reviewer_membership_is_revoked(tmp_path):
+    store, _, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="valid reason",
+    )
+    assert len(approval.reason_digest) == 64
+    assert "valid reason" not in approval.reason_digest
+    service.decide_approval(principal("reviewer-1"), approval.approval_id, approve=True)
+    store.remove_member(engagement_id, "reviewer-1", actor="owner-1")
+    with pytest.raises(EngagementAccessDenied, match="approver no longer"):
+        service.submit(principal("operator-1"), request, approval_id=approval.approval_id)
+    jobs.close()
+    store.close()
+
+
+def test_admin_cannot_appoint_admin_or_remove_owner_and_closed_is_terminal(tmp_path):
+    store, _, _, service, engagement_id = setup_services(tmp_path)
+    store.add_member(engagement_id, "admin-1", "admin", actor="owner-1")
+    with pytest.raises(EngagementAccessDenied, match="only the engagement owner"):
+        store.add_member(engagement_id, "admin-2", "admin", actor="admin-1")
+    with pytest.raises(EngagementAccessDenied, match="owner cannot be removed"):
+        store.remove_member(engagement_id, "owner-1", actor="owner-1")
+    store.set_status(engagement_id, "closed", actor="owner-1")
+    with pytest.raises(Exception, match="Invalid engagement status transition"):
+        store.set_status(engagement_id, "active", actor="owner-1")
+    assert store.verify_audit_chain()
+    store.close()
