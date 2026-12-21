@@ -70,7 +70,14 @@ score rather than increasing it.
 - Preserve provider/account/region/resource identity, check ID, status, severity, finding UID, and evidence provenance. Multi-resource findings expand to one signal per resource while retaining the original finding evidence ID.
 - Prowler Kubernetes provider records are mapped to the Kubernetes domain; other providers map to cloud. The parser imports exported JSON only and does not authenticate or call cloud APIs.
 
-### Runtime detection importer — Falco\n- Parse caller-supplied Falco JSON alert output (one JSON object per line) with bounded record sizes and counts.\n- Preserve rule, priority, timestamp, event source, tags, host identity, selected scalar output fields, and report evidence provenance.\n- Normalize alerts as detection signals only; Falco priority is not reinterpreted as vulnerability severity or proof of compromise.\n- Reject duplicate JSON keys, malformed timestamps, unsupported priorities, invalid field structures, and duplicate signal identities.\n- Offline import only; does not start Falco, collect events, or access a cluster.\n\n### Kubernetes posture report importer
+### Runtime detection importer — Falco
+- Parse caller-supplied Falco JSON alert output (one JSON object per line) with bounded record sizes and counts.
+- Preserve rule, priority, timestamp, event source, tags, host identity, selected scalar output fields, and report evidence provenance.
+- Normalize alerts as detection signals only; Falco priority is not reinterpreted as vulnerability severity or proof of compromise.
+- Reject duplicate JSON keys, malformed timestamps, unsupported priorities, invalid field structures, and duplicate signal identities.
+- Offline import only; does not start Falco, collect events, or access a cluster.
+
+### Kubernetes posture report importer
 - Parse kube-bench JSON exports using the upstream Controls → tests/groups → results/checks structure.
 - Require an explicit cluster ID to keep otherwise identical node-type results from different clusters separate.
 - Preserve benchmark version, control/group/check IDs, node type, status, scored flag, actual/expected values, remediation, reason, and report evidence provenance.
@@ -107,6 +114,7 @@ score rather than increasing it.
 ```python
 from nexusai.intelligence import (
     correlate_domain_signals,
+    parse_falco_jsonl,
     parse_kube_bench_json,
     parse_prowler_ocsf_json,
     parse_scoutsuite_report,
@@ -114,10 +122,11 @@ from nexusai.intelligence import (
 
 prowler_signals = parse_prowler_ocsf_json(prowler_json_text)
 scout_signals = parse_scoutsuite_report(scoutsuite_export_text, provider="aws")
+falco_signals = parse_falco_jsonl(falco_jsonl_lines)
 kube_signals = parse_kube_bench_json(kube_bench_json_text, cluster_id="cluster-prod")
 
 # A caller must map each signal to a known weakness explicitly before correlation.
-signals = tuple(prowler_signals + scout_signals + kube_signals)
+signals = tuple(prowler_signals + scout_signals + kube_signals + falco_signals)
 weakness_by_signal_id = {
     signal.signal_id: explicit_weakness_mapping[signal.signal_id]
     for signal in signals
