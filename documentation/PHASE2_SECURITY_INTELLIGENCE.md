@@ -111,6 +111,20 @@ score rather than increasing it.
 - Reject duplicate JSON keys, executable JavaScript, malformed paths, oversized reports, and unbounded finding batches.
 - Importer parses offline exports only; no credentials or cloud APIs are used.
 
+### SharpHound Active Directory collection importer
+
+- Parse bounded SharpHound v3-v6 JSON collection files supplied together
+  (for example users and groups) and preserve object identifiers, object
+  types, display metadata, and report-level integrity evidence.
+- Normalize explicit group membership as member-to-group `MemberOf` edges and
+  explicit ACEs as principal-to-object edges carrying the reported right name
+  and inherited flag.
+- Resolve relationship endpoints only against exact object identifiers in the
+  supplied file set. Unresolved principals are skipped rather than invented.
+- Supports a documented subset of the SharpHound collection format; it does
+  not yet normalize every session, delegation, trust, certificate, GPO, or
+  local-group relationship type. No AD collection or BloodHound API call occurs.
+
 ### OWASP Threat Dragon threat-model importer
 
 - Parse offline Threat Dragon JSON exports and preserve model/diagram context,
