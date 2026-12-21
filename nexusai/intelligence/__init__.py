@@ -24,7 +24,7 @@ from nexusai.intelligence.network_telemetry import (
     parse_zeek_conn_jsonl,
     parse_zeek_conn_record,
 )
-from nexusai.intelligence.relationships import (
+from nexusai.intelligence.prowler import parse_prowler_ocsf_json\nfrom nexusai.intelligence.relationships import (
     AssetRelationship,
     RelationshipPath,
     enumerate_explicit_paths,
@@ -49,7 +49,7 @@ __all__ = [
     "parse_suricata_eve_jsonl",
     "parse_suricata_eve_record",
     "parse_zeek_conn_jsonl",
-    "parse_zeek_conn_record",
+    "parse_zeek_conn_record",\n    "parse_prowler_ocsf_json",
     "relationship_from_signal",
     "validate_domain_signal_batch",
 ]
