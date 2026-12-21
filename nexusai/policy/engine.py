@@ -8,6 +8,7 @@ reach the address that was checked.
 
 from __future__ import annotations
 
+import copy
 import fnmatch
 import ipaddress
 import socket
@@ -40,6 +41,8 @@ class ApprovalGrant:
 class PolicyRequest:
     engagement_id: str
     actor: str
+    actor_role: str
+    actor_authenticated: bool
     capability: CapabilityDescriptor
     targets: tuple[str, ...]
     operations: tuple[str, ...]
@@ -51,8 +54,11 @@ class PolicyRequest:
         return {
             "engagement_id": self.engagement_id,
             "actor": self.actor,
+            "actor_role": self.actor_role,
             "capability_id": self.capability.capability_id,
+            "adapter_id": self.capability.adapter_id,
             "capability_version": self.capability.version,
+            "side_effects": list(self.capability.side_effects),
             "risk_level": self.capability.risk_level.value,
             "targets": list(self.targets),
             "operations": list(self.operations),
@@ -185,7 +191,7 @@ class PolicyEngine:
         *,
         policy_version: str = "1",
         resolver: Resolver | None = None,
-        allow_non_global_addresses: bool = False,
+        permitted_non_global_networks: tuple[str, ...] = (),
         allow_critical_operations: bool = False,
         decision_ttl_seconds: int = 30,
     ) -> None:
@@ -195,12 +201,24 @@ class PolicyEngine:
             raise ValueError("decision_ttl_seconds must be between 1 and 300.")
         self.policy_version = policy_version
         self._resolver = resolver or _system_resolver
-        self._allow_non_global = allow_non_global_addresses
+        try:
+            self._permitted_non_global = tuple(
+                ipaddress.ip_network(item, strict=True)
+                for item in permitted_non_global_networks
+            )
+        except ValueError as exc:
+            raise ValueError("Invalid explicitly permitted lab network.") from exc
         self._allow_critical = allow_critical_operations
         self._ttl = decision_ttl_seconds
         self._approvals: dict[str, ApprovalGrant] = {}
         self._consumed_approvals: set[str] = set()
         self._lock = RLock()
+
+    def _is_explicitly_permitted(self, address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        return any(
+            address.version == network.version and address in network
+            for network in self._permitted_non_global
+        )
 
     def register_approval(self, grant: ApprovalGrant) -> None:
         now = datetime.now(timezone.utc)
@@ -227,15 +245,19 @@ class PolicyEngine:
         approval_id: str | None = None,
     ) -> PolicyDecision:
         now = datetime.now(timezone.utc)
-        digest = request.request_digest
         expiry = now + timedelta(seconds=self._ttl)
+        digest = "0" * 64
 
         def deny(code: str, matches: tuple[str, ...] = (), addresses: tuple[str, ...] = ()) -> PolicyDecision:
             return PolicyDecision(False, code, digest, self.policy_version, now, expiry, matches, addresses)
 
         try:
-            if not request.engagement_id.strip() or not request.actor.strip():
+            request = copy.deepcopy(request)
+            digest = request.request_digest
+            if not request.engagement_id.strip() or not request.actor.strip() or not request.actor_role.strip():
                 return deny("IDENTITY_REQUIRED")
+            if not request.actor_authenticated:
+                return deny("ACTOR_NOT_AUTHENTICATED")
             if not request.engagement_active:
                 return deny("ENGAGEMENT_NOT_ACTIVE")
             if not request.capability.enabled:
@@ -250,8 +272,9 @@ class PolicyEngine:
                 return deny("CRITICAL_RISK_DISABLED")
 
             normalized = [canonicalize_target(target) for target in request.targets]
-            normalized_targets = tuple(item[0] for item in normalized)
-            rule_list = tuple(rules)
+            rule_list = tuple(
+                rule for rule in rules if rule.engagement_id == request.engagement_id
+            )
             matched: set[str] = set()
             resolved: set[str] = set()
 
@@ -281,17 +304,20 @@ class PolicyEngine:
                             ip = ipaddress.ip_address(address)
                         except ValueError:
                             return deny("DNS_RETURNED_INVALID_ADDRESS", tuple(sorted(matched)))
-                        if not self._allow_non_global and not ip.is_global:
+                        if not ip.is_global and not self._is_explicitly_permitted(ip):
                             return deny("NON_GLOBAL_ADDRESS_BLOCKED", tuple(sorted(matched)))
                         resolved.add(ip.compressed)
                 elif kind == "ip":
                     ip = ipaddress.ip_address(target)
-                    if not self._allow_non_global and not ip.is_global:
+                    if not ip.is_global and not self._is_explicitly_permitted(ip):
                         return deny("NON_GLOBAL_ADDRESS_BLOCKED", tuple(sorted(matched)))
                     resolved.add(ip.compressed)
                 elif kind == "cidr":
                     network = ipaddress.ip_network(target, strict=True)
-                    if not self._allow_non_global and not network.is_global:
+                    if not network.is_global and not any(
+                        network.version == allowed.version and network.subnet_of(allowed)
+                        for allowed in self._permitted_non_global
+                    ):
                         return deny("NON_GLOBAL_NETWORK_BLOCKED", tuple(sorted(matched)))
 
             approval_required = request.capability.risk_level in {
