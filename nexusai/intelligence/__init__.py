@@ -1,5 +1,6 @@
 """Advanced security intelligence primitives."""
 
+from nexusai.intelligence.approvals import ApprovalEvent, ApprovalRecord, ApprovalStatus
 from nexusai.intelligence.api_clients import DefectDojoReadOnlyClient, FaradayReadOnlyClient
 from nexusai.intelligence.attack_paths import AttackPathCandidate, analyze_evidence_backed_attack_paths
 from nexusai.intelligence.bloodhound import parse_bloodhound_opengraph_json
@@ -71,6 +72,9 @@ from nexusai.intelligence.tetragon import parse_tetragon_event, parse_tetragon_j
 from nexusai.intelligence.threat_dragon import ThreatDragonThreat, parse_threat_dragon_json
 
 __all__ = [
+    "ApprovalEvent",
+    "ApprovalRecord",
+    "ApprovalStatus",
     "AssetIdentityClaim",
     "AttackPathCandidate",
     "AssetIdentityResolution",
