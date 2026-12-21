@@ -25,7 +25,7 @@ class AdapterManifest:
     executable: str
     argv_prefix: tuple[str, ...]
     allowed_environment_names: tuple[str, ...] = ()
-    allowed_mounts: tuple[tuple[str, str], ...] = ()
+    allowed_mounts: tuple[tuple[str, str, str], ...] = ()
     allowed_egress_ports: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
@@ -52,9 +52,11 @@ class AdapterManifest:
         if len(set(self.allowed_environment_names)) != len(self.allowed_environment_names):
             raise ValueError("Allowed environment names must be unique.")
         if not isinstance(self.allowed_mounts, tuple) or any(
-            not isinstance(item, tuple) or len(item) != 2
-            or not isinstance(item[0], str) or not item[0].startswith("/")
-            or item[1] not in {"read_only", "read_write"}
+            not isinstance(item, tuple) or len(item) != 3
+            or not isinstance(item[0], str) or not item[0].strip()
+            or len(item[0]) > 512 or "/" in item[0] or "\\" in item[0]
+            or not isinstance(item[1], str) or not item[1].startswith("/")
+            or item[2] not in {"read_only", "read_write"}
             for item in self.allowed_mounts
         ):
             raise TypeError("allowed_mounts must contain (absolute_destination, access) tuples.")
@@ -76,9 +78,12 @@ class AdapterManifestRegistry:
         manifests: Iterable[AdapterManifest],
         *,
         egress_validator: Callable[[WorkerLaunchSpec, DispatchAuthorization], bool],
+        argument_validator: Callable[[WorkerLaunchSpec, AdapterManifest], bool],
     ) -> None:
         if not callable(egress_validator):
             raise TypeError("A trusted egress_validator is required.")
+        if not callable(argument_validator):
+            raise TypeError("A trusted argument_validator is required.")
         entries: dict[tuple[str, str, str, str], AdapterManifest] = {}
         for manifest in manifests:
             if not isinstance(manifest, AdapterManifest):
@@ -92,6 +97,7 @@ class AdapterManifestRegistry:
             entries[key] = manifest
         self._entries = entries
         self._egress_validator = egress_validator
+        self._argument_validator = argument_validator
 
     def validate(
         self,
@@ -125,7 +131,10 @@ class AdapterManifestRegistry:
         if not set(spec.environment_names).issubset(manifest.allowed_environment_names):
             return False
         allowed_mounts = set(manifest.allowed_mounts)
-        if any((mount.destination, mount.access) not in allowed_mounts for mount in spec.mounts):
+        if any(
+            (mount.source_ref, mount.destination, mount.access) not in allowed_mounts
+            for mount in spec.mounts
+        ):
             return False
         requested_addresses = {
             destination.address for destination in spec.network.allowed_destinations
@@ -139,6 +148,8 @@ class AdapterManifestRegistry:
         if not requested_ports.issubset(set(manifest.allowed_egress_ports)):
             return False
         try:
+            if self._argument_validator(spec, manifest) is not True:
+                return False
             return self._egress_validator(spec, authorization) is True
         except Exception:
             return False
