@@ -129,9 +129,14 @@ def canonicalize_target(value: str) -> tuple[str, str]:
                 raise PolicyError("Only HTTP and HTTPS URL targets are supported.")
             if parsed.username is not None or parsed.password is not None:
                 raise PolicyError("URL user-info is not permitted.")
-            if not parsed.hostname:
-                raise PolicyError("URL hostname is missing.")
-            _ = parsed.port  # Force invalid-port detection.
+            if not parsed.hostname or "\\" in value:
+                raise PolicyError("URL hostname is missing or contains ambiguous separators.")
+            port = parsed.port  # Force invalid-port detection.
+            default_port = 443 if parsed.scheme.lower() == "https" else 80
+            if port is not None and port != default_port:
+                raise PolicyError("Non-default URL ports require a future explicit port-scope contract.")
+            if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+                raise PolicyError("Only origin-root URLs are supported by the v1 host-scope policy.")
             host = _canonical_host(parsed.hostname)
             return host, "url"
         except ValueError as exc:
@@ -208,9 +213,9 @@ class PolicyEngine:
         allow_critical_operations: bool = False,
         decision_ttl_seconds: int = 30,
     ) -> None:
-        if not policy_version.strip():
+        if not isinstance(policy_version, str) or not policy_version.strip():
             raise ValueError("policy_version must not be empty.")
-        if not 1 <= decision_ttl_seconds <= 300:
+        if type(decision_ttl_seconds) is not int or not 1 <= decision_ttl_seconds <= 300:
             raise ValueError("decision_ttl_seconds must be between 1 and 300.")
         self.policy_version = policy_version
         self._resolver = resolver
@@ -223,12 +228,15 @@ class PolicyEngine:
         if any(type(value) is not int or value <= 0 for value in self._max_budget):
             raise ValueError("Policy budget ceilings must be positive integers.")
         try:
-            self._permitted_non_global = tuple(
-                ipaddress.ip_network(item, strict=True)
-                for item in permitted_non_global_networks
-            )
+            networks = tuple(ipaddress.ip_network(item, strict=True) for item in permitted_non_global_networks)
+            if any(
+                network.prefixlen < (24 if network.version == 4 else 64)
+                for network in networks
+            ):
+                raise ValueError("Lab network is too broad; use IPv4 /24 or narrower, IPv6 /64 or narrower.")
+            self._permitted_non_global = networks
         except ValueError as exc:
-            raise ValueError("Invalid explicitly permitted lab network.") from exc
+            raise ValueError("Invalid or overly broad explicitly permitted lab network.") from exc
         self._allow_critical = allow_critical_operations
         self._ttl = decision_ttl_seconds
         self._approvals: dict[str, ApprovalGrant] = {}
@@ -236,6 +244,15 @@ class PolicyEngine:
         self._lock = RLock()
 
     def _is_explicitly_permitted(self, address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        metadata_addresses = {
+            ipaddress.ip_address("169.254.169.254"),
+            ipaddress.ip_address("169.254.170.2"),
+            ipaddress.ip_address("100.100.100.200"),
+            ipaddress.ip_address("168.63.129.16"),
+            ipaddress.ip_address("fd00:ec2::254"),
+        }
+        if address in metadata_addresses or address.is_multicast or address.is_unspecified or address.is_reserved:
+            return False
         return any(
             address.version == network.version and address in network
             for network in self._permitted_non_global
@@ -295,7 +312,7 @@ class PolicyEngine:
                 return deny("ROLE_NOT_CONFIGURED")
             if request.capability.capability_id not in self._role_capabilities[request.actor_role]:
                 return deny("ROLE_NOT_AUTHORIZED_FOR_CAPABILITY")
-            if not request.engagement_active:
+            if request.engagement_active is not True:
                 return deny("ENGAGEMENT_NOT_ACTIVE")
             if not request.capability.enabled:
                 return deny("CAPABILITY_DISABLED")
