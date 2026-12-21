@@ -221,7 +221,10 @@ class PodmanWorkerSupervisor:
                     (spec.job_id, worker_id, container, spec.spec_digest, "created", created, json.dumps(expected_mounts, sort_keys=True)),
                 )
             except Exception:
-                self._command("rm", "--force", container, check=False)
+                if not self._stop_container(container, force=True):
+                    raise WorkerTerminationUnconfirmed(
+                        "Podman created a worker whose inventory write failed; removal could not be confirmed."
+                    )
                 raise
             self._specs[spec.job_id] = spec
             return container
@@ -375,14 +378,28 @@ class PodmanWorkerSupervisor:
                     close_fds=True, bufsize=0,
                 )
             except OSError as exc:
-                self._command("stop", "--time", "1", worker_handle, check=False)
+                if not self._stop_container(worker_handle, force=True):
+                    raise WorkerTerminationUnconfirmed(
+                        "Adapter process creation failed and container cleanup could not be confirmed."
+                    ) from exc
+                self._db.execute(
+                    "UPDATE workers SET state='stopped',finished_at=? WHERE job_id=?",
+                    (self._now().isoformat(), spec.job_id),
+                )
                 raise PodmanSupervisorError("Unable to start the isolated adapter process.") from exc
             self._processes[spec.job_id] = process
             self._specs[spec.job_id] = spec
-            self._db.execute(
-                "UPDATE workers SET state='running',started_at=? WHERE job_id=?",
-                (self._now().isoformat(), spec.job_id),
-            )
+            try:
+                self._db.execute(
+                    "UPDATE workers SET state='running',started_at=? WHERE job_id=?",
+                    (self._now().isoformat(), spec.job_id),
+                )
+            except Exception:
+                if not self.kill(worker_handle, reason="inventory_update_failed"):
+                    raise WorkerTerminationUnconfirmed(
+                        "Worker inventory update failed and process/container cleanup could not be confirmed."
+                    )
+                raise
             return True
 
     def _stop_container(self, container: str, *, force: bool) -> bool:
