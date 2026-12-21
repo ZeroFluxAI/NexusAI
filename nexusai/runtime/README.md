@@ -10,8 +10,11 @@ single job through a trusted, injected supervisor.
   isolation attestation, and bounded result envelope.
 - `dispatch_gate.py`: fail-closed dormant provisioning, one-time challenge
   verification, policy-lease rechecks, and explicit start gate.
+- `manifest.py`: administrator-supplied adapter manifests that pin image,
+  executable, argv prefix, capability risk/version, allowed mounts and egress
+  ports; a separate trusted egress validator is mandatory.
 - `dispatcher.py`: lifecycle coordination for prepare, attest, start, wait,
-  result validation, confirmed stop on lifecycle errors, and durable terminal
+  result validation, confirmed process-tree cleanup and durable terminal
   job-state updates.
 
 ## Critical deployment boundary
@@ -22,8 +25,9 @@ the OS/container/hypervisor boundary and cryptographically verify attestations.
 The Python protocol is not proof of isolation.
 
 The dispatcher requires a job already moved to RUNNING through the
-policy-bound coordinator and a trusted launch-spec validator backed by an
-immutable adapter manifest. That validator must confirm the executable,
+policy-bound coordinator and an AdapterManifestRegistry (or equivalent
+trusted launch-spec validator) backed by administrator-controlled immutable
+adapter manifests. It must confirm the executable,
 argument vector, pinned image, mounts and network destinations are exactly
 permitted for the registered adapter and approved request. Missing or failed
 validation blocks provisioning. The dispatcher derives dispatch authorization
