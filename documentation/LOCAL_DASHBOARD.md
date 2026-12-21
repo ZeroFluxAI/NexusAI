@@ -12,7 +12,7 @@ environment:
 PowerShell:
 
 ```powershell
-$env:NEXUSAI_API_TOKEN = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()
+$env:NEXUSAI_API_TOKEN = (python -c "import secrets; print(secrets.token_hex(32))")
 python -m nexusai.web.dashboard --host 127.0.0.1 --port 8766
 ```
 
