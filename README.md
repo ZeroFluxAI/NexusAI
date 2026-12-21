@@ -55,7 +55,7 @@ pinned worker-image digests, bounded resource and output limits, explicit
 filesystem/network policies, supervisor attestations, and a fail-closed
 authorization/attestation launch gate and a lifecycle dispatcher that
 coordinates an injected supervisor, validates bounded results, and records
-terminal job outcomes. It does not include a concrete container/process
+terminal job outcomes. Durable dispatch authorization is bound to the capability risk level and exact adapter/capability versions, not caller-supplied launch metadata. It does not include a concrete container/process
 supervisor or execute any security tool by itself.
 
 The runtime dispatcher is not yet backed by a concrete production worker
