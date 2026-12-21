@@ -145,3 +145,9 @@ def test_vault_provider_errors_are_sanitized(tmp_path):
         )
     assert "secret-value" not in str(error.value)
     assert "access_token" not in str(error.value)
+
+
+def test_vault_key_identifier_rejects_control_characters():
+    provider = CallbackKeyProvider(lambda _key_id: b"K" * 32)
+    with pytest.raises(ValueError, match="control characters"):
+        provider.get_key("metadata\nprod")
