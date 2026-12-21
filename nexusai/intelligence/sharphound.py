@@ -183,6 +183,8 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                 edge_hash = hashlib.sha256(
                     f"{report_digest}:member:{owner_id}:{member_id}:{member_index}".encode()
                 ).hexdigest()
+                if len(signals) >= MAX_SIGNALS:
+                    raise ValueError("SharpHound normalized signal count exceeds 100000.")
                 signals.append(DomainSignal(
                     signal_id=f"sharphound-edge:{edge_hash}",
                     domain=SecurityDomain.IDENTITY,
@@ -217,6 +219,8 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                 edge_hash = hashlib.sha256(
                     f"{report_digest}:ace:{owner_id}:{principal_id}:{right_name}:{ace_index}".encode()
                 ).hexdigest()
+                if len(signals) >= MAX_SIGNALS:
+                    raise ValueError("SharpHound normalized signal count exceeds 100000.")
                 signals.append(DomainSignal(
                     signal_id=f"sharphound-edge:{edge_hash}",
                     domain=SecurityDomain.IDENTITY,
