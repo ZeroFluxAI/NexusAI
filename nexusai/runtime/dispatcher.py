@@ -141,7 +141,7 @@ class WorkerDispatcher:
             )
             return DispatchOutcome(result=result, job_status=final.status, evidence=evidence)
         except Exception as exc:
-            if started and not worker_finished and verified is not None:
+            if not worker_finished and verified is not None:
                 self._stop_or_raise(verified.handle, exc)
             try:
                 current = self._coordinator.get_job(spec.job_id)
