@@ -1,0 +1,108 @@
+import json
+import time
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from nexusai.engagements.oidc import OIDCAuthenticationError, OIDCAuthenticator
+
+
+@pytest.fixture
+def oidc_material():
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
+    jwk.update({"kid": "signing-key-1", "use": "sig", "alg": "RS256"})
+    nonce = "N" * 32
+    claims = {
+        "iss": "https://issuer.example",
+        "aud": "nexusai-client",
+        "sub": "subject-123",
+        "iat": int(time.time()) - 5,
+        "exp": int(time.time()) + 300,
+        "nonce": nonce,
+        "acr": "urn:example:loa:2",
+        "amr": ["pwd", "mfa"],
+        "email": "private.user@example.org",
+    }
+    token = jwt.encode(
+        claims, private_key, algorithm="RS256",
+        headers={"kid": "signing-key-1", "typ": "JWT"},
+    )
+    authenticator = OIDCAuthenticator(
+        issuer="https://issuer.example",
+        client_id="nexusai-client",
+        jwks_provider=lambda: {"keys": [jwk]},
+        allowed_acr=frozenset({"urn:example:loa:2"}),
+        required_amr=frozenset({"mfa"}),
+    )
+    return authenticator, private_key, jwk, nonce, claims, token
+
+
+def test_oidc_verifier_accepts_valid_nonce_bound_id_token_without_pii(oidc_material):
+    authenticator, _, _, nonce, _, token = oidc_material
+    principal = authenticator.authenticate(token, expected_nonce=nonce)
+    assert principal.subject == "subject-123"
+    assert principal.issuer == "https://issuer.example"
+    assert principal.authenticated is True
+    assert "private.user@example.org" not in str(principal)
+
+
+def test_oidc_verifier_rejects_wrong_nonce_expired_token_and_wrong_audience(oidc_material):
+    authenticator, private_key, _, nonce, claims, token = oidc_material
+    with pytest.raises(OIDCAuthenticationError, match="nonce"):
+        authenticator.authenticate(token, expected_nonce="X" * 32)
+
+    expired = dict(claims, exp=int(time.time()) - 60)
+    expired_token = jwt.encode(expired, private_key, algorithm="RS256", headers={"kid": "signing-key-1"})
+    with pytest.raises(OIDCAuthenticationError):
+        authenticator.authenticate(expired_token, expected_nonce=nonce)
+
+    wrong_audience = dict(claims, aud="other-client")
+    wrong_aud_token = jwt.encode(wrong_audience, private_key, algorithm="RS256", headers={"kid": "signing-key-1"})
+    with pytest.raises(OIDCAuthenticationError):
+        authenticator.authenticate(wrong_aud_token, expected_nonce=nonce)
+
+
+def test_oidc_verifier_rejects_unknown_kid_alg_none_and_invalid_assurance(oidc_material):
+    authenticator, private_key, jwk, nonce, claims, _ = oidc_material
+    unknown = jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": "unknown"})
+    with pytest.raises(OIDCAuthenticationError):
+        authenticator.authenticate(unknown, expected_nonce=nonce)
+
+    none_token = jwt.encode(claims, key="", algorithm="none", headers={"kid": "signing-key-1"})
+    with pytest.raises(OIDCAuthenticationError):
+        authenticator.authenticate(none_token, expected_nonce=nonce)
+
+    weak = OIDCAuthenticator(
+        issuer="https://issuer.example", client_id="nexusai-client",
+        jwks_provider=lambda: {"keys": [jwk]},
+        allowed_acr=frozenset({"urn:example:loa:3"}),
+    )
+    valid = jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": "signing-key-1"})
+    with pytest.raises(OIDCAuthenticationError):
+        weak.authenticate(valid, expected_nonce=nonce)
+
+
+def test_oidc_verifier_rejects_duplicate_jwks_kids_and_oversized_tokens(oidc_material):
+    authenticator, _, jwk, nonce, _, token = oidc_material
+    duplicate = OIDCAuthenticator(
+        issuer="https://issuer.example", client_id="nexusai-client",
+        jwks_provider=lambda: {"keys": [jwk, dict(jwk)]},
+    )
+    with pytest.raises(OIDCAuthenticationError):
+        duplicate.authenticate(token, expected_nonce=nonce)
+    with pytest.raises(OIDCAuthenticationError, match="16 KiB"):
+        authenticator.authenticate("x" * 16_385, expected_nonce=nonce)
+
+
+def test_oidc_verifier_does_not_expose_jwks_or_token_errors(oidc_material):
+    _, _, _, nonce, _, token = oidc_material
+    broken = OIDCAuthenticator(
+        issuer="https://issuer.example", client_id="nexusai-client",
+        jwks_provider=lambda: (_ for _ in ()).throw(RuntimeError("private JWKS transport details")),
+    )
+    with pytest.raises(OIDCAuthenticationError) as exc:
+        broken.authenticate(token, expected_nonce=nonce)
+    assert "private JWKS" not in str(exc.value)
+    assert token not in str(exc.value)
