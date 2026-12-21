@@ -228,6 +228,10 @@ generated from the same model):
 }
 ```
 
+- Provide an offline threshold-calibration proposal from at least 20 reviewed
+  labeled cases covering all five bands. It minimizes ordinal band error and
+  reports baseline versus proposed metrics; proposed thresholds are never
+  applied automatically.
 - Do not interpret the priority score as a probability; benchmark evaluation
   does not auto-tune weights or claim statistical calibration without a
   representative labeled dataset.
