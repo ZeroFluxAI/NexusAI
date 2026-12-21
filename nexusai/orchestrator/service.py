@@ -59,6 +59,8 @@ class JobCoordinator:
         job = self._jobs.get_job(job_id)
         if job.status != JobStatus.RUNNING:
             raise ValueError("Only running jobs may load executable request inputs.")
+        if not self._authorization_permitted(job):
+            raise InvalidTransition("Current engagement membership no longer authorizes request loading.")
         if self._request_store is None or job.request_ref is None:
             raise ValueError("Job has no encrypted request payload store/reference.")
         payload = self._request_store.get(
