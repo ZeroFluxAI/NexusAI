@@ -1,0 +1,92 @@
+import json
+
+import pytest
+
+from nexusai.intelligence.identity_providers import (
+    parse_entra_signin_csv,
+    parse_okta_system_log_jsonl,
+)
+
+
+def test_okta_system_log_import_minimizes_identity_pii_and_hashes_ip():
+    event = {
+        "uuid": "event-001",
+        "eventType": "user.session.start",
+        "published": "2026-12-21T12:00:00Z",
+        "actor": {"id": "00u123", "displayName": "Sensitive Person", "alternateId": "person@example.org"},
+        "client": {"ipAddress": "192.0.2.44"},
+        "outcome": {"result": "SUCCESS"},
+        "target": [],
+    }
+    signals = parse_okta_system_log_jsonl(json.dumps(event))
+    assert len(signals) == 1
+    signal = signals[0]
+    assert signal.asset_key == "okta:user:00u123"
+    assert "person@example.org" not in signal.summary
+    assert "Sensitive Person" not in str(signal.attributes)
+    attrs = dict(signal.attributes)
+    assert attrs["source_ip_sha256"] != "192.0.2.44"
+    assert attrs["outcome"] == "SUCCESS"
+
+
+def test_okta_import_rejects_duplicate_keys_duplicate_events_and_bad_ip():
+    with pytest.raises(ValueError, match="Duplicate JSON"):
+        parse_okta_system_log_jsonl('{"uuid":"a","uuid":"b"}')
+    event = {
+        "uuid": "event-1", "eventType": "user.session.start",
+        "published": "2026-12-21T12:00:00Z", "actor": {"id": "u1"},
+        "outcome": {"result": "SUCCESS"}, "target": [],
+    }
+    with pytest.raises(ValueError, match="Duplicate Okta event"):
+        parse_okta_system_log_jsonl(json.dumps(event) + "\n" + json.dumps(event))
+    event["client"] = {"ipAddress": "not-an-ip"}
+    with pytest.raises(ValueError, match="IP address"):
+        parse_okta_system_log_jsonl(json.dumps(event))
+
+
+def test_okta_membership_edge_requires_explicit_user_and_group_targets():
+    event = {
+        "uuid": "event-2", "eventType": "group.user_membership.add",
+        "published": "2026-12-21T12:00:00Z", "actor": {"id": "admin-1"},
+        "outcome": {"result": "SUCCESS"},
+        "target": [{"type": "User", "id": "user-1"}, {"type": "Group", "id": "group-1"}],
+    }
+    signals = parse_okta_system_log_jsonl(json.dumps(event))
+    edge = next(item for item in signals if item.kind.value == "identity_edge")
+    assert edge.asset_key == "okta:user:user-1"
+    assert dict(edge.attributes)["target_asset"] == "okta:group:group-1"
+
+
+def test_entra_signin_csv_supports_actual_export_headers_and_redacts_pii():
+    csv_payload = (
+        "Date (UTC),User ID,User,Application,Application ID,IP address,Status\n"
+        "2026-12-21T12:00:00Z,11111111-2222-3333-4444-555555555555,"
+        "private.user@example.org,Office Portal,app-123,198.51.100.8,Success\n"
+    )
+    signals = parse_entra_signin_csv(csv_payload)
+    assert len(signals) == 1
+    signal = signals[0]
+    assert signal.asset_key.startswith("entra:user:")
+    assert "private.user@example.org" not in signal.summary
+    attrs = dict(signal.attributes)
+    assert attrs["status"] == "Success"
+    assert attrs["app_id"] == "app-123"
+    assert attrs["source_ip_sha256"] != "198.51.100.8"
+
+
+def test_entra_import_rejects_duplicate_headers_and_missing_timezone():
+    with pytest.raises(ValueError, match="duplicate normalized"):
+        parse_entra_signin_csv(
+            "User ID,UserID,Date,Application,Status\n"
+            "u1,u1,2026-12-21T12:00:00Z,App,Success\n"
+        )
+    with pytest.raises(ValueError, match="timezone"):
+        parse_entra_signin_csv(
+            "User ID,Date,Application,Status\n"
+            "u1,2026-12-21T12:00:00,App,Success\n"
+        )
+
+
+def test_entra_import_is_bounded():
+    with pytest.raises(ValueError, match="25 MiB"):
+        parse_entra_signin_csv("x" * (25 * 1024 * 1024 + 1))
