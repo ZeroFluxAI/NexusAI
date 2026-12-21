@@ -93,6 +93,13 @@ def test_duplicate_fingerprint_and_validation(tmp_path: Path):
                 weakness_key="CWE-89", title="Invalid", occurred_at="2026-01-02T00:00:00Z",
                 evidence_ids=("x", "x"),
             )
+        with pytest.raises(ValueError, match="non-empty tuple"):
+            store.create_finding(
+                finding_id="finding-4", asset_key="asset:server-4",
+                weakness_key="CWE-22", title="No evidence", occurred_at="2026-01-03T00:00:00Z",
+                evidence_ids=(),
+            )
+
 
 
 def test_missing_finding_and_limit_validation(tmp_path: Path):
