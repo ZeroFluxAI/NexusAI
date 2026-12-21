@@ -183,6 +183,7 @@ or authorized lab testing.
   submission plus `designated_approver`, `reason`, and optional `ttl_seconds`.
   The approval record stores the request digest and reason digest, not raw
   targets or parameters.
+- `GET /api/approvals/{approval_id}` returns the request summary and current status only to the requester or designated approver.
 - `POST /api/approvals/{approval_id}/decision` accepts an explicit boolean
   `approve` and optional reason. The store enforces the designated independent
   approver, current reviewer membership, expiry and one-time decision.
