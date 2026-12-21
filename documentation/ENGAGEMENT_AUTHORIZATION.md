@@ -34,11 +34,15 @@ JWKS callback and handle JWKS refresh. OIDCAuthorizationFlow adds a process-loca
 PKCE S256 authorization-code transaction coordinator: it creates state and nonce,
 pins the exact HTTPS redirect URI, expires and consumes state once, and delegates
 token exchange to a deployment-supplied callback. That callback must use TLS
-verification, reject redirects and bound token responses. This coordinator is
-not shared across worker processes and does not create browser sessions. Session
-cookies, durable shared transaction storage, CSRF, logout/revocation and live
-OIDC provider tests remain outstanding. Do not expose the Python service directly
-to untrusted clients.
+verification, reject redirects and bound token responses. The transaction
+coordinator is not shared across worker processes. OIDCSessionStore provides
+SQLCipher-only session metadata with hashed session/CSRF tokens, expiry and
+revocation; its cookie helpers use Secure, HttpOnly, SameSite=Strict session
+cookies and a separate readable CSRF cookie. The store requires a 32-byte key
+and never stores raw session or CSRF tokens. HTTP cookie parsing, Origin checks,
+CSRF enforcement on state-changing routes, multi-worker transaction sharing,
+logout/revocation routes and live OIDC provider tests remain integration work.
+Do not expose the Python service directly to untrusted clients.
 
 ## Two-person approvals
 
@@ -68,7 +72,7 @@ at submission time.
 
 ## Remaining integration gates
 
-- Replace the process-local OIDC transaction store with a protected shared/durable store for multi-worker deployments; implement the HTTPS token-exchange callback, browser session cookies, CSRF, logout/revocation policy and live issuer/JWKS rotation tests.
+- Replace the process-local OIDC transaction store with a protected shared store for multi-worker deployments; implement the HTTPS token-exchange callback and wire the encrypted session store/cookie helpers into HTTP middleware with Origin checks, CSRF enforcement, logout/revocation routes and live issuer/JWKS rotation tests.
 - Add SAML and non-OIDC session authentication only if required by the deployment.
 - Expose authenticated engagement/job APIs with CSRF, rate limits, request-size
   limits and role-aware response filtering.
