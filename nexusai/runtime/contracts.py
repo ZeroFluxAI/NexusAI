@@ -7,7 +7,9 @@ control before a tool adapter can be dispatched.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
+from uuid import UUID
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
@@ -55,7 +57,7 @@ class FilesystemMount:
         path = PurePosixPath(self.destination)
         if not isinstance(self.source_ref, str) or not self.source_ref.strip() or len(self.source_ref) > 512:
             raise WorkerContractError("Mount source_ref must be a bounded opaque reference.")
-        if not self.destination.startswith("/") or ".." in path.parts or str(path) != self.destination.rstrip("/") and self.destination != "/":
+        if not self.destination.startswith("/") or ".." in path.parts or str(path) != self.destination:
             raise WorkerContractError("Mount destination must be a normalized absolute POSIX path.")
         if self.access not in {"read_only", "read_write"}:
             raise WorkerContractError("Mount access must be read_only or read_write.")
@@ -74,8 +76,15 @@ class NetworkEgressPolicy:
     def __post_init__(self) -> None:
         if len(self.allowed_destinations) > 128 or len(set(self.allowed_destinations)) != len(self.allowed_destinations):
             raise WorkerContractError("Egress destinations must be unique and limited to 128.")
-        if any(not isinstance(item, str) or not item or len(item) > 253 or any(c.isspace() for c in item) for item in self.allowed_destinations):
-            raise WorkerContractError("Egress destinations must be bounded host/IP/CIDR values.")
+        for item in self.allowed_destinations:
+            if not isinstance(item, str):
+                raise WorkerContractError("Egress destinations must be IP address literals.")
+            try:
+                address = ipaddress.ip_address(item)
+            except ValueError as exc:
+                raise WorkerContractError("Egress allowlists must use resolved IP literals, never hostnames or broad CIDRs.") from exc
+            if address.compressed != item:
+                raise WorkerContractError("Egress IP literals must use canonical compressed formatting.")
         if any(type(flag) is not bool for flag in (
             self.allow_dns, self.allow_control_plane,
             self.redirect_revalidation_required, self.destination_pinning_required,
@@ -107,6 +116,13 @@ class WorkerLaunchSpec:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip() or len(value) > 512:
                 raise WorkerContractError(f"{name} is required and must be bounded.")
+        try:
+            UUID(self.job_id)
+            UUID(self.engagement_id)
+        except ValueError as exc:
+            raise WorkerContractError("job_id and engagement_id must be UUIDs.") from exc
+        if not isinstance(self.budget, ResourceBudget):
+            raise WorkerContractError("budget must be a validated ResourceBudget.")
         if not re.fullmatch(r"[0-9a-f]{64}", self.request_digest):
             raise WorkerContractError("request_digest must be a lowercase SHA-256 digest.")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image_digest):
@@ -138,6 +154,12 @@ class WorkerLaunchSpec:
             "adapter_version": self.adapter_version, "capability_id": self.capability_id,
             "executable": self.executable, "argv": list(self.argv),
             "image_digest": self.image_digest,
+            "budget": {
+                "timeout_seconds": self.budget.timeout_seconds,
+                "max_operations": self.budget.max_operations,
+                "max_output_bytes": self.budget.max_output_bytes,
+                "max_concurrency": self.budget.max_concurrency,
+            },
             "limits": {
                 "timeout_seconds": self.limits.timeout_seconds,
                 "memory_bytes": self.limits.memory_bytes,
