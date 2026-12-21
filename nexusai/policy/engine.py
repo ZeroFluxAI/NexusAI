@@ -286,6 +286,10 @@ class PolicyEngine:
         self._lock = RLock()
 
     @property
+    def role_capabilities(self) -> dict[str, frozenset[str]]:
+        return {role: frozenset(values) for role, values in self._role_capabilities.items()}
+
+    @property
     def audit_configured(self) -> bool:
         """Whether policy decisions can be durably/externally recorded by the caller."""
         return self._audit_recorder is not None
