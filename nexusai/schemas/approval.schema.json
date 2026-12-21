@@ -1,0 +1,15 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/approval.schema.json",
+  "title":"NexusAI Approval","type":"object","additionalProperties":false,
+  "required":["id","schema_version","job_id","request_digest","decision","approver","decided_at","expires_at"],
+  "properties":{
+    "id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
+    "job_id":{"type":"string","format":"uuid"},
+    "request_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "decision":{"enum":["approved","denied","revoked"]},
+    "approver":{"type":"string","minLength":1,"maxLength":128},
+    "decided_at":{"type":"string","format":"date-time"},
+    "expires_at":{"type":"string","format":"date-time"}
+  }
+}

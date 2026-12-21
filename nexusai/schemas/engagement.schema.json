@@ -1,0 +1,17 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/engagement.schema.json",
+  "title":"NexusAI Engagement","type":"object","additionalProperties":false,
+  "required":["id","schema_version","name","owner","status","created_at","updated_at","scope","policy_profile","approval_policy"],
+  "properties":{
+    "id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
+    "name":{"type":"string","minLength":1,"maxLength":160},
+    "owner":{"type":"string","minLength":1,"maxLength":128},
+    "status":{"enum":["draft","active","paused","closed"]},
+    "created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"},
+    "scope":{"type":"array","items":{"type":"string","minLength":1},"minItems":1,"uniqueItems":true},
+    "policy_profile":{"type":"string","minLength":1,"maxLength":128},
+    "approval_policy":{"type":"string","minLength":1,"maxLength":128},
+    "metadata":{"type":"object","maxProperties":32}
+  }
+}

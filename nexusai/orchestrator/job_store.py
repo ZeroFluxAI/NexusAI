@@ -1,0 +1,710 @@
+"""SQLite-backed job metadata and transactional job-event ledger.
+
+No target requests, credentials, or raw tool output are persisted here. The
+caller stores sensitive request material in a separate protected store and
+retains only an opaque reference outside this initial metadata layer.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import RLock
+
+from nexusai.core.digests import sha256_digest
+from nexusai.core.models import JobStatus, ResourceBudget
+from nexusai.orchestrator.state_machine import InvalidTransition, validate_transition
+from nexusai.policy.engine import PolicyDecision
+
+
+class JobNotFound(KeyError):
+    """Raised when a requested job does not exist."""
+
+
+class IdempotencyConflict(ValueError):
+    """Raised when an idempotency key is reused for a different request."""
+
+
+@dataclass(frozen=True, slots=True)
+class JobRecord:
+    job_id: str
+    engagement_id: str
+    capability_id: str
+    requested_by: str
+    status: JobStatus
+    request_digest: str
+    budget: ResourceBudget
+    cancel_requested: bool
+    policy_decision_id: str | None
+    approval_id: str | None
+    policy_version: str | None
+    policy_expires_at: str | None
+    created_at: str
+    updated_at: str
+    finished_at: str | None
+    idempotency_key: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class JobEvent:
+    sequence: int
+    event_id: str
+    engagement_id: str
+    job_id: str
+    event_type: str
+    actor: str
+    occurred_at: str
+    correlation_id: str
+    payload_digest: str
+    previous_event_digest: str | None
+    event_digest: str
+
+
+_TERMINAL = {
+    JobStatus.SUCCEEDED,
+    JobStatus.FAILED,
+    JobStatus.CANCELLED,
+    JobStatus.DENIED,
+    JobStatus.TIMED_OUT,
+}
+
+
+class JobStore:
+    """Thread-safe SQLite job store with transactional status audit events."""
+
+    def __init__(self, database_path: str | Path) -> None:
+        path = str(database_path)
+        if not path:
+            raise ValueError("database_path must not be empty.")
+        if path != ":memory:":
+            path = str(Path(path).expanduser())
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(
+            path, timeout=5.0, isolation_level=None, check_same_thread=False
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._lock = RLock()
+        with self._lock:
+            self._connection.execute("PRAGMA foreign_keys = ON")
+            self._connection.execute("PRAGMA busy_timeout = 5000")
+            self._connection.execute("PRAGMA synchronous = FULL")
+            if path != ":memory:":
+                self._connection.execute("PRAGMA journal_mode = WAL")
+            self._initialize()
+
+    def _initialize(self) -> None:
+        version = self._connection.execute("PRAGMA user_version").fetchone()[0]
+        if version > 2:
+            raise RuntimeError(f"Job database schema version {version} is newer than this application.")
+        self._connection.executescript("""
+            CREATE TABLE IF NOT EXISTS jobs (
+                job_id TEXT PRIMARY KEY,
+                engagement_id TEXT NOT NULL,
+                capability_id TEXT NOT NULL,
+                requested_by TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN (
+                    'queued','awaiting_approval','authorized','running',
+                    'succeeded','failed','cancelled','denied','timed_out'
+                )),
+                request_digest TEXT NOT NULL CHECK (length(request_digest) = 64),
+                timeout_seconds INTEGER NOT NULL CHECK (timeout_seconds > 0),
+                max_operations INTEGER NOT NULL CHECK (max_operations > 0),
+                max_output_bytes INTEGER NOT NULL CHECK (max_output_bytes > 0),
+                max_concurrency INTEGER NOT NULL CHECK (max_concurrency > 0),
+                cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
+                policy_decision_id TEXT,
+                approval_id TEXT,
+                policy_version TEXT,
+                policy_expires_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT,
+                idempotency_key TEXT
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_jobs_idempotency
+            ON jobs(engagement_id, idempotency_key)
+            WHERE idempotency_key IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS job_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT NOT NULL UNIQUE,
+                engagement_id TEXT NOT NULL,
+                job_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                correlation_id TEXT NOT NULL,
+                payload_digest TEXT NOT NULL CHECK (length(payload_digest) = 64),
+                previous_event_digest TEXT,
+                event_digest TEXT NOT NULL CHECK (length(event_digest) = 64),
+                FOREIGN KEY(job_id) REFERENCES jobs(job_id)
+            );
+        """)
+        if version == 1:
+            columns = {
+                row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")
+            }
+            for name, definition in (
+                ("policy_decision_id", "TEXT"),
+                ("approval_id", "TEXT"),
+                ("policy_version", "TEXT"),
+                ("policy_expires_at", "TEXT"),
+            ):
+                if name not in columns:
+                    self._connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+        self._connection.execute("PRAGMA user_version = 2")
+
+    @staticmethod
+    def _validate_uuid(value: str, field: str) -> str:
+        try:
+            return str(uuid.UUID(value))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError(f"{field} must be a valid UUID.") from exc
+
+    @staticmethod
+    def _validate_digest(value: str) -> None:
+        if not isinstance(value, str) or len(value) != 64:
+            raise ValueError("request_digest must be a SHA-256 hex digest.")
+        try:
+            int(value, 16)
+        except ValueError as exc:
+            raise ValueError("request_digest is malformed.") from exc
+
+    def _append_event(
+        self,
+        *,
+        engagement_id: str,
+        job_id: str,
+        event_type: str,
+        actor: str,
+        correlation_id: str,
+        payload_digest: str,
+        occurred_at: str,
+    ) -> None:
+        previous_row = self._connection.execute(
+            "SELECT event_digest FROM job_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous = previous_row["event_digest"] if previous_row else None
+        fields = {
+            "event_id": str(uuid.uuid4()),
+            "engagement_id": engagement_id,
+            "job_id": job_id,
+            "event_type": event_type,
+            "actor": actor,
+            "occurred_at": occurred_at,
+            "correlation_id": correlation_id,
+            "payload_digest": payload_digest,
+            "previous_event_digest": previous,
+        }
+        event_digest = sha256_digest(fields)
+        self._connection.execute(
+            """INSERT INTO job_events (
+                event_id, engagement_id, job_id, event_type, actor,
+                occurred_at, correlation_id, payload_digest,
+                previous_event_digest, event_digest
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                fields["event_id"], engagement_id, job_id, event_type, actor,
+                occurred_at, correlation_id, payload_digest, previous, event_digest,
+            ),
+        )
+
+    @staticmethod
+    def _record(row: sqlite3.Row) -> JobRecord:
+        return JobRecord(
+            job_id=row["job_id"],
+            engagement_id=row["engagement_id"],
+            capability_id=row["capability_id"],
+            requested_by=row["requested_by"],
+            status=JobStatus(row["status"]),
+            request_digest=row["request_digest"],
+            budget=ResourceBudget(
+                timeout_seconds=row["timeout_seconds"],
+                max_operations=row["max_operations"],
+                max_output_bytes=row["max_output_bytes"],
+                max_concurrency=row["max_concurrency"],
+            ),
+            cancel_requested=bool(row["cancel_requested"]),
+            policy_decision_id=row["policy_decision_id"],
+            approval_id=row["approval_id"],
+            policy_version=row["policy_version"],
+            policy_expires_at=row["policy_expires_at"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            finished_at=row["finished_at"],
+            idempotency_key=row["idempotency_key"],
+        )
+
+    def create_job(
+        self,
+        *,
+        engagement_id: str,
+        capability_id: str,
+        requested_by: str,
+        request_digest: str,
+        budget: ResourceBudget,
+        idempotency_key: str | None = None,
+        job_id: str | None = None,
+    ) -> JobRecord:
+        engagement_id = self._validate_uuid(engagement_id, "engagement_id")
+        job_id = self._validate_uuid(job_id or str(uuid.uuid4()), "job_id")
+        self._validate_digest(request_digest)
+        request_digest = request_digest.lower()
+        if not isinstance(budget, ResourceBudget):
+            raise TypeError("budget must be a ResourceBudget.")
+        if not isinstance(capability_id, str) or not capability_id.strip() or not isinstance(requested_by, str) or not requested_by.strip():
+            raise ValueError("capability_id and requested_by are required.")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str)
+            or not idempotency_key.strip()
+            or len(idempotency_key) > 128
+        ):
+            raise ValueError("idempotency_key must be 1-128 non-whitespace characters.")
+
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                if idempotency_key is not None:
+                    existing = self._connection.execute(
+                        "SELECT * FROM jobs WHERE engagement_id=? AND idempotency_key=?",
+                        (engagement_id, idempotency_key),
+                    ).fetchone()
+                    if existing:
+                        if (
+                            existing["request_digest"] != request_digest
+                            or existing["capability_id"] != capability_id
+                            or existing["requested_by"] != requested_by
+                            or existing["timeout_seconds"] != budget.timeout_seconds
+                            or existing["max_operations"] != budget.max_operations
+                            or existing["max_output_bytes"] != budget.max_output_bytes
+                            or existing["max_concurrency"] != budget.max_concurrency
+                        ):
+                            raise IdempotencyConflict(
+                                "Idempotency key already belongs to a different request."
+                            )
+                        self._connection.execute("COMMIT")
+                        return self._record(existing)
+
+                self._connection.execute(
+                    """INSERT INTO jobs (
+                        job_id, engagement_id, capability_id, requested_by, status,
+                        request_digest, timeout_seconds, max_operations,
+                        max_output_bytes, max_concurrency, cancel_requested,
+                        policy_decision_id, approval_id, policy_version, policy_expires_at,
+                        created_at, updated_at, finished_at, idempotency_key
+                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
+                    (
+                        job_id, engagement_id, capability_id, requested_by,
+                        request_digest, budget.timeout_seconds, budget.max_operations,
+                        budget.max_output_bytes, budget.max_concurrency, now, now,
+                        idempotency_key,
+                    ),
+                )
+                self._append_event(
+                    engagement_id=engagement_id,
+                    job_id=job_id,
+                    event_type="job.created",
+                    actor=requested_by,
+                    correlation_id=job_id,
+                    payload_digest=request_digest,
+                    occurred_at=now,
+                )
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                self._connection.execute("COMMIT")
+                return self._record(row)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def get_job(self, job_id: str) -> JobRecord:
+        job_id = self._validate_uuid(job_id, "job_id")
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+            ).fetchone()
+        if row is None:
+            raise JobNotFound(job_id)
+        return self._record(row)
+
+    def authorize_job(
+        self,
+        job_id: str,
+        decision: PolicyDecision,
+        *,
+        actor: str,
+    ) -> JobRecord:
+        """Bind a queued job to a fresh, matching allow decision."""
+        job_id = self._validate_uuid(job_id, "job_id")
+        if (
+            not isinstance(decision, PolicyDecision)
+            or decision.allowed is not True
+            or decision.reason_code != "ALLOW"
+            or not isinstance(decision.policy_version, str)
+            or not decision.policy_version.strip()
+        ):
+            raise ValueError("A successful, versioned PolicyDecision is required.")
+        if decision.approval_id is not None:
+            self._validate_uuid(decision.approval_id, "approval_id")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        now = datetime.now(timezone.utc)
+        if decision.expires_at.tzinfo is None or decision.expires_at <= now:
+            raise InvalidTransition("Policy decision has expired.")
+        decision_id = str(uuid.uuid4())
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                current = JobStatus(row["status"])
+                validate_transition(current, JobStatus.AUTHORIZED)
+                if decision.request_digest != row["request_digest"]:
+                    raise InvalidTransition("Policy decision request digest does not match the job.")
+                now_text = now.isoformat()
+                expires_text = decision.expires_at.astimezone(timezone.utc).isoformat()
+                payload_digest = sha256_digest({
+                    "decision_id": decision_id,
+                    "request_digest": decision.request_digest,
+                    "policy_version": decision.policy_version,
+                    "expires_at": expires_text,
+                })
+                self._connection.execute(
+                    """UPDATE jobs SET status=?, policy_decision_id=?, approval_id=?,
+                    policy_version=?, policy_expires_at=?, updated_at=?
+                    WHERE job_id=? AND status=?""",
+                    (JobStatus.AUTHORIZED.value, decision_id, decision.approval_id,
+                     decision.policy_version, expires_text, now_text, job_id, current.value),
+                )
+                self._append_event(
+                    engagement_id=row["engagement_id"],
+                    job_id=job_id,
+                    event_type="job.authorized",
+                    actor=actor,
+                    correlation_id=job_id,
+                    payload_digest=payload_digest,
+                    occurred_at=now_text,
+                )
+                updated = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                self._connection.execute("COMMIT")
+                return self._record(updated)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def start_job(self, job_id: str, *, actor: str, policy_version: str) -> JobRecord:
+        """Start only while the job's bound policy decision remains fresh."""
+        job_id = self._validate_uuid(job_id, "job_id")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        if not isinstance(policy_version, str) or not policy_version.strip():
+            raise ValueError("current policy_version is required.")
+        now = datetime.now(timezone.utc)
+        now_text = now.isoformat()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                current = JobStatus(row["status"])
+                validate_transition(current, JobStatus.RUNNING)
+                expiry_value = row["policy_expires_at"]
+                if not row["policy_decision_id"] or not expiry_value or not row["policy_version"]:
+                    raise InvalidTransition("Job has no complete bound policy decision.")
+                expiry = datetime.fromisoformat(expiry_value)
+                stale_policy = row["policy_version"] != policy_version
+                expired_policy = expiry.tzinfo is None or expiry <= now
+                if stale_policy or expired_policy:
+                    reason = "policy_version_changed" if stale_policy else "policy_decision_expired"
+                    payload_digest = sha256_digest({
+                        "reason": reason,
+                        "policy_decision_id": row["policy_decision_id"],
+                        "stored_policy_version": row["policy_version"],
+                        "current_policy_version": policy_version,
+                    })
+                    self._connection.execute(
+                        """UPDATE jobs SET status=?, updated_at=?, finished_at=?
+                        WHERE job_id=? AND status=?""",
+                        (JobStatus.DENIED.value, now_text, now_text, job_id, current.value),
+                    )
+                    self._append_event(
+                        engagement_id=row["engagement_id"],
+                        job_id=job_id,
+                        event_type=f"job.denied.{reason}",
+                        actor=actor,
+                        correlation_id=job_id,
+                        payload_digest=payload_digest,
+                        occurred_at=now_text,
+                    )
+                else:
+                    payload_digest = sha256_digest({
+                        "policy_decision_id": row["policy_decision_id"],
+                        "policy_expires_at": expiry_value,
+                    })
+                    self._connection.execute(
+                        """UPDATE jobs SET status=?, updated_at=?
+                        WHERE job_id=? AND status=?""",
+                        (JobStatus.RUNNING.value, now_text, job_id, current.value),
+                    )
+                    self._append_event(
+                        engagement_id=row["engagement_id"],
+                        job_id=job_id,
+                        event_type="job.started",
+                        actor=actor,
+                        correlation_id=job_id,
+                        payload_digest=payload_digest,
+                        occurred_at=now_text,
+                    )
+                updated = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                self._connection.execute("COMMIT")
+                return self._record(updated)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def transition(
+        self,
+        job_id: str,
+        new_status: JobStatus,
+        *,
+        actor: str,
+        reason: str,
+        policy_version: str | None = None,
+    ) -> JobRecord:
+        job_id = self._validate_uuid(job_id, "job_id")
+        if not isinstance(new_status, JobStatus):
+            raise TypeError("new_status must be a JobStatus.")
+        if new_status in {JobStatus.AUTHORIZED, JobStatus.RUNNING}:
+            raise InvalidTransition("Use authorize_job() or start_job() for protected execution states.")
+        if not isinstance(actor, str) or not actor.strip() or not isinstance(reason, str) or not reason.strip() or len(reason) > 256:
+            raise ValueError("actor is required and reason must be at most 256 characters.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                current = JobStatus(row["status"])
+                validate_transition(current, new_status)
+                if current == JobStatus.RUNNING and new_status == JobStatus.SUCCEEDED:
+                    if row["cancel_requested"]:
+                        raise InvalidTransition("A cancellation request is pending.")
+                    if not isinstance(policy_version, str) or policy_version != row["policy_version"]:
+                        raise InvalidTransition("Policy version changed; job cannot be marked successful.")
+                    if not row["policy_expires_at"] or datetime.fromisoformat(row["policy_expires_at"]) <= datetime.now(timezone.utc):
+                        raise InvalidTransition("Policy execution lease expired; job cannot succeed.")
+                payload_digest = sha256_digest({
+                    "from": current.value,
+                    "to": new_status.value,
+                    "reason": reason,
+                })
+                finished_at = now if new_status in _TERMINAL else None
+                self._connection.execute(
+                    """UPDATE jobs SET status=?, updated_at=?, finished_at=?
+                    WHERE job_id=? AND status=?""",
+                    (new_status.value, now, finished_at, job_id, current.value),
+                )
+                self._append_event(
+                    engagement_id=row["engagement_id"],
+                    job_id=job_id,
+                    event_type=f"job.status.{new_status.value}",
+                    actor=actor,
+                    correlation_id=job_id,
+                    payload_digest=payload_digest,
+                    occurred_at=now,
+                )
+                updated = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                self._connection.execute("COMMIT")
+                return self._record(updated)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def check_execution_guard(
+        self,
+        job_id: str,
+        *,
+        actor: str,
+        policy_version: str,
+    ) -> bool:
+        """Return whether execution may continue; request cancellation on stale lease."""
+        job_id = self._validate_uuid(job_id, "job_id")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        if not isinstance(policy_version, str) or not policy_version.strip():
+            raise ValueError("current policy_version is required.")
+        now = datetime.now(timezone.utc)
+        now_text = now.isoformat()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=?", (job_id,)
+                ).fetchone()
+                if row is None:
+                    raise JobNotFound(job_id)
+                if row["status"] != JobStatus.RUNNING.value:
+                    self._connection.execute("COMMIT")
+                    return False
+                if row["cancel_requested"]:
+                    self._connection.execute("COMMIT")
+                    return False
+                expiry_value = row["policy_expires_at"]
+                try:
+                    expired = not expiry_value or datetime.fromisoformat(expiry_value) <= now
+                except ValueError:
+                    expired = True
+                stale = row["policy_version"] != policy_version
+                if expired or stale:
+                    reason = "policy_lease_expired" if expired else "policy_version_changed"
+                    payload_digest = sha256_digest({
+                        "reason": reason,
+                        "policy_decision_id": row["policy_decision_id"],
+                        "stored_policy_version": row["policy_version"],
+                        "current_policy_version": policy_version,
+                    })
+                    self._connection.execute(
+                        "UPDATE jobs SET cancel_requested=1, updated_at=? WHERE job_id=?",
+                        (now_text, job_id),
+                    )
+                    self._append_event(
+                        engagement_id=row["engagement_id"],
+                        job_id=job_id,
+                        event_type=f"job.cancel_requested.{reason}",
+                        actor=actor,
+                        correlation_id=job_id,
+                        payload_digest=payload_digest,
+                        occurred_at=now_text,
+                    )
+                    self._connection.execute("COMMIT")
+                    return False
+                self._connection.execute("COMMIT")
+                return True
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def request_cancel(self, job_id: str, *, actor: str) -> JobRecord:
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        job = self.get_job(job_id)
+        if job.status in _TERMINAL:
+            raise InvalidTransition(f"Cannot cancel terminal job state {job.status.value}.")
+        if job.status == JobStatus.RUNNING:
+            now = datetime.now(timezone.utc).isoformat()
+            with self._lock:
+                self._connection.execute("BEGIN IMMEDIATE")
+                try:
+                    row = self._connection.execute(
+                        "SELECT * FROM jobs WHERE job_id=?", (job.job_id,)
+                    ).fetchone()
+                    if row is None:
+                        raise JobNotFound(job.job_id)
+                    if row["status"] != JobStatus.RUNNING.value:
+                        raise InvalidTransition("Job state changed while cancellation was requested.")
+                    if row["cancel_requested"]:
+                        self._connection.execute("COMMIT")
+                        return self._record(row)
+                    self._connection.execute(
+                        "UPDATE jobs SET cancel_requested=1, updated_at=? WHERE job_id=?",
+                        (now, job.job_id),
+                    )
+                    payload = sha256_digest({"cancel_requested": True})
+                    self._append_event(
+                        engagement_id=row["engagement_id"],
+                        job_id=job.job_id,
+                        event_type="job.cancel_requested",
+                        actor=actor,
+                        correlation_id=job.job_id,
+                        payload_digest=payload,
+                        occurred_at=now,
+                    )
+                    updated = self._connection.execute(
+                        "SELECT * FROM jobs WHERE job_id=?", (job.job_id,)
+                    ).fetchone()
+                    self._connection.execute("COMMIT")
+                    return self._record(updated)
+                except Exception:
+                    self._connection.execute("ROLLBACK")
+                    raise
+        return self.transition(
+            job.job_id, JobStatus.CANCELLED, actor=actor, reason="Cancellation requested before execution."
+        )
+
+    def list_events(self, job_id: str | None = None) -> tuple[JobEvent, ...]:
+        query = "SELECT * FROM job_events"
+        args: tuple[str, ...] = ()
+        if job_id is not None:
+            query += " WHERE job_id=?"
+            args = (self._validate_uuid(job_id, "job_id"),)
+        query += " ORDER BY sequence"
+        with self._lock:
+            rows = self._connection.execute(query, args).fetchall()
+        return tuple(
+            JobEvent(
+                sequence=row["sequence"],
+                event_id=row["event_id"],
+                engagement_id=row["engagement_id"],
+                job_id=row["job_id"],
+                event_type=row["event_type"],
+                actor=row["actor"],
+                occurred_at=row["occurred_at"],
+                correlation_id=row["correlation_id"],
+                payload_digest=row["payload_digest"],
+                previous_event_digest=row["previous_event_digest"],
+                event_digest=row["event_digest"],
+            )
+            for row in rows
+        )
+
+    def verify_audit_chain(self) -> bool:
+        previous = None
+        for event in self.list_events():
+            fields = {
+                "event_id": event.event_id,
+                "engagement_id": event.engagement_id,
+                "job_id": event.job_id,
+                "event_type": event.event_type,
+                "actor": event.actor,
+                "occurred_at": event.occurred_at,
+                "correlation_id": event.correlation_id,
+                "payload_digest": event.payload_digest,
+                "previous_event_digest": previous,
+            }
+            if event.previous_event_digest != previous:
+                return False
+            if sha256_digest(fields) != event.event_digest:
+                return False
+            previous = event.event_digest
+        return True
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    def __enter__(self) -> "JobStore":
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()

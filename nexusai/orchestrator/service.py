@@ -1,0 +1,105 @@
+"""Policy-to-job coordination without direct tool execution."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable
+
+from nexusai.core.models import JobStatus, ScopeRule
+from nexusai.orchestrator.job_store import JobRecord, JobStore
+from nexusai.policy.engine import PolicyDecision, PolicyEngine, PolicyRequest
+
+
+@dataclass(frozen=True, slots=True)
+class JobSubmission:
+    job: JobRecord
+    decision: PolicyDecision | None
+
+
+class JobCoordinator:
+    """Connect policy evaluation to durable job state; never launches adapters."""
+
+    def __init__(self, policy_engine: PolicyEngine, job_store: JobStore) -> None:
+        if not policy_engine.audit_configured:
+            raise ValueError("JobCoordinator requires a policy engine with an audit recorder.")
+        self._policy = policy_engine
+        self._jobs = job_store
+
+    def submit(
+        self,
+        request: PolicyRequest,
+        rules: Iterable[ScopeRule],
+        *,
+        approval_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> JobSubmission:
+        job = self._jobs.create_job(
+            engagement_id=request.engagement_id,
+            capability_id=request.capability.capability_id,
+            requested_by=request.actor,
+            request_digest=request.request_digest,
+            budget=request.budget,
+            idempotency_key=idempotency_key,
+        )
+        if job.status not in {JobStatus.QUEUED, JobStatus.AWAITING_APPROVAL}:
+            return JobSubmission(job=job, decision=None)
+
+        decision = self._policy.evaluate(
+            request, rules, approval_id=approval_id
+        )
+        if decision.allowed:
+            authorized = self._jobs.authorize_job(
+                job.job_id, decision, actor=request.actor
+            )
+            return JobSubmission(job=authorized, decision=decision)
+
+        if decision.reason_code == "HUMAN_APPROVAL_REQUIRED":
+            if job.status == JobStatus.QUEUED:
+                job = self._jobs.transition(
+                    job.job_id,
+                    JobStatus.AWAITING_APPROVAL,
+                    actor=request.actor,
+                    reason=decision.reason_code,
+                )
+            return JobSubmission(job=job, decision=decision)
+
+        if job.status in {JobStatus.QUEUED, JobStatus.AWAITING_APPROVAL}:
+            job = self._jobs.transition(
+                job.job_id,
+                JobStatus.DENIED,
+                actor=request.actor,
+                reason=decision.reason_code,
+            )
+        return JobSubmission(job=job, decision=decision)
+
+    def start(self, job_id: str, *, actor: str) -> JobRecord:
+        """Move an authorized job to running only with a fresh policy lease."""
+        return self._jobs.start_job(
+            job_id, actor=actor, policy_version=self._policy.policy_version
+        )
+
+    def execution_guard(self, job_id: str, *, actor: str) -> bool:
+        """Adapters must poll this guard and stop when it returns False."""
+        return self._jobs.check_execution_guard(
+            job_id, actor=actor, policy_version=self._policy.policy_version
+        )
+
+    def finish(
+        self,
+        job_id: str,
+        status: JobStatus,
+        *,
+        actor: str,
+        reason: str,
+    ) -> JobRecord:
+        if status not in {
+            JobStatus.SUCCEEDED,
+            JobStatus.FAILED,
+            JobStatus.CANCELLED,
+            JobStatus.TIMED_OUT,
+        }:
+            raise ValueError("finish() accepts only terminal execution outcomes.")
+        return self._jobs.transition(
+            job_id, status, actor=actor, reason=reason,
+            policy_version=self._policy.policy_version if status == JobStatus.SUCCEEDED else None,
+        )

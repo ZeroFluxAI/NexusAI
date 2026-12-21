@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexusai"
+version = "0.1.0"
+description = "Local-first, policy-governed cybersecurity orchestration platform"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "ZeroFluxAI" }]
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["nexusai*"]
+
+[tool.setuptools.package-data]
+nexusai = ["schemas/*.json"]

@@ -1,0 +1,32 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/evidence.schema.json",
+  "title":"NexusAI Evidence Reference","type":"object","additionalProperties":false,
+  "required":["id","schema_version","engagement_id","kind","storage_ref","sha256","size_bytes","collected_at","source_job_id","redaction_state"],
+  "properties":{
+    "id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
+    "engagement_id":{"type":"string","format":"uuid"},
+    "kind":{"enum":["http_exchange","screenshot","log","file","scanner_report","manual_note","other"]},
+    "storage_ref":{"type":"string","minLength":1,"maxLength":512},
+    "sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "size_bytes":{"type":"integer","minimum":0,"maximum":1073741824},
+    "collected_at":{"type":"string","format":"date-time"},
+    "source_job_id":{"type":"string","format":"uuid"},
+    "redaction_state":{"enum":["not_reviewed","redacted","not_required"]},
+    "parent_evidence_id":{"type":["string","null"],"format":"uuid"},
+    "media_type":{"type":"string","maxLength":128}
+  },
+  "allOf":[
+    {
+      "if":{"properties":{"redaction_state":{"const":"redacted"}},"required":["redaction_state"]},
+      "then":{
+        "required":["parent_evidence_id"],
+        "properties":{"parent_evidence_id":{"type":"string","format":"uuid"}}
+      }
+    },
+    {
+      "if":{"properties":{"redaction_state":{"enum":["not_reviewed","not_required"]}},"required":["redaction_state"]},
+      "then":{"properties":{"parent_evidence_id":{"type":["null"]}}}
+    }
+  ]
+}

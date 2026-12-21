@@ -1,4 +1,4 @@
-﻿# NexusAI
+# NexusAI
 
 **An extensible, local-first AI-assisted cybersecurity platform.**
 
@@ -18,6 +18,23 @@ NexusAI is being developed as a modular security platform that coordinates secur
 
 See [Architecture](documentation/ARCHITECTURE.md), [Security Model](documentation/SECURITY_MODEL.md), and [Roadmap](documentation/ROADMAP.md).
 
+Core platform contracts:
+- [Core Domain Model](documentation/CORE_DOMAIN_MODEL.md)
+- [Adapter Contract](documentation/ADAPTER_CONTRACT.md)
+- [Policy Engine Specification](documentation/POLICY_ENGINE_SPEC.md)
+- [Evidence and Finding Lifecycle](documentation/EVIDENCE_AND_FINDINGS.md)
+- [JSON Schemas](nexusai/schemas/)
+- [Audit Ledger](nexusai/audit/README.md)
+- [Orchestrator](nexusai/orchestrator/README.md)
+- [Evidence Service](nexusai/evidence/README.md)
+- [Finding Lifecycle](nexusai/core/FINDINGS.md)
+- [Observation Ingestion](nexusai/observations/README.md)
+- [Pentest-AI Integration Review](documentation/PENTEST_AI_INTEGRATION_REVIEW.md)
+- [Deep Eye Integration Review](documentation/DEEP_EYE_INTEGRATION_REVIEW.md)
+- [HexStrike AI Integration Review](documentation/HEXSTRIKE_AI_INTEGRATION_REVIEW.md)
+- [ARTEX Integration Review](documentation/ARTEX_INTEGRATION_REVIEW.md)
+- [Policy Package](nexusai/policy/README.md)
+
 ## Source integrations
 
 Third-party projects are maintained as Git submodules under `integrations/`.
@@ -25,4 +42,4 @@ Their original licences and notices remain applicable.
 
 ## Development status
 
-Foundation and architecture preparation. No production-readiness or security-validation claim is made at this stage.
+Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. The initial default-deny policy evaluator, in-memory audit ledger, SQLite-backed job store, policy-to-job coordinator, evidence metadata service, evidence-backed finding lifecycle, and untrusted observation ingestion are implemented as core primitives. Jobs cannot enter authorized/running states through generic transitions; authorization is bound to a fresh policy decision and execution lease. The coordinator is not yet wired to a worker or adapter dispatcher, and the evidence service requires a concrete encrypted blob backend. Eleven JSON Schemas are provided; all pass JSON syntax parsing, while formal schema meta-validation and runtime tests remain outstanding. No integrations have been executed, and production readiness is not established.
