@@ -5,7 +5,9 @@ import pytest
 
 from nexusai.core.models import ResourceBudget, RiskLevel
 from nexusai.orchestrator.service import JobCoordinator
-from nexusai.runtime.adapter_factory import WorkerAdapterProfile, build_worker_launch_spec
+from nexusai.runtime.adapter_factory import (
+    WorkerAdapterProfile, WorkerAdapterProfileRegistry, build_worker_launch_spec,
+)
 from nexusai.runtime.contracts import (
     EgressDestination, NetworkEgressPolicy, WorkerLimits,
 )
@@ -141,3 +143,14 @@ def test_adapter_factory_rejects_dns_egress_without_explicit_authorization():
             StubCoordinator(authorization), job_id=authorization.job_id,
             profile=profile,
         )
+
+
+def test_worker_profile_registry_is_immutable_unique_and_capability_scoped():
+    profile = make_profile()
+    registry = WorkerAdapterProfileRegistry((profile,))
+    assert registry.get("network.nmap") is profile
+    assert registry.capability_ids == ("network.nmap",)
+    with pytest.raises(KeyError, match="No administrator"):
+        registry.get("unregistered.capability")
+    with pytest.raises(ValueError, match="must be unique"):
+        WorkerAdapterProfileRegistry((profile, profile))
