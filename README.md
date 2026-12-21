@@ -27,6 +27,7 @@ Core platform contracts:
 - [JSON Schemas](nexusai/schemas/)
 - [Audit Ledger](nexusai/audit/README.md)
 - [Orchestrator](nexusai/orchestrator/README.md)
+- [Worker Runtime](nexusai/runtime/README.md)
 - [Evidence Service](nexusai/evidence/README.md)
 - [Finding Lifecycle](nexusai/core/FINDINGS.md)
 - [Observation Ingestion](nexusai/observations/README.md)
@@ -52,10 +53,13 @@ implemented as core primitives.
 The isolated worker milestone now defines immutable launch specifications,
 pinned worker-image digests, bounded resource and output limits, explicit
 filesystem/network policies, supervisor attestations, and a fail-closed
-authorization/attestation launch gate. It does not include a concrete
-container/process supervisor or execute any security tool.
+authorization/attestation launch gate and a lifecycle dispatcher that
+coordinates an injected supervisor, validates bounded results, and records
+terminal job outcomes. It does not include a concrete container/process
+supervisor or execute any security tool by itself.
 
-The coordinator is not yet wired to a production worker dispatcher, and the
+The runtime dispatcher is not yet backed by a concrete production worker
+supervisor, and the
 evidence service requires a concrete encrypted blob backend. Twelve JSON
 Schemas are provided; JSON syntax parsing is not a substitute for formal
 schema validation or runtime testing. No integrations have been executed,
