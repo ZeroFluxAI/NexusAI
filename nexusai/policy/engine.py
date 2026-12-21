@@ -21,6 +21,7 @@ from nexusai.core.models import CapabilityDescriptor, ResourceBudget, RiskLevel,
 
 
 Resolver = Callable[[str], Iterable[str]]
+AuditRecorder = Callable[[str, str, str, str], object]
 
 
 class PolicyError(ValueError):
@@ -197,6 +198,7 @@ class PolicyEngine:
         *,
         policy_version: str = "1",
         resolver: Resolver | None = None,
+        audit_recorder: AuditRecorder | None = None,
         role_capabilities: dict[str, tuple[str, ...]] | None = None,
         permitted_non_global_networks: tuple[str, ...] = (),
         max_timeout_seconds: int = 3600,
@@ -212,6 +214,7 @@ class PolicyEngine:
             raise ValueError("decision_ttl_seconds must be between 1 and 300.")
         self.policy_version = policy_version
         self._resolver = resolver
+        self._audit_recorder = audit_recorder
         self._role_capabilities = {
             role: frozenset(capabilities)
             for role, capabilities in (role_capabilities or {}).items()
@@ -267,10 +270,20 @@ class PolicyEngine:
         digest = "0" * 64
 
         def deny(code: str, matches: tuple[str, ...] = (), addresses: tuple[str, ...] = ()) -> PolicyDecision:
-            return PolicyDecision(False, code, digest, self.policy_version, now, expiry, matches, addresses)
+            decision = PolicyDecision(False, code, digest, self.policy_version, now, expiry, matches, addresses)
+            if self._audit_recorder is None:
+                reason = code if code == "AUDIT_SINK_NOT_CONFIGURED" else "AUDIT_SINK_NOT_CONFIGURED"
+                return PolicyDecision(False, reason, digest, self.policy_version, now, expiry, matches, addresses)
+            try:
+                self._audit_recorder(request.engagement_id, request.actor, code, digest)
+            except Exception:
+                return PolicyDecision(False, "AUDIT_UNAVAILABLE", digest, self.policy_version, now, expiry, matches, addresses)
+            return decision
 
         try:
             request = copy.deepcopy(request)
+            if self._audit_recorder is None:
+                return deny("AUDIT_SINK_NOT_CONFIGURED")
             digest = request.request_digest
             if not request.engagement_id.strip() or not request.actor.strip() or not request.actor_role.strip():
                 return deny("IDENTITY_REQUIRED")
@@ -370,9 +383,17 @@ class PolicyEngine:
                         return deny("APPROVAL_REQUEST_MISMATCH", tuple(sorted(matched)), tuple(sorted(resolved)))
                     self._consumed_approvals.add(approval_id)
 
-            return PolicyDecision(
+            decision = PolicyDecision(
                 True, "ALLOW", digest, self.policy_version, now, expiry,
                 tuple(sorted(matched)), tuple(sorted(resolved)),
             )
+            try:
+                self._audit_recorder(request.engagement_id, request.actor, "ALLOW", digest)
+            except Exception:
+                return PolicyDecision(
+                    False, "AUDIT_UNAVAILABLE", digest, self.policy_version, now, expiry,
+                    tuple(sorted(matched)), tuple(sorted(resolved)),
+                )
+            return decision
         except (PolicyError, TypeError, ValueError, AttributeError):
             return deny("INVALID_POLICY_REQUEST")
