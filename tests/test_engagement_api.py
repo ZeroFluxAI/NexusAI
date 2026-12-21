@@ -216,6 +216,13 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         response = connection.getresponse()
         assert response.status == 200
         assert json.loads(response.read())["status"] == "approved"
+        connection.request(
+            "GET", f"/api/approvals/{approval_id}",
+            headers={"Host": "nexus.example", "Cookie": cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["status"] == "approved"
 
         high_risk_payload.pop("designated_approver")
         high_risk_payload.pop("reason")
