@@ -112,6 +112,7 @@ control has been installed or verified.
 - [ ] Evaluate and approve proposed thresholds using a representative, independently reviewed labeled dataset before production adoption.
 - [x] Append-only finding lifecycle transition validation and event replay.
 - [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
+- [x] POSIX owner-only SQLite file permissions, symlink-path rejection, atomic integrity-checked online backups, and rollback-safe schema-v1 event migration (backup data remains plaintext).
 - [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
 - [ ] Remediation previews, authenticated multi-user service APIs, and deployment-grade storage.
 - [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).
@@ -139,12 +140,11 @@ documented source/security/licence gates. Pentest-AI's AUP has not been accepted
 See [Phase 2 implementation notes](PHASE2_SECURITY_INTELLIGENCE.md) and the [authorized lab validation plan](PHASE2_LAB_VALIDATION.md).
 - Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
   3.13.
-- Previous Phase 2 head `95b2bb9502654560d8fd4703cc6ac76bce3a06bc` passed all five CI
-  jobs (Python 3.11, 3.12, 3.13, Ruff, and Bandit high-severity static checks);
-  247 tests passed on each Python version:
-  https://github.com/ZeroFluxAI/NexusAI/actions/runs/50798786925.
-- Automated CI now includes whole-application high-severity static analysis
-  and an installed-dependency vulnerability audit. Live authorized lab
+- Latest Phase 2 code head `a9e4bcb28030f8236cca1bed73163236fe561f41` passed all six CI jobs: Python 3.11, 3.12, and 3.13; Ruff; whole-application Bandit high-severity checks; and pip-audit dependency checks. The test suite reported 263 passed on each Python version:
+  https://github.com/ZeroFluxAI/NexusAI/actions/runs/50805771942.
+- CI uses current Node 24-compatible GitHub Actions releases and includes
+  whole-application high-severity static analysis and an installed-dependency
+  vulnerability audit. Live authorized lab
   validation and representative independently reviewed labeled risk-benchmark
   evaluation remain external gates and are not claimed complete.
 - Offline integration tests use synthetic fixtures and mocked HTTP. No live
