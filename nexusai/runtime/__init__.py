@@ -1,5 +1,8 @@
 """Isolated worker contracts and concrete rootless Podman supervisor."""
 
+from nexusai.runtime.adapter_factory import (
+    WorkerAdapterProfile, build_worker_launch_spec, dispatch_tool_job,
+)
 from nexusai.runtime.contracts import (
     EgressDestination, FilesystemMount, HostResourceCeiling, IsolationAttestation,
     NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits, WorkerResult,
@@ -14,6 +17,7 @@ from nexusai.runtime.podman_supervisor import PodmanSupervisorError, PodmanWorke
 
 __all__ = [
     "AdapterManifest", "AdapterManifestRegistry", "DispatchAuthorization",
+    "WorkerAdapterProfile", "build_worker_launch_spec", "dispatch_tool_job",
     "EgressDestination", "FilesystemMount", "HostResourceCeiling",
     "IsolationAttestation", "NetworkEgressPolicy", "PodmanSupervisorError",
     "PodmanWorkerSupervisor", "VerifiedWorker", "WorkerLaunchSpec",
