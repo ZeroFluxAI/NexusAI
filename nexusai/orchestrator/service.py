@@ -96,6 +96,23 @@ class JobCoordinator:
     def policy_version(self) -> str:
         return self._policy.policy_version
 
+    @staticmethod
+    def scope_digest(scope_rules) -> str:
+        if not isinstance(scope_rules, tuple) or not scope_rules:
+            raise ValueError("A non-empty immutable scope rule set is required.")
+        normalized = []
+        for rule in scope_rules:
+            if not isinstance(rule, ScopeRule):
+                raise TypeError("Scope rules must be ScopeRule instances.")
+            normalized.append({
+                "rule_id": rule.rule_id,
+                "effect": rule.effect,
+                "target_pattern": rule.target_pattern,
+                "operations": list(rule.operations),
+            })
+        normalized.sort(key=lambda item: item["rule_id"])
+        return sha256_digest(normalized)
+
     def submit(
         self,
         request: PolicyRequest,
@@ -122,6 +139,7 @@ class JobCoordinator:
                 requested_by=request.actor,
                 requested_by_role=request.actor_role,
                 request_digest=request.request_digest,
+                scope_digest=self.scope_digest(scope_rules),
                 budget=request.budget,
                 idempotency_key=idempotency_key,
                 job_id=candidate_job_id,
