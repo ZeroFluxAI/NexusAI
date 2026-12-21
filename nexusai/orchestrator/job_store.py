@@ -7,6 +7,7 @@ retains only an opaque reference outside this initial metadata layer.
 
 from __future__ import annotations
 
+import ipaddress
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -102,7 +103,7 @@ class JobStore:
 
     def _initialize(self) -> None:
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 3:
+        if version > 4:
             raise RuntimeError(f"Job database schema version {version} is newer than this application.")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS jobs (
@@ -137,6 +138,13 @@ class JobStore:
             CREATE UNIQUE INDEX IF NOT EXISTS uq_jobs_idempotency
             ON jobs(engagement_id, idempotency_key)
             WHERE idempotency_key IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS job_egress_addresses (
+                job_id TEXT NOT NULL,
+                address TEXT NOT NULL,
+                PRIMARY KEY(job_id, address),
+                FOREIGN KEY(job_id) REFERENCES jobs(job_id) ON DELETE CASCADE
+            );
 
             CREATE TABLE IF NOT EXISTS job_events (
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -175,7 +183,7 @@ class JobStore:
             ):
                 if name not in columns:
                     self._connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
-        self._connection.execute("PRAGMA user_version = 3")
+        self._connection.execute("PRAGMA user_version = 4")
 
     @staticmethod
     def _validate_uuid(value: str, field: str) -> str:
@@ -409,6 +417,12 @@ class JobStore:
             adapter_version=row["adapter_version"],
             capability_version=row["capability_version"],
             risk_level=RiskLevel(row["capability_risk_level"]),
+            approved_addresses=tuple(
+                item["address"] for item in self._connection.execute(
+                    "SELECT address FROM job_egress_addresses WHERE job_id=? ORDER BY address",
+                    (job_id,),
+                ).fetchall()
+            ),
             request_digest=row["request_digest"],
             budget=ResourceBudget(
                 timeout_seconds=row["timeout_seconds"],
@@ -446,6 +460,16 @@ class JobStore:
         now = datetime.now(timezone.utc)
         if decision.expires_at.tzinfo is None or decision.expires_at <= now:
             raise InvalidTransition("Policy decision has expired.")
+        addresses = tuple(decision.resolved_addresses)
+        if len(addresses) > 8192 or len(set(addresses)) != len(addresses):
+            raise ValueError("Policy decision contains too many or duplicate resolved addresses.")
+        for address in addresses:
+            try:
+                parsed = ipaddress.ip_address(address)
+            except (ValueError, TypeError) as exc:
+                raise ValueError("Policy decision contains an invalid resolved IP address.") from exc
+            if parsed.compressed != address:
+                raise ValueError("Resolved IP addresses must use canonical formatting.")
         decision_id = str(uuid.uuid4())
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -473,6 +497,10 @@ class JobStore:
                     WHERE job_id=? AND status=?""",
                     (JobStatus.AUTHORIZED.value, decision_id, decision.approval_id,
                      decision.policy_version, expires_text, now_text, job_id, current.value),
+                )
+                self._connection.executemany(
+                    "INSERT INTO job_egress_addresses(job_id, address) VALUES (?, ?)",
+                    ((job_id, address) for address in addresses),
                 )
                 self._append_event(
                     engagement_id=row["engagement_id"],
