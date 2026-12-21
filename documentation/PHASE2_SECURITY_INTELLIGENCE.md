@@ -119,8 +119,9 @@ score rather than increasing it.
 - Accept the documented v1 nested `diagramJson.cells` structure and v2 direct
   cell structure where present; validate common threat fields and enforce
   report, diagram, cell, and threat-count limits.
-- Preserve mitigated threats as inactive records instead of discarding them;
-  map the model's `TBD` severity to informational.
+- Preserve all supported treatment outcomes (Open, Mitigated, Accepted, Transferred,
+  Avoided, Eliminated, and N/A) as inactive unless status is Open; map `TBD`/`TBA`
+  severity to informational.
 - This is a threat-model import, not proof that a threat is exploitable or a
   vulnerability has been observed. No Threat Dragon server connection occurs.
 
