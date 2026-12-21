@@ -95,13 +95,16 @@ def _url(value: object, *, allow_path: bool = False) -> str:
     ):
         raise AdapterInputError("Only credential-free HTTP(S) URLs are accepted.")
     decoded_path = unquote(parsed.path)
+    repeatedly_decoded_path = unquote(decoded_path)
     if (
         parsed.fragment or parsed.query or any(ord(ch) < 33 for ch in value)
+        or any(ord(ch) < 32 for ch in decoded_path)
         or (not allow_path and parsed.path not in {"", "/"})
         or (allow_path and (
             not parsed.path.startswith("/") or parsed.path.startswith("//")
-            or "\\" in decoded_path
+            or "\\" in decoded_path or "\\" in repeatedly_decoded_path
             or any(part in {".", ".."} for part in decoded_path.split("/"))
+            or any(part in {".", ".."} for part in repeatedly_decoded_path.split("/"))
         ))
     ):
         raise AdapterInputError("URL path/query/fragment is outside the adapter's allowed origin/schema contract.")
