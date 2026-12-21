@@ -1,0 +1,258 @@
+"""Fail-closed contracts for a future isolated worker supervisor.
+
+This module contains interfaces and validation only. It does not start
+processes, create containers, configure firewalls, or claim isolation.
+A deployment must supply a trusted supervisor that enforces and attests every
+control before a tool adapter can be dispatched.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
+from typing import Literal, Protocol
+
+from nexusai.core.digests import sha256_digest
+from nexusai.core.models import ResourceBudget
+
+
+class WorkerContractError(ValueError):
+    """Raised when a worker contract is incomplete or unsafe."""
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerLimits:
+    timeout_seconds: int
+    memory_bytes: int
+    cpu_millicores: int
+    process_count: int
+    file_size_bytes: int
+    output_bytes: int
+
+    def __post_init__(self) -> None:
+        values = (
+            self.timeout_seconds, self.memory_bytes, self.cpu_millicores,
+            self.process_count, self.file_size_bytes, self.output_bytes,
+        )
+        if any(type(value) is not int or value <= 0 for value in values):
+            raise WorkerContractError("Worker limits must be positive integers.")
+        if self.timeout_seconds > 86_400 or self.memory_bytes > 8 * 1024**3:
+            raise WorkerContractError("Worker timeout or memory exceeds the v1 ceiling.")
+        if self.cpu_millicores > 16_000 or self.process_count > 256:
+            raise WorkerContractError("Worker CPU or process count exceeds the v1 ceiling.")
+        if self.file_size_bytes > 1024**3 or self.output_bytes > 1024**3:
+            raise WorkerContractError("Worker file/output limit exceeds the v1 ceiling.")
+
+
+@dataclass(frozen=True, slots=True)
+class FilesystemMount:
+    source_ref: str
+    destination: str
+    access: Literal["read_only", "read_write"]
+
+    def __post_init__(self) -> None:
+        path = PurePosixPath(self.destination)
+        if not isinstance(self.source_ref, str) or not self.source_ref.strip() or len(self.source_ref) > 512:
+            raise WorkerContractError("Mount source_ref must be a bounded opaque reference.")
+        if not self.destination.startswith("/") or ".." in path.parts or str(path) != self.destination.rstrip("/") and self.destination != "/":
+            raise WorkerContractError("Mount destination must be a normalized absolute POSIX path.")
+        if self.access not in {"read_only", "read_write"}:
+            raise WorkerContractError("Mount access must be read_only or read_write.")
+        if path == PurePosixPath("/"):
+            raise WorkerContractError("Mounting over the worker root is prohibited.")
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkEgressPolicy:
+    allowed_destinations: tuple[str, ...] = ()
+    allow_dns: bool = False
+    allow_control_plane: bool = False
+    redirect_revalidation_required: bool = True
+    destination_pinning_required: bool = True
+
+    def __post_init__(self) -> None:
+        if len(self.allowed_destinations) > 128 or len(set(self.allowed_destinations)) != len(self.allowed_destinations):
+            raise WorkerContractError("Egress destinations must be unique and limited to 128.")
+        if any(not isinstance(item, str) or not item or len(item) > 253 or any(c.isspace() for c in item) for item in self.allowed_destinations):
+            raise WorkerContractError("Egress destinations must be bounded host/IP/CIDR values.")
+        if any(type(flag) is not bool for flag in (
+            self.allow_dns, self.allow_control_plane,
+            self.redirect_revalidation_required, self.destination_pinning_required,
+        )):
+            raise WorkerContractError("Network policy flags must be booleans.")
+        if not self.redirect_revalidation_required or not self.destination_pinning_required:
+            raise WorkerContractError("Redirect revalidation and destination pinning are mandatory.")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerLaunchSpec:
+    job_id: str
+    engagement_id: str
+    request_digest: str
+    adapter_id: str
+    adapter_version: str
+    capability_id: str
+    executable: str
+    argv: tuple[str, ...]
+    image_digest: str
+    limits: WorkerLimits
+    budget: ResourceBudget
+    mounts: tuple[FilesystemMount, ...] = ()
+    network: NetworkEgressPolicy = NetworkEgressPolicy()
+    environment_names: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in ("job_id", "engagement_id", "adapter_id", "adapter_version", "capability_id", "executable"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                raise WorkerContractError(f"{name} is required and must be bounded.")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.request_digest):
+            raise WorkerContractError("request_digest must be a lowercase SHA-256 digest.")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image_digest):
+            raise WorkerContractError("Worker image must be pinned by sha256 digest.")
+        path = PurePosixPath(self.executable)
+        if not self.executable.startswith("/") or ".." in path.parts or str(path) != self.executable:
+            raise WorkerContractError("Executable must be an absolute normalized worker path.")
+        if not self.argv or self.argv[0] != self.executable or len(self.argv) > 256:
+            raise WorkerContractError("argv must begin with the executable and contain at most 256 items.")
+        if any(not isinstance(arg, str) or "\x00" in arg or len(arg) > 4096 for arg in self.argv):
+            raise WorkerContractError("argv contains an invalid or oversized argument.")
+        if self.limits.timeout_seconds > self.budget.timeout_seconds:
+            raise WorkerContractError("Worker timeout exceeds the approved job budget.")
+        if self.limits.output_bytes > self.budget.max_output_bytes:
+            raise WorkerContractError("Worker output limit exceeds the approved job budget.")
+        if len(self.mounts) > 32 or len({m.destination for m in self.mounts}) != len(self.mounts):
+            raise WorkerContractError("Mount destinations must be unique and limited to 32.")
+        if len(self.environment_names) > 64 or len(set(self.environment_names)) != len(self.environment_names):
+            raise WorkerContractError("Environment names must be unique and limited to 64.")
+        reserved = {"PATH", "PYTHONPATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "HOME", "SHELL"}
+        if any(not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", n) or n in reserved for n in self.environment_names):
+            raise WorkerContractError("Environment allowlist contains a reserved or invalid name.")
+
+    @property
+    def spec_digest(self) -> str:
+        return sha256_digest({
+            "job_id": self.job_id, "engagement_id": self.engagement_id,
+            "request_digest": self.request_digest, "adapter_id": self.adapter_id,
+            "adapter_version": self.adapter_version, "capability_id": self.capability_id,
+            "executable": self.executable, "argv": list(self.argv),
+            "image_digest": self.image_digest,
+            "limits": {
+                "timeout_seconds": self.limits.timeout_seconds,
+                "memory_bytes": self.limits.memory_bytes,
+                "cpu_millicores": self.limits.cpu_millicores,
+                "process_count": self.limits.process_count,
+                "file_size_bytes": self.limits.file_size_bytes,
+                "output_bytes": self.limits.output_bytes,
+            },
+            "mounts": [{"source_ref": m.source_ref, "destination": m.destination, "access": m.access} for m in self.mounts],
+            "network": {
+                "allowed_destinations": list(self.network.allowed_destinations),
+                "allow_dns": self.network.allow_dns,
+                "allow_control_plane": self.network.allow_control_plane,
+                "redirect_revalidation_required": self.network.redirect_revalidation_required,
+                "destination_pinning_required": self.network.destination_pinning_required,
+            },
+            "environment_names": list(self.environment_names),
+        })
+
+
+@dataclass(frozen=True, slots=True)
+class IsolationAttestation:
+    worker_id: str
+    supervisor_id: str
+    spec_digest: str
+    issued_at: datetime
+    expires_at: datetime
+    nonce: str
+    signature: str
+    image_digest: str
+    network_isolated: bool
+    egress_allowlist_enforced: bool
+    filesystem_isolated: bool
+    read_only_root: bool
+    privilege_escalation_blocked: bool
+    capabilities_dropped: bool
+    resource_limits_enforced: bool
+    process_tree_contained: bool
+    secret_isolation_enforced: bool
+
+    def __post_init__(self) -> None:
+        for value in (self.worker_id, self.supervisor_id, self.nonce, self.signature):
+            if not isinstance(value, str) or not value.strip() or len(value) > 2048:
+                raise WorkerContractError("Attestation identity, nonce and signature are required.")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.spec_digest) or not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image_digest):
+            raise WorkerContractError("Attestation digest is malformed.")
+        if self.issued_at.tzinfo is None or self.expires_at.tzinfo is None or self.expires_at <= self.issued_at:
+            raise WorkerContractError("Attestation timestamps must be timezone-aware and ordered.")
+        if (self.expires_at - self.issued_at).total_seconds() > 300:
+            raise WorkerContractError("Attestation lifetime exceeds five minutes.")
+        flags = (
+            self.network_isolated, self.egress_allowlist_enforced, self.filesystem_isolated,
+            self.read_only_root, self.privilege_escalation_blocked, self.capabilities_dropped,
+            self.resource_limits_enforced, self.process_tree_contained, self.secret_isolation_enforced,
+        )
+        if any(type(flag) is not bool for flag in flags):
+            raise WorkerContractError("Attestation controls must be booleans.")
+
+    def satisfies(self, spec: WorkerLaunchSpec, *, now: datetime | None = None) -> bool:
+        instant = now or datetime.now(timezone.utc)
+        return (
+            self.spec_digest == spec.spec_digest and self.image_digest == spec.image_digest
+            and self.issued_at <= instant < self.expires_at
+            and all((
+                self.network_isolated, self.egress_allowlist_enforced, self.filesystem_isolated,
+                self.read_only_root, self.privilege_escalation_blocked, self.capabilities_dropped,
+                self.resource_limits_enforced, self.process_tree_contained, self.secret_isolation_enforced,
+            ))
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerResult:
+    worker_id: str
+    job_id: str
+    status: Literal["succeeded", "failed", "cancelled", "timed_out", "partial"]
+    output_ref: str | None
+    output_bytes: int
+    exit_code: int | None
+    started_at: datetime
+    finished_at: datetime
+    error_code: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.worker_id.strip() or not self.job_id.strip():
+            raise WorkerContractError("Worker and job IDs are required.")
+        if self.status not in {"succeeded", "failed", "cancelled", "timed_out", "partial"}:
+            raise WorkerContractError("Invalid worker result status.")
+        if type(self.output_bytes) is not int or self.output_bytes < 0:
+            raise WorkerContractError("output_bytes must be a non-negative integer.")
+        if self.output_bytes and not self.output_ref:
+            raise WorkerContractError("Non-empty output requires an opaque evidence reference.")
+        if self.started_at.tzinfo is None or self.finished_at.tzinfo is None or self.finished_at < self.started_at:
+            raise WorkerContractError("Worker result timestamps must be timezone-aware and ordered.")
+        if self.error_code is not None and len(self.error_code) > 128:
+            raise WorkerContractError("error_code is too long.")
+
+
+class WorkerSupervisor(Protocol):
+    """Trusted deployment boundary; implementations must enforce, not merely report."""
+
+    def launch(self, spec: WorkerLaunchSpec) -> str:
+        """Launch the exact pinned image and return an opaque worker handle."""
+
+    def attest(self, worker_handle: str) -> IsolationAttestation:
+        """Return a signed, short-lived attestation for the launched worker."""
+
+    def verify_attestation(self, attestation: IsolationAttestation) -> bool:
+        """Verify signature, trusted key, supervisor identity and freshness."""
+
+    def wait(self, worker_handle: str, *, timeout_seconds: int) -> WorkerResult:
+        """Wait within the hard timeout and return bounded result metadata."""
+
+    def terminate(self, worker_handle: str, *, reason: str) -> bool:
+        """Terminate the complete worker process tree and confirm termination."""
+
+    def kill(self, worker_handle: str, *, reason: str) -> bool:
+        """Force-stop the complete worker process tree when graceful termination fails."""
