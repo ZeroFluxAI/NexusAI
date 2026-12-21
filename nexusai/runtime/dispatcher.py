@@ -96,15 +96,42 @@ class WorkerDispatcher:
         worker_finished = False
         try:
             if not self._host_limits.permits(spec.limits, spec.budget):
+                self._coordinator.record_runtime_event(
+                    spec.job_id,
+                    "worker.dispatch_denied",
+                    actor=self._actor,
+                    payload_digest=sha256_digest({
+                        "reason": "host_resource_ceiling",
+                        "spec_digest": spec.spec_digest,
+                    }),
+                )
                 raise WorkerDispatchError(
                     "Worker resource request exceeds the configured host ceiling."
                 )
             if spec.limits.output_bytes > self._evidence.max_bytes:
+                self._coordinator.record_runtime_event(
+                    spec.job_id,
+                    "worker.dispatch_denied",
+                    actor=self._actor,
+                    payload_digest=sha256_digest({
+                        "reason": "evidence_output_ceiling",
+                        "spec_digest": spec.spec_digest,
+                    }),
+                )
                 raise WorkerDispatchError(
                     "Worker output ceiling exceeds the configured evidence backend limit."
                 )
             authorization = self._coordinator.dispatch_authorization(spec.job_id)
             if self._manifests.validate(spec, authorization) is not True:
+                self._coordinator.record_runtime_event(
+                    spec.job_id,
+                    "worker.dispatch_denied",
+                    actor=self._actor,
+                    payload_digest=sha256_digest({
+                        "reason": "adapter_manifest_rejected",
+                        "spec_digest": spec.spec_digest,
+                    }),
+                )
                 raise WorkerDispatchError(
                     "Worker launch specification is not authorized by a trusted adapter manifest."
                 )
