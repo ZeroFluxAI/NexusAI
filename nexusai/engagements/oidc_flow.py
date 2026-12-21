@@ -75,7 +75,7 @@ class OIDCAuthorizationFlow:
         if not isinstance(allowed_redirect_uris, frozenset) or not allowed_redirect_uris:
             raise ValueError("allowed_redirect_uris must be a non-empty frozenset.")
         for candidate in allowed_redirect_uris:
-            self._validate_https_url(candidate, "allowed redirect URI")
+            self._validate_https_url(candidate, "allowed redirect URI", allow_query=True)
         if redirect_uri not in allowed_redirect_uris:
             raise ValueError("redirect_uri must exactly match an allowlisted redirect URI.")
         if type(transaction_ttl_seconds) is not int or not 60 <= transaction_ttl_seconds <= 600:
@@ -97,7 +97,7 @@ class OIDCAuthorizationFlow:
         self._pending: dict[bytes, _PendingTransaction] = {}
 
     @staticmethod
-    def _validate_https_url(value: object, field_name: str) -> None:
+    def _validate_https_url(value: object, field_name: str, *, allow_query: bool = False) -> None:
         if not isinstance(value, str) or not value or len(value) > 2048 or value != value.strip():
             raise ValueError(f"{field_name} must be a bounded HTTPS URL.")
         try:
@@ -108,7 +108,7 @@ class OIDCAuthorizationFlow:
         if (
             parsed.scheme != "https" or not parsed.hostname
             or parsed.username is not None or parsed.password is not None
-            or parsed.fragment
+            or parsed.fragment or (parsed.query and not allow_query)
             or any(ord(char) < 33 for char in value)
         ):
             raise ValueError(f"{field_name} must be HTTPS without credentials or a fragment.")
