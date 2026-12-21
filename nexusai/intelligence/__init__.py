@@ -32,7 +32,8 @@ from nexusai.intelligence.domain_signals import (
 )
 from nexusai.intelligence.falco import parse_falco_json_record, parse_falco_jsonl
 from nexusai.intelligence.identity_providers import (
-    parse_entra_directory_audit_json, parse_entra_signin_csv, parse_okta_system_log_jsonl,\n    parse_windows_security_event_xml,
+    parse_entra_directory_audit_json, parse_entra_signin_csv, parse_okta_system_log_jsonl,
+    parse_windows_security_event_xml,
 )
 from nexusai.intelligence.identity import (
     AssetIdentityClaim,
@@ -118,7 +119,8 @@ __all__ = [
     "parse_bloodhound_opengraph_json",
     "parse_entra_directory_audit_json",
     "parse_entra_signin_csv",
-    "parse_okta_system_log_jsonl",\n    "parse_windows_security_event_xml",
+    "parse_okta_system_log_jsonl",
+    "parse_windows_security_event_xml",
     "parse_defectdojo_findings_json",
     "parse_faraday_vulnerabilities_json",
     "assess_risk",
