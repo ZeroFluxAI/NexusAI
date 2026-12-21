@@ -1,5 +1,6 @@
 """Advanced security intelligence primitives."""
 
+from nexusai.intelligence.bloodhound import parse_bloodhound_opengraph_json
 from nexusai.intelligence.correlation import (
     CorrelationGroup,
     RiskAssessment,
@@ -67,7 +68,8 @@ __all__ = [
     "SignalKind",
     "SignalSeverity",
     "ThreatDragonThreat",
-    "assess_evidence_quality",\n    "assess_risk",
+    "assess_evidence_quality",
+    "parse_bloodhound_opengraph_json",\n    "assess_risk",
     "correlate_domain_signals",
     "correlate_observations",
     "enumerate_explicit_paths",
