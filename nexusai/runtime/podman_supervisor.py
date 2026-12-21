@@ -519,7 +519,12 @@ class PodmanWorkerSupervisor:
         stream = process.stdout
         selector = selectors.DefaultSelector()
         if stream is not None and process.poll() is None:
-            selector.register(stream, selectors.EVENT_READ)
+            try:
+                selector.register(stream, selectors.EVENT_READ)
+            except (OSError, ValueError):
+                # In-memory test streams and non-selectable pipes are drained
+                # after process completion; never let selector setup abort wait.
+                pass
         try:
             while process.poll() is None:
                 if time.monotonic() >= deadline:
