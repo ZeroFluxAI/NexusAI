@@ -137,6 +137,75 @@ score rather than increasing it.
   interchange shape, not every native BloodHound/SharpHound collection export
   or a live BloodHound API connection.
 
+### Kubescape posture report importer
+
+- Parse the upstream posture report shape emitted by `kubescape scan --format json`,
+  including resource-scoped `results[].controls[]` and report metadata.
+- Normalize only explicit `failed` controls as Kubernetes configuration signals;
+  passed, skipped, and excluded controls are not converted into vulnerabilities.
+- Preserve cluster/report identity, resource ID, control ID, Kubescape/format
+  versions, and a SHA-256 report evidence reference.
+- Bound report bytes, result counts, controls per resource, and normalized
+  signal counts; reject duplicate JSON keys and unknown control states.
+- Offline report ingestion only; no Kubernetes API or Kubescape scanner is called.
+
+### DefectDojo findings importer
+
+- Parse offline DefectDojo API v2 findings JSON exports (paginated `results`
+  envelope or direct list).
+- Preserve finding ID, product identity, severity, active/verified flags, CWE,
+  status, and report-level SHA-256 evidence reference.
+- Use a neutral general domain because DefectDojo may aggregate findings from
+  multiple security domains. This is an export importer, not a live API client
+  or a write-back connector.
+
+### Faraday vulnerability importer
+
+- Parse offline Faraday Server API v3 vulnerability JSON exports (paginated
+  `results`/ `vulnerabilities` envelope or direct list).
+- Preserve workspace and parent asset identity, vulnerability ID, severity,
+  status, confirmation state, references, and report evidence digest.
+- Require explicit workspace and parent identifiers; do not invent an asset
+  identity when the export omits scope.
+- This is a read-only export importer, not a live Faraday API client or
+  vulnerability creation/update integration.
+
+### Evidence-backed attack-path candidates
+
+- Enumerate bounded paths only through caller-supplied explicit relationships.
+- Require a source label for every relationship observation ID; reject missing,
+  extra, or invalid source mappings.
+- Preserve path assets, relationship types, observation IDs, evidence IDs,
+  source names, and deterministic path identity.
+- Distinguish single-source from multi-source evidence; never infer that
+  multi-source evidence proves exploitability.
+- Every result is explicitly marked as a candidate, not exploitability proof.
+
+### Risk benchmark evaluation and quality-aware triage
+
+- Evaluate ordinal priority bands against caller-labeled benchmark cases using
+  band accuracy, mean absolute band error, signed band bias, and a confusion
+  matrix. Duplicate/empty datasets are rejected.
+- Do not interpret the priority score as a probability; benchmark evaluation
+  does not auto-tune weights or claim statistical calibration without a
+  representative labeled dataset.
+- Keep risk score and evidence-quality score separate. Route high-priority,
+  weakly evidenced findings to urgent validation; stronger evidence can route
+  high-priority findings to human remediation review.
+- This routing is advisory and does not approve or execute remediation.
+
+### Persistent finding store
+
+- Add a standard-library SQLite store for finding identity, evidence references,
+  current lifecycle state, and append-only lifecycle events.
+- Use parameterized SQL, foreign keys, WAL for file databases, full synchronous
+  commits, transactional event append, a schema version, and indexed lookups.
+- Enforce unique finding IDs/fingerprints and replay the full event history
+  before committing a transition; invalid transitions roll back atomically.
+- Persistence is local to the configured database file. There is no hosted
+  database, multi-user authorization layer, workflow approval UI, or automatic
+  remediation executor in this milestone.
+
 ### Finding lifecycle foundation
 - Generate a deterministic exact-key finding fingerprint from normalized asset and weakness identifiers; this does not perform fuzzy matching.
 - Validate append-only lifecycle events across observed, triaged, validated, accepted-risk, remediation-planned, remediated, dismissed, closed, and reopened states.
