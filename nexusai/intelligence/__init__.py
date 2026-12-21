@@ -1,5 +1,6 @@
 """Advanced security intelligence primitives."""
 
+from nexusai.intelligence.attack_paths import AttackPathCandidate, analyze_evidence_backed_attack_paths
 from nexusai.intelligence.bloodhound import parse_bloodhound_opengraph_json
 from nexusai.intelligence.correlation import (
     CorrelationGroup,
@@ -50,6 +51,13 @@ from nexusai.intelligence.network_telemetry import (
     parse_zeek_conn_record,
 )
 from nexusai.intelligence.prowler import parse_prowler_ocsf_json
+from nexusai.intelligence.risk_calibration import (
+    RiskBenchmarkCase,
+    RiskCalibrationReport,
+    evaluate_risk_calibration,
+    score_to_band_index,
+)
+from nexusai.intelligence.triage import TriageAssessment, assess_quality_aware_triage
 from nexusai.intelligence.relationships import (
     AssetRelationship,
     RelationshipPath,
@@ -61,6 +69,7 @@ from nexusai.intelligence.threat_dragon import ThreatDragonThreat, parse_threat_
 
 __all__ = [
     "AssetIdentityClaim",
+    "AttackPathCandidate",
     "AssetIdentityResolution",
     "AssetRelationship",
     "CorrelationGroup",
@@ -73,6 +82,8 @@ __all__ = [
     "FindingStatus",
     "RelationshipPath",
     "RiskAssessment",
+    "RiskBenchmarkCase",
+    "RiskCalibrationReport",
     "RiskInput",
     "SecurityDomain",
     "SecurityObservation",
@@ -81,7 +92,10 @@ __all__ = [
     "SignalSeverity",
     "SQLiteFindingStore",
     "ThreatDragonThreat",
+    "TriageAssessment",
     "assess_evidence_quality",
+    "assess_quality_aware_triage",
+    "analyze_evidence_backed_attack_paths",
     "parse_bloodhound_opengraph_json",
     "parse_defectdojo_findings_json",
     "parse_faraday_vulnerabilities_json",
@@ -89,6 +103,7 @@ __all__ = [
     "correlate_domain_signals",
     "correlate_observations",
     "enumerate_explicit_paths",
+    "evaluate_risk_calibration",
     "finding_fingerprint",
     "parse_falco_json_record",
     "parse_falco_jsonl",
@@ -108,5 +123,6 @@ __all__ = [
     "relationship_from_signal",
     "replay_finding_lifecycle",
     "resolve_asset_identities",
+    "score_to_band_index",
     "validate_domain_signal_batch",
 ]
