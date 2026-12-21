@@ -131,3 +131,17 @@ def test_vault_callback_provider_opens_encrypted_database_without_persisting_key
         connect_database_with_provider(
             path, key_provider=provider, key_id="unknown"
         )
+
+
+def test_vault_provider_errors_are_sanitized(tmp_path):
+    def broken_provider(_key_id):
+        raise RuntimeError("access_token=secret-value")
+
+    with pytest.raises(EncryptedDatabaseError) as error:
+        connect_database_with_provider(
+            tmp_path / "vault-failure.db",
+            key_provider=CallbackKeyProvider(broken_provider),
+            key_id="metadata-prod",
+        )
+    assert "secret-value" not in str(error.value)
+    assert "access_token" not in str(error.value)
