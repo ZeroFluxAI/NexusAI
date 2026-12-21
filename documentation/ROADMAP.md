@@ -84,7 +84,8 @@ control has been installed or verified.
 - [x] Offline network telemetry report ingestion: Zeek conn.log and Suricata EVE flow/alert.
 - [x] Cloud posture report ingestion: Prowler OCSF and ScoutSuite exported reports.
 - [ ] Live cloud posture collection, additional provider/version compatibility fixtures, and richer normalized resource details.
-- [ ] Kubernetes and runtime security (Kubescape, kube-bench, Falco, Tetragon).
+- [x] Offline Kubernetes posture report ingestion: kube-bench JSON exports.
+- [ ] Additional Kubernetes/runtime formats and live collection (Kubescape, Falco, Tetragon).
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
