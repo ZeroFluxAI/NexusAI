@@ -137,6 +137,9 @@ class JobCoordinator:
             job_id, actor=actor, policy_version=self._policy.policy_version
         )
 
+    def list_jobs_for_engagement(self, engagement_id: str, *, limit: int = 100):
+        return self._jobs.list_jobs_for_engagement(engagement_id, limit=limit)
+
     def list_job_events(self, job_id: str, *, limit: int = 100):
         return self._jobs.list_events_for_job(job_id, limit=limit)
 
