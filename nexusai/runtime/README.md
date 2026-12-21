@@ -90,8 +90,7 @@ The manifest registry itself must be built from administrator-controlled
 configuration. Its egress validator must independently ensure the worker
 specification's destination IPs and ports correspond to the policy-approved
 target set; the dispatcher does not infer target authorization from tool
-arguments. No concrete registry configuration or supervisor implementation
-is enabled by default.
+arguments. No concrete registry configuration or supervisor instance is enabled by default; deployment must explicitly configure and verify the rootless Podman backend.
 
 ## Evidence handoff
 
