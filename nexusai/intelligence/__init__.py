@@ -74,6 +74,7 @@ from nexusai.intelligence.scoutsuite import parse_scoutsuite_report
 from nexusai.intelligence.store import FindingRecord, SQLiteFindingStore
 from nexusai.intelligence.tetragon import parse_tetragon_event, parse_tetragon_jsonl
 from nexusai.intelligence.threat_dragon import ThreatDragonThreat, parse_threat_dragon_json
+from nexusai.intelligence.tshark import parse_tshark_fields_tsv
 
 __all__ = [
     "ApprovalEvent",
@@ -134,6 +135,7 @@ __all__ = [
     "parse_threat_dragon_json",
     "parse_tetragon_event",
     "parse_tetragon_jsonl",
+    "parse_tshark_fields_tsv",
     "parse_suricata_eve_jsonl",
     "parse_suricata_eve_record",
     "parse_zeek_conn_jsonl",
