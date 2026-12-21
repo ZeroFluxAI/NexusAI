@@ -28,6 +28,19 @@ from nexusai.web.oidc_middleware import OIDCBrowserSessionMiddleware
 MAX_API_BODY_BYTES = 256 * 1024
 
 
+def _strict_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_object_key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value):
+    raise ValueError("non_standard_json_constant")
+
+
 def _json_value(value):
     if is_dataclass(value):
         return asdict(value)
@@ -108,7 +121,10 @@ def authenticated_api_handler(
             if len(data) != length:
                 raise ValueError("incomplete_request_body")
             try:
-                payload = json.loads(data)
+                payload = json.loads(
+                    data, object_pairs_hook=_strict_object,
+                    parse_constant=_reject_json_constant,
+                )
             except (UnicodeError, json.JSONDecodeError):
                 raise ValueError("invalid_json") from None
             if not isinstance(payload, dict):
@@ -322,7 +338,7 @@ def authenticated_api_handler(
             except EngagementAccessDenied:
                 self._send(403, {"error": "forbidden"})
             except (KeyError, ValueError, TypeError) as exc:
-                self._send(400, {"error": str(exc)[:160]})
+                self._send(400, {"error": "invalid_request"})
 
         def log_message(self, format, *args):
             # Never log callback codes, cookie headers, bearer tokens or payloads.
