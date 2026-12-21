@@ -275,7 +275,9 @@ class PolicyEngine:
                 reason = code if code == "AUDIT_SINK_NOT_CONFIGURED" else "AUDIT_SINK_NOT_CONFIGURED"
                 return PolicyDecision(False, reason, digest, self.policy_version, now, expiry, matches, addresses)
             try:
-                self._audit_recorder(request.engagement_id, request.actor, code, digest)
+                engagement_id = getattr(request, "engagement_id", None) or "unknown"
+                actor = getattr(request, "actor", None) or "unknown"
+                self._audit_recorder(engagement_id, actor, code, digest)
             except Exception:
                 return PolicyDecision(False, "AUDIT_UNAVAILABLE", digest, self.policy_version, now, expiry, matches, addresses)
             return decision
@@ -395,5 +397,5 @@ class PolicyEngine:
                     tuple(sorted(matched)), tuple(sorted(resolved)),
                 )
             return decision
-        except (PolicyError, TypeError, ValueError, AttributeError):
+        except Exception:
             return deny("INVALID_POLICY_REQUEST")
