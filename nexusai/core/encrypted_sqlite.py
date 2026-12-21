@@ -249,7 +249,13 @@ def encrypt_plaintext_sqlite_database(
     if target.is_symlink() or target.exists():
         raise ValueError("Encrypted migration destination must be new and not a symlink.")
     target.parent.mkdir(parents=True, exist_ok=True)
-    driver = _sqlcipher()\n    plain = driver.connect(\n        f"file:{source.resolve()}?mode=ro", uri=True, timeout=5.0,\n        isolation_level=None, check_same_thread=False,\n    )\n    plain.row_factory = driver.Row\n    plain.execute("PRAGMA trusted_schema = OFF")
+    driver = _sqlcipher()
+    plain = driver.connect(
+        f"file:{source.resolve()}?mode=ro", uri=True, timeout=5.0,
+        isolation_level=None, check_same_thread=False,
+    )
+    plain.row_factory = driver.Row
+    plain.execute("PRAGMA trusted_schema = OFF")
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=".nexusai-migrate-", suffix=".db", dir=target.parent
     )
