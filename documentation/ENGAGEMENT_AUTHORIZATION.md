@@ -24,10 +24,16 @@ role fields, derives subject and role from the authenticated principal and
 persistent membership, checks the role-to-capability allowlist, reads current
 engagement status and scope, then constructs the trusted policy request.
 
-The AuthenticatedPrincipal object is not itself a JWT/SAML verifier. The
-deployment must validate the issuer, signature, audience, expiry, nonce/session,
-and authentication context before constructing it. Do not expose the Python
-service directly to untrusted clients.
+The optional OIDCAuthenticator verifies ID-token signature using a deployment-supplied,
+issuer-pinned JWKS callback. It enforces HTTPS issuer, RS256/ES256/EdDSA allowlist,
+issuer, audience, expiry, not-before, issued-at, maximum token lifetime, required
+nonce, optional ACR and required AMR. It rejects unknown/duplicate JWKS key IDs,
+remote key URLs and unsupported JWT headers. It returns a principal containing
+only subject, issuer and authentication context; email and group claims are not
+copied. Install with the auth extra. The deployment must provide a TLS-verified
+JWKS callback, generate/validate the authorization nonce and handle JWKS refresh.
+SAML/session authentication and live OIDC provider tests remain outstanding.
+Do not expose the Python service directly to untrusted clients.
 
 ## Two-person approvals
 
@@ -57,7 +63,8 @@ at submission time.
 
 ## Remaining integration gates
 
-- Implement OIDC/SAML/session verification middleware and key rotation.
+- Wire OIDCAuthenticator into an HTTP authorization-code flow with state/nonce/session storage, CSRF protection, refresh/revocation policy and live issuer/JWKS rotation tests.
+- Add SAML and non-OIDC session authentication only if required by the deployment.
 - Expose authenticated engagement/job APIs with CSRF, rate limits, request-size
   limits and role-aware response filtering.
 - Wire API and dashboard exclusively through this service boundary.
