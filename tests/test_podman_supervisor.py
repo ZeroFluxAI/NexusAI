@@ -308,3 +308,18 @@ def test_supervisor_rejects_symlinked_report_artifacts(tmp_path):
         output = supervisor.read_output(handle, result.output_ref, max_bytes=1024)
         assert b"/etc/passwd" not in output
     supervisor.close()
+
+
+def test_podman_errors_do_not_expose_stderr_host_paths_or_secrets(tmp_path):
+    supervisor, _ = make_supervisor(tmp_path)
+    secret_detail = "private-host-path=/srv/nexusai/secrets/provider-token"
+    supervisor._run = lambda command, **kwargs: CompletedProcess(
+        command, 125, "", secret_detail,
+    )
+    try:
+        with pytest.raises(PodmanSupervisorError) as error:
+            supervisor._command("inspect", "untrusted-container")
+        assert secret_detail not in str(error.value)
+        assert "/srv/nexusai" not in str(error.value)
+    finally:
+        supervisor.close()
