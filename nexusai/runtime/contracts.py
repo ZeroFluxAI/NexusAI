@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from uuid import UUID
 from dataclasses import dataclass
+from uuid import UUID
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
-from typing import Literal, Protocol
+from typing import Callable, Literal, Protocol
 
 from nexusai.core.digests import sha256_digest
 from nexusai.core.models import ResourceBudget
@@ -287,8 +287,14 @@ class WorkerSupervisor(Protocol):
     def verify_attestation(self, attestation: IsolationAttestation) -> bool:
         """Verify signature, trusted key, supervisor identity and freshness."""
 
-    def wait(self, worker_handle: str, *, timeout_seconds: int) -> WorkerResult:
-        """Wait within the hard timeout and return bounded result metadata."""
+    def wait(
+        self,
+        worker_handle: str,
+        *,
+        timeout_seconds: int,
+        execution_guard: Callable[[], bool],
+    ) -> WorkerResult:
+        """Wait within the hard timeout, poll the guard, and stop on a failed guard."""
 
     def terminate(self, worker_handle: str, *, reason: str) -> bool:
         """Terminate the complete worker process tree and confirm termination."""
