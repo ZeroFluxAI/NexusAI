@@ -36,8 +36,8 @@ class FindingRecord:
 
 
 def _json_tuple(values: tuple[str, ...]) -> str:
-    if not isinstance(values, tuple) or any(not isinstance(x, str) or not x.strip() for x in values):
-        raise ValueError("evidence_ids must be a tuple of non-empty strings.")
+    if not isinstance(values, tuple) or not values or any(not isinstance(x, str) or not x.strip() for x in values):
+        raise ValueError("evidence_ids must be a non-empty tuple of non-empty strings.")
     if len(set(values)) != len(values):
         raise ValueError("evidence_ids must not contain duplicates.")
     if len(values) > 10_000:
