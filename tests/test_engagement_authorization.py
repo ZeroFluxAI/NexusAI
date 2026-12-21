@@ -7,7 +7,7 @@ from nexusai.engagements import (
     AuthenticatedPrincipal, EngagementAccessDenied, EngagementConflict,
     EngagementAuthorizationService, EngagementStore,
 )
-from nexusai.orchestrator import JobCoordinator, JobStore
+from nexusai.orchestrator import EncryptedJobRequestStore, JobCoordinator, JobStore
 from nexusai.engagements.service import _principal_from_verified_identity
 from nexusai.policy.engine import PolicyEngine, PolicyRequest
 
@@ -59,7 +59,10 @@ def setup_services(tmp_path):
         role_capabilities=role_caps,
     )
     jobs = JobStore(tmp_path / "jobs.sqlite")
-    coordinator = JobCoordinator(engine, jobs)
+    request_store = EncryptedJobRequestStore(
+        tmp_path / "encrypted-job-requests", encryption_key=b"J" * 32,
+    )
+    coordinator = JobCoordinator(engine, jobs, request_store=request_store)
     service = EngagementAuthorizationService(
         store, engine, coordinator, role_capabilities=role_caps,
         trusted_issuers=frozenset({"https://identity.example.test"}),
