@@ -230,7 +230,7 @@ class ObservationService:
         if job.status not in self._INGESTIBLE_STATES:
             raise ValueError("Observations can only be ingested for completed jobs.")
         capability = self._capability_lookup(job.capability_id)
-        if capability.adapter_id != adapter_id or capability.version != adapter_version:
+        if capability.adapter_id != adapter_id or capability.adapter_version != adapter_version:
             raise ValueError("Adapter identity/version does not match the job capability.")
         digest = hashlib.sha256(payload).hexdigest()
         evidence = self._evidence.capture(
