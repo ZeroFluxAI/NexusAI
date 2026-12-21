@@ -16,6 +16,8 @@ from nexusai.intelligence.evidence_quality import (
     EvidenceQualityInput,
     assess_evidence_quality,
 )
+from nexusai.intelligence.defectdojo import parse_defectdojo_findings_json
+from nexusai.intelligence.faraday import parse_faraday_vulnerabilities_json
 from nexusai.intelligence.domain_signals import (
     DomainSignal,
     SecurityDomain,
@@ -78,6 +80,8 @@ __all__ = [
     "ThreatDragonThreat",
     "assess_evidence_quality",
     "parse_bloodhound_opengraph_json",
+    "parse_defectdojo_findings_json",
+    "parse_faraday_vulnerabilities_json",
     "assess_risk",
     "correlate_domain_signals",
     "correlate_observations",
