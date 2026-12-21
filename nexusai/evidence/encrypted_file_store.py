@@ -118,12 +118,11 @@ class EncryptedFileBlobStore:
             raise KeyError(storage_ref) from exc
         except OSError as exc:
             raise ValueError("Evidence blob could not be opened safely.") from exc
-        try:
-            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                os.close(descriptor)
-                raise ValueError("Evidence blob must be a regular file.")
-            with os.fdopen(descriptor, "rb") as stream:
-                payload = stream.read(self._max_bytes + 1024)
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            os.close(descriptor)
+            raise ValueError("Evidence blob must be a regular file.")
+        with os.fdopen(descriptor, "rb") as stream:
+            payload = stream.read(self._max_bytes + 1024)
         if len(payload) > self._max_bytes + 1024:
             raise ValueError("Encrypted evidence blob exceeds its configured size limit.")
         if len(payload) < _HEADER.size + _NONCE_BYTES + 16:
