@@ -78,7 +78,8 @@ AuthenticatedPrincipal instances created directly by callers are rejected; only 
 - [ ] Live Podman host and kernel/cgroup verification.
 - [ ] Host-enforced IP/port egress allowlist, redirect/DNS-rebinding controls.
       Current supervisor denies all network egress.
-- [x] Deployment key-provider interfaces and vault-backed encrypted backup/restore/offline key-rotation helper.
+- [x] Deployment key-provider interfaces and vault-backed encrypted backup/restore/offline SQLCipher key-rotation helper.
+- [x] Staged AES-256-GCM blob-store re-encryption preserves opaque references and verifies every destination blob before cutover.
 - [x] Podman supervisor accepts distinct vault-managed signing, output-encryption and SQLCipher metadata keys; production process mode fails closed without encrypted supervisor metadata.
 - [ ] Validate real key-vault ACLs, multi-database recovery and restore/rotation drills in the deployment environment.
 - [ ] Fault-injection tests against real supervisor crashes and orphan workers.
