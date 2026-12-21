@@ -65,11 +65,6 @@ class WorkerDispatcher:
         if not isinstance(spec, WorkerLaunchSpec):
             raise TypeError("spec must be a WorkerLaunchSpec.")
 
-        authorization = self._coordinator.dispatch_authorization(spec.job_id)
-        if self._manifests.validate(spec, authorization) is not True:
-            raise WorkerDispatchError(
-                "Worker launch specification is not authorized by a trusted adapter manifest."
-            )
         guard: Callable[[], bool] = lambda: self._coordinator.execution_guard(
             spec.job_id, actor=self._actor
         )
@@ -77,6 +72,11 @@ class WorkerDispatcher:
         verified: VerifiedWorker | None = None
         started = False
         try:
+            authorization = self._coordinator.dispatch_authorization(spec.job_id)
+            if self._manifests.validate(spec, authorization) is not True:
+                raise WorkerDispatchError(
+                    "Worker launch specification is not authorized by a trusted adapter manifest."
+                )
             verified = prepare_verified_worker(
                 self._supervisor,
                 spec,
