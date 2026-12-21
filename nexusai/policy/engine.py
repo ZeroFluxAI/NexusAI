@@ -240,13 +240,29 @@ class PolicyEngine:
             raise ValueError("policy_version must not be empty.")
         if type(decision_ttl_seconds) is not int or not 1 <= decision_ttl_seconds <= 300:
             raise ValueError("decision_ttl_seconds must be between 1 and 300.")
+        if resolver is not None and not callable(resolver):
+            raise TypeError("resolver must be callable.")
+        if audit_recorder is not None and not callable(audit_recorder):
+            raise TypeError("audit_recorder must be callable.")
+        if type(allow_critical_operations) is not bool:
+            raise TypeError("allow_critical_operations must be a boolean.")
+        if role_capabilities is not None and not isinstance(role_capabilities, dict):
+            raise TypeError("role_capabilities must be a role-to-capability mapping.")
+        normalized_roles = {}
+        for role, capabilities in (role_capabilities or {}).items():
+            if not isinstance(role, str) or not role.strip():
+                raise ValueError("Role names must be non-empty strings.")
+            if not isinstance(capabilities, (tuple, list, set, frozenset)):
+                raise TypeError("Each role capability allowlist must be a collection.")
+            if any(not isinstance(item, str) or not item.strip() for item in capabilities):
+                raise ValueError("Capability IDs in role allowlists must be non-empty strings.")
+            normalized_roles[role] = frozenset(capabilities)
+        if not isinstance(permitted_non_global_networks, (tuple, list)):
+            raise TypeError("permitted_non_global_networks must be a tuple or list.")
         self.policy_version = policy_version
         self._resolver = resolver
         self._audit_recorder = audit_recorder
-        self._role_capabilities = {
-            role: frozenset(capabilities)
-            for role, capabilities in (role_capabilities or {}).items()
-        }
+        self._role_capabilities = normalized_roles
         self._max_budget = (max_timeout_seconds, max_operations, max_output_bytes, max_concurrency)
         if any(type(value) is not int or value <= 0 for value in self._max_budget):
             raise ValueError("Policy budget ceilings must be positive integers.")
