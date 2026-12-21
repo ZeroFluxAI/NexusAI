@@ -422,7 +422,7 @@ def parse_aws_cloudtrail_json(payload: str, *, pseudonymization_key: bytes) -> t
     """Parse AWS CloudTrail IAM/STS events without retaining human-readable identities.
 
     IAM user/group names and principal identifiers are represented as stable
-    SHA-256-derived opaque asset keys. Only explicit membership and role-profile
+    HMAC-SHA256 opaque asset keys using a caller-managed pseudonymization key. Only explicit membership and role-profile
     events create relationship edges; policy attachment and access-key events
     remain detections, not inferred privilege edges.
     """
