@@ -415,7 +415,11 @@ class JobStore:
                     event_type="job.created",
                     actor=requested_by,
                     correlation_id=job_id,
-                    payload_digest=request_digest,
+                    payload_digest=sha256_digest({
+                        "request_digest": request_digest,
+                        "request_ref": request_ref,
+                        "scope_digest": scope_digest,
+                    }),
                     occurred_at=now,
                 )
                 row = self._connection.execute(
@@ -535,6 +539,7 @@ class JobStore:
             policy_expires_at=expires_at,
             approval_id=row["approval_id"],
             request_ref=row["request_ref"],
+            scope_digest=row["scope_digest"],
         )
         expected_digest = sha256_digest({
             "decision_id": authorization.policy_decision_id,
@@ -543,6 +548,7 @@ class JobStore:
             "expires_at": authorization.policy_expires_at.astimezone(timezone.utc).isoformat(),
             "resolved_addresses": list(authorization.approved_addresses),
             "request_ref": authorization.request_ref,
+            "scope_digest": authorization.scope_digest,
         })
         if authorized_event is None or authorized_event["payload_digest"] != expected_digest:
             raise InvalidTransition(
@@ -707,6 +713,7 @@ class JobStore:
                     "expires_at": expires_text,
                     "resolved_addresses": list(addresses),
                     "request_ref": row["request_ref"],
+                    "scope_digest": row["scope_digest"],
                 })
                 self._connection.execute(
                     """UPDATE jobs SET status=?, policy_decision_id=?, approval_id=?,
