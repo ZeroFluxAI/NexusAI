@@ -14,6 +14,7 @@
 - [ ] Complete licence, bundled asset, dataset, and transitive dependency audit.
 - [x] Select preliminary integration order and boundaries.
 - [x] Review the pinned Pentest-AI MCP entry points, scope checks, cancellation behavior, and consent boundary; document integration restrictions.
+- [x] Review the pinned Deep Eye scanner entry points, URL scope handling, redirects, injection surfaces, plugin loading, and provider configuration; document integration restrictions.
 
 Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEGRATION_PLAN.md). This is a preliminary documentation/source review, not a complete security audit or execution validation.
 
