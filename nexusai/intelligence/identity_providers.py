@@ -56,7 +56,7 @@ def _timestamp(value: str, field: str) -> str:
 
 
 def _ip_digest(value: str) -> str:
-    if not value:
+    if not value or value.strip().casefold() in {"-", "unknown", "n/a", "none"}:
         return ""
     import ipaddress
     try:
@@ -153,7 +153,7 @@ def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
     if len(raw) > MAX_EXPORT_BYTES:
         raise ValueError("Entra sign-in export exceeds the 25 MiB limit.")
     evidence_id = f"entra-signins:{hashlib.sha256(raw).hexdigest()}"
-    reader = csv.DictReader(io.StringIO(payload.lstrip("\\ufeff"), newline=""))
+    reader = csv.DictReader(io.StringIO(payload.lstrip("\ufeff"), newline=""))
     if reader.fieldnames is None or len(reader.fieldnames) > 128:
         raise ValueError("Entra CSV must contain a bounded header.")
     import re
