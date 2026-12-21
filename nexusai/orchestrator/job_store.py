@@ -427,7 +427,7 @@ class JobStore:
             raise InvalidTransition("Persisted policy expiry is malformed.") from exc
         if expires_at.tzinfo is None or expires_at <= now:
             raise InvalidTransition("Persisted policy authorization has expired.")
-        return DispatchAuthorization(
+        authorization = DispatchAuthorization(
             job_id=row["job_id"],
             engagement_id=row["engagement_id"],
             capability_id=row["capability_id"],
@@ -448,6 +448,24 @@ class JobStore:
             policy_expires_at=expires_at,
             approval_id=row["approval_id"],
         )
+        authorized_event = self._connection.execute(
+            """SELECT payload_digest FROM job_events
+            WHERE job_id=? AND event_type='job.authorized'
+            ORDER BY sequence DESC LIMIT 1""",
+            (job_id,),
+        ).fetchone()
+        expected_digest = sha256_digest({
+            "decision_id": authorization.policy_decision_id,
+            "request_digest": authorization.request_digest,
+            "policy_version": authorization.policy_version,
+            "expires_at": authorization.policy_expires_at.astimezone(timezone.utc).isoformat(),
+            "resolved_addresses": list(authorization.approved_addresses),
+        })
+        if authorized_event is None or authorized_event["payload_digest"] != expected_digest:
+            raise InvalidTransition(
+                "Persisted egress allowlist does not match the authorization audit record."
+            )
+        return authorization
 
     def verify_dispatch_authorization(
         self,
@@ -457,6 +475,8 @@ class JobStore:
     ) -> bool:
         """Re-read durable state and compare every field before worker gates."""
         if not isinstance(authorization, DispatchAuthorization):
+            return False
+        if not self.verify_audit_chain():
             return False
         try:
             current = self.get_dispatch_authorization(
@@ -566,7 +586,7 @@ class JobStore:
         now = datetime.now(timezone.utc)
         if decision.expires_at.tzinfo is None or decision.expires_at <= now:
             raise InvalidTransition("Policy decision has expired.")
-        addresses = tuple(decision.resolved_addresses)
+        addresses = tuple(sorted(decision.resolved_addresses))
         if len(addresses) > 8192 or len(set(addresses)) != len(addresses):
             raise ValueError("Policy decision contains too many or duplicate resolved addresses.")
         for address in addresses:
@@ -596,6 +616,7 @@ class JobStore:
                     "request_digest": decision.request_digest,
                     "policy_version": decision.policy_version,
                     "expires_at": expires_text,
+                    "resolved_addresses": list(addresses),
                 })
                 self._connection.execute(
                     """UPDATE jobs SET status=?, policy_decision_id=?, approval_id=?,
