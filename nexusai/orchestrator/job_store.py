@@ -423,6 +423,15 @@ class JobStore:
                 )
                 if row is not None else ()
             )
+            authorized_event = (
+                self._connection.execute(
+                    """SELECT payload_digest FROM job_events
+                    WHERE job_id=? AND event_type='job.authorized'
+                    ORDER BY sequence DESC LIMIT 1""",
+                    (job_id,),
+                ).fetchone()
+                if row is not None else None
+            )
         if row is None:
             raise JobNotFound(job_id)
         if row["status"] != JobStatus.RUNNING.value or row["cancel_requested"]:
@@ -458,12 +467,6 @@ class JobStore:
             policy_expires_at=expires_at,
             approval_id=row["approval_id"],
         )
-        authorized_event = self._connection.execute(
-            """SELECT payload_digest FROM job_events
-            WHERE job_id=? AND event_type='job.authorized'
-            ORDER BY sequence DESC LIMIT 1""",
-            (job_id,),
-        ).fetchone()
         expected_digest = sha256_digest({
             "decision_id": authorization.policy_decision_id,
             "request_digest": authorization.request_digest,
