@@ -203,6 +203,8 @@ class SQLiteFindingStore:
         ):
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
+        if any(ord(char) < 32 for value in (approval_id, event_id, finding_id, requester, approver, reason) for char in value):
+            raise ValueError("Approval text fields must not contain control characters.")
         if requester == approver:
             raise ValueError("Requester and approver must be different people (four-eyes rule).")
         self._validate_timestamp(requested_at, "requested_at")
@@ -258,14 +260,16 @@ class SQLiteFindingStore:
         self, *, approval_id: str, event_id: str, actor: str,
         decision: ApprovalStatus, reason: str, occurred_at: str,
     ) -> ApprovalRecord:
-        if decision not in {ApprovalStatus.APPROVED, ApprovalStatus.REJECTED}:
-            raise ValueError("Decision must be approved or rejected.")
+        if not isinstance(decision, ApprovalStatus) or decision not in {ApprovalStatus.APPROVED, ApprovalStatus.REJECTED}:
+            raise ValueError("Decision must be an ApprovalStatus of approved or rejected.")
         for field, value, limit in (
             ("approval_id", approval_id, 128), ("event_id", event_id, 128),
             ("actor", actor, 128), ("reason", reason, 1000),
         ):
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
+        if any(ord(char) < 32 for value in (approval_id, event_id, actor, reason) for char in value):
+            raise ValueError("Approval decision text fields must not contain control characters.")
         decision_time = self._validate_timestamp(occurred_at, "occurred_at")
         with self._lock:
             try:
@@ -316,6 +320,8 @@ class SQLiteFindingStore:
         ):
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
+        if any(ord(char) < 32 for value in (approval_id, event_id, actor, reason) for char in value):
+            raise ValueError("Approval cancellation text fields must not contain control characters.")
         self._validate_timestamp(occurred_at, "occurred_at")
         with self._lock:
             try:
