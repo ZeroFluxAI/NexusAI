@@ -134,7 +134,7 @@ See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 - [x] Persistent engagement membership, roles, scope, independent approvals and audited job-service boundary.
 - [ ] OIDC/SAML/session verification middleware and authenticated HTTP API/dashboard integration.
 - [x] SQLCipher support for persistent metadata stores, encrypted backup/restore, plaintext migration and key rotation; deployment vault and recovery drills remain open.
-- [x] Okta and Microsoft Entra native export importers; no live tenant connection or directory collection has been performed.
+- [x] Okta, Microsoft Entra and Windows Security-Auditing native export importers; no live tenant/domain connection or directory collection has been performed.
 ## Phase 3 — AI-assisted security operations
 - [ ] Local Ollama and optional compatible remote providers.
 - [ ] Model capability detection, routing, and safe fallback.
