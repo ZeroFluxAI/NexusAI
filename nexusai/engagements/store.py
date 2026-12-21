@@ -710,7 +710,7 @@ class EngagementStore:
                 object_pairs_hook=EngagementStore._strict_object,
                 parse_constant=EngagementStore._reject_json_constant,
             )
-        except (TypeError, ValueError, json.JSONDecodeError):
+        except (TypeError, ValueError):
             raise EngagementConflict("Approval request summary is malformed.") from None
         if not isinstance(summary, dict) or sha256_digest(summary) != row["request_summary_digest"]:
             raise EngagementConflict("Approval request summary integrity check failed.")
