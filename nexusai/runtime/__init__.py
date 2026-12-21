@@ -3,7 +3,7 @@
 No concrete process launcher or isolation supervisor is shipped here.
 """
 from nexusai.runtime.contracts import (
-    EgressDestination, FilesystemMount, IsolationAttestation, NetworkEgressPolicy,
+    EgressDestination, FilesystemMount, HostResourceCeiling, IsolationAttestation, NetworkEgressPolicy,
     WorkerLaunchSpec, WorkerLimits, WorkerResult, WorkerSupervisor,
 )
 from nexusai.runtime.manifest import AdapterManifest, AdapterManifestRegistry
@@ -14,7 +14,7 @@ from nexusai.runtime.dispatch_gate import (
 
 __all__ = [
     "AdapterManifest", "AdapterManifestRegistry", "DispatchAuthorization",
-    "EgressDestination", "FilesystemMount", "IsolationAttestation",
+    "EgressDestination", "FilesystemMount", "HostResourceCeiling", "IsolationAttestation",
     "NetworkEgressPolicy", "VerifiedWorker", "WorkerLaunchSpec",
     "WorkerLimits", "WorkerResult", "WorkerSupervisor",
     "prepare_verified_worker", "start_verified_worker",
