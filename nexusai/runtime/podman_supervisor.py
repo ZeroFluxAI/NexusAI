@@ -452,8 +452,22 @@ class PodmanWorkerSupervisor:
             except ProcessLookupError:
                 pass
             except (OSError, subprocess.TimeoutExpired):
+                # Continue with the container stop; process-tree cleanup is
+                # not considered complete until both layers are confirmed.
+                pass
+        container_removed = self._stop_container(worker_handle, force=False)
+        if process is not None and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError:
+                pass
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
                 return False
-        confirmed = self._stop_container(worker_handle, force=False)
+        confirmed = container_removed and (process is None or process.poll() is not None)
         if confirmed:
             self._db.execute(
                 "UPDATE workers SET state='stopped',finished_at=? WHERE job_id=?",
@@ -469,12 +483,17 @@ class PodmanWorkerSupervisor:
         if process is not None and process.poll() is None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=3)
             except ProcessLookupError:
                 pass
-            except (OSError, subprocess.TimeoutExpired):
+            except OSError:
+                pass
+        container_removed = self._stop_container(worker_handle, force=True)
+        if process is not None and process.poll() is None:
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
                 return False
-        confirmed = self._stop_container(worker_handle, force=True)
+        confirmed = container_removed and (process is None or process.poll() is not None)
         if confirmed:
             self._db.execute(
                 "UPDATE workers SET state='stopped',finished_at=? WHERE job_id=?",
