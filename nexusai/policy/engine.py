@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import ipaddress
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from threading import RLock
@@ -263,6 +264,12 @@ class PolicyEngine:
         now = datetime.now(timezone.utc)
         if not grant.approval_id.strip() or not grant.approver.strip():
             raise PolicyError("Approval identity and approver are required.")
+        try:
+            normalized_approval_id = str(uuid.UUID(grant.approval_id))
+        except ValueError as exc:
+            raise PolicyError("approval_id must be a UUID.") from exc
+        if normalized_approval_id != grant.approval_id:
+            raise PolicyError("approval_id must use canonical UUID formatting.")
         if grant.expires_at.tzinfo is None or grant.expires_at <= now:
             raise PolicyError("Approval must have a future timezone-aware expiry.")
         if len(grant.request_digest) != 64:
