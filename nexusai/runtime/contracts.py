@@ -299,8 +299,13 @@ class WorkerResult:
     error_code: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.worker_id.strip() or not self.job_id.strip():
-            raise WorkerContractError("Worker and job IDs are required.")
+        if (
+            not isinstance(self.worker_id, str) or not self.worker_id.strip()
+            or len(self.worker_id) > 256
+            or not isinstance(self.job_id, str) or not self.job_id.strip()
+            or len(self.job_id) > 64
+        ):
+            raise WorkerContractError("Worker and job IDs are required and bounded.")
         if self.status not in {"succeeded", "failed", "cancelled", "timed_out", "partial"}:
             raise WorkerContractError("Invalid worker result status.")
         if type(self.output_bytes) is not int or self.output_bytes < 0:
@@ -323,10 +328,20 @@ class WorkerResult:
             or any(ord(char) < 33 for char in self.output_ref)
         ):
             raise WorkerContractError("output_ref must be an opaque non-path reference.")
-        if self.started_at.tzinfo is None or self.finished_at.tzinfo is None or self.finished_at < self.started_at:
+        if (
+            not isinstance(self.started_at, datetime)
+            or not isinstance(self.finished_at, datetime)
+            or self.started_at.tzinfo is None
+            or self.finished_at.tzinfo is None
+            or self.finished_at < self.started_at
+        ):
             raise WorkerContractError("Worker result timestamps must be timezone-aware and ordered.")
-        if self.error_code is not None and len(self.error_code) > 128:
-            raise WorkerContractError("error_code is too long.")
+        if self.exit_code is not None and type(self.exit_code) is not int:
+            raise WorkerContractError("exit_code must be an integer or null.")
+        if self.error_code is not None and (
+            not isinstance(self.error_code, str) or len(self.error_code) > 128
+        ):
+            raise WorkerContractError("error_code must be a bounded string or null.")
 
 
 class WorkerSupervisor(Protocol):
