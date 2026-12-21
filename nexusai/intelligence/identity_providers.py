@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import hmac
 import io
 import json
 from collections.abc import Mapping
@@ -57,7 +58,15 @@ def _timestamp(value: str, field: str) -> str:
     return parsed.astimezone(UTC).isoformat()
 
 
-def _ip_digest(value: str) -> str:
+def _privacy_key(value: bytes | None, *, required: bool = False) -> bytes | None:
+    if value is None and not required:
+        return None
+    if not isinstance(value, bytes) or len(value) != 32:
+        raise ValueError("pseudonymization_key must contain exactly 32 random bytes.")
+    return value
+
+
+def _ip_digest(value: str, key: bytes | None) -> str:
     if not value or value.strip().casefold() in {"-", "unknown", "n/a", "none"}:
         return ""
     import ipaddress
@@ -65,13 +74,16 @@ def _ip_digest(value: str) -> str:
         parsed = ipaddress.ip_address(value)
     except ValueError as exc:
         raise ValueError("source IP address is invalid.") from exc
-    return hashlib.sha256(parsed.compressed.encode("ascii")).hexdigest()
+    if key is None:
+        return ""
+    return hmac.new(key, parsed.compressed.encode("ascii"), hashlib.sha256).hexdigest()
 
 
-def parse_okta_system_log_jsonl(payload: str) -> tuple[DomainSignal, ...]:
+def parse_okta_system_log_jsonl(payload: str, *, pseudonymization_key: bytes | None = None) -> tuple[DomainSignal, ...]:
     """Parse Okta System Log JSONL into user-scoped detections and explicit edges."""
     if not isinstance(payload, str):
         raise TypeError("Okta export must be text.")
+    pseudonymization_key = _privacy_key(pseudonymization_key)
     raw = payload.encode("utf-8")
     if len(raw) > MAX_EXPORT_BYTES:
         raise ValueError("Okta export exceeds the 25 MiB limit.")
@@ -112,12 +124,12 @@ def parse_okta_system_log_jsonl(payload: str) -> tuple[DomainSignal, ...]:
         if client is not None:
             if not isinstance(client, Mapping):
                 raise ValueError("Okta client must be an object.")
-            source_ip = _ip_digest(_text(client.get("ipAddress", ""), "Okta client.ipAddress", required=False, limit=64))
+            source_ip = _ip_digest(_text(client.get("ipAddress", ""), "Okta client.ipAddress", required=False, limit=64), pseudonymization_key)
         actor_asset = f"okta:user:{actor_id}"
         signal_id = "okta-event:" + hashlib.sha256(f"{event_id}:{digest}".encode()).hexdigest()
         attrs = [("event_type", event_type), ("outcome", outcome_result), ("published", published)]
         if source_ip:
-            attrs.append(("source_ip_sha256", source_ip))
+            attrs.append(("source_ip_hmac", source_ip))
         signals.append(DomainSignal(
             signal_id=signal_id, domain=SecurityDomain.IDENTITY, kind=SignalKind.DETECTION,
             source="okta_system_log", asset_key=actor_asset,
@@ -147,10 +159,11 @@ def parse_okta_system_log_jsonl(payload: str) -> tuple[DomainSignal, ...]:
     return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
 
 
-def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
+def parse_entra_signin_csv(payload: str, *, pseudonymization_key: bytes | None = None) -> tuple[DomainSignal, ...]:
     """Parse Microsoft Entra sign-in CSV without retaining UPNs or raw IPs."""
     if not isinstance(payload, str):
         raise TypeError("Entra sign-in export must be text.")
+    pseudonymization_key = _privacy_key(pseudonymization_key)
     raw = payload.encode("utf-8-sig")
     if len(raw) > MAX_EXPORT_BYTES:
         raise ValueError("Entra sign-in export exceeds the 25 MiB limit.")
@@ -195,7 +208,7 @@ def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
         status = field("status")
         app_id = field("appid", required_value=False)
         ip_value = field("ipaddress", required_value=False)
-        ip_hash = _ip_digest(ip_value)
+        ip_hash = _ip_digest(ip_value, pseudonymization_key)
         event_key = hashlib.sha256(f"{user_id}:{created}:{app_id}:{status}:{index}".encode()).hexdigest()
         if event_key in seen:
             raise ValueError("Duplicate Entra sign-in event identity.")
@@ -206,7 +219,7 @@ def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
         if app:
             attrs.append(("app_display_name", app[:256]))
         if ip_hash:
-            attrs.append(("source_ip_sha256", ip_hash))
+            attrs.append(("source_ip_hmac", ip_hash))
         signals.append(DomainSignal(
             signal_id=f"entra-signin:{event_key}", domain=SecurityDomain.IDENTITY,
             kind=SignalKind.DETECTION, source="microsoft_entra_signins",
@@ -295,7 +308,7 @@ def parse_entra_directory_audit_json(payload: str) -> tuple[DomainSignal, ...]:
 
 
 
-def parse_windows_security_event_xml(payload: str) -> tuple[DomainSignal, ...]:
+def parse_windows_security_event_xml(payload: str, *, pseudonymization_key: bytes | None = None) -> tuple[DomainSignal, ...]:
     """Parse exported Windows Security-Auditing XML with SID-only identities."""
     import io
     import re
@@ -303,6 +316,7 @@ def parse_windows_security_event_xml(payload: str) -> tuple[DomainSignal, ...]:
 
     if not isinstance(payload, str):
         raise TypeError("Windows event export must be text.")
+    pseudonymization_key = _privacy_key(pseudonymization_key)
     raw = payload.encode("utf-8")
     if len(raw) > MAX_EXPORT_BYTES:
         raise ValueError("Windows event export exceeds the 25 MiB limit.")
@@ -366,7 +380,7 @@ def parse_windows_security_event_xml(payload: str) -> tuple[DomainSignal, ...]:
             published = _timestamp(_text(system.get("timestamp"), "Windows SystemTime", limit=64), "SystemTime")
             actor_sid = valid_sid(event_data.get("SubjectUserSid"), "SubjectUserSid")
             ip_value = event_data.get("IpAddress", "")
-            ip_hash = _ip_digest(ip_value) if ip_value and ip_value != "-" else ""
+            ip_hash = _ip_digest(ip_value, pseudonymization_key) if ip_value and ip_value != "-" else ""
             actor_asset = f"ad:sid:{actor_sid}"
             signal_id = "windows-event:" + hashlib.sha256(f"{record_id}:{digest}".encode()).hexdigest()
             attrs = [("event_id", str(event_id)), ("event_record_id", record_id), ("published", published)]
@@ -402,7 +416,7 @@ def parse_windows_security_event_xml(payload: str) -> tuple[DomainSignal, ...]:
     return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
 
 
-def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
+def parse_aws_cloudtrail_json(payload: str, *, pseudonymization_key: bytes) -> tuple[DomainSignal, ...]:
     """Parse AWS CloudTrail IAM/STS events without retaining human-readable identities.
 
     IAM user/group names and principal identifiers are represented as stable
@@ -414,6 +428,7 @@ def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
 
     if not isinstance(payload, str):
         raise TypeError("AWS CloudTrail export must be text.")
+    pseudonymization_key = _privacy_key(pseudonymization_key, required=True)
     raw = payload.encode("utf-8")
     if len(raw) > MAX_EXPORT_BYTES:
         raise ValueError("AWS CloudTrail export exceeds the 25 MiB limit.")
@@ -451,7 +466,11 @@ def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
     }
 
     def opaque(kind: str, account: str, identifier: str) -> str:
-        digest = hashlib.sha256(f"aws:{account}:{kind}:{identifier}".encode()).hexdigest()
+        digest = hmac.new(
+            pseudonymization_key,
+            f"aws:{account}:{kind}:{identifier}".encode(),
+            hashlib.sha256,
+        ).hexdigest()
         return f"aws:{kind}:{digest}"
 
     for index, event in enumerate(events, 1):
@@ -481,10 +500,10 @@ def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
         ip_hash = ""
         if isinstance(source_ip, str) and source_ip and source_ip not in {"AWS Internal", "AWS Internal #"}:
             try:
-                ip_hash = _ip_digest(source_ip)
+                ip_hash = _ip_digest(source_ip, pseudonymization_key)
             except ValueError:
                 # CloudTrail may report a service name instead of an IP address.
-                ip_hash = hashlib.sha256(source_ip.encode("utf-8")).hexdigest()
+                ip_hash = hmac.new(pseudonymization_key, source_ip.encode("utf-8"), hashlib.sha256).hexdigest()
         attrs = [
             ("event_name", event_name),
             ("event_source", event_source),
@@ -493,7 +512,7 @@ def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
             ("published", published),
         ]
         if ip_hash:
-            attrs.append(("source_ip_or_service_sha256", ip_hash))
+            attrs.append(("source_ip_or_service_hmac", ip_hash))
         error_code = event.get("errorCode")
         if error_code is not None:
             attrs.append(("error_code", _text(error_code, "CloudTrail errorCode", limit=128)))
