@@ -1,4 +1,5 @@
 import json
+from email.message import Message
 from urllib.parse import parse_qs
 
 import pytest
@@ -51,6 +52,8 @@ class FakeResponse:
     status = 200
     def __init__(self, body):
         self.body = body
+        self.headers = Message()
+        self.headers["Content-Type"] = "application/json"
     def __enter__(self):
         return self
     def __exit__(self, *args):
@@ -162,3 +165,32 @@ def test_oidc_authorization_flow_uses_shared_transaction_store(tmp_path):
     finally:
         first_store.close()
         second_store.close()
+
+
+def test_oidc_exchange_rejects_duplicate_content_type_and_duplicate_json_keys():
+    response = FakeResponse(b'{"id_token":"one","id_token":"two"}')
+    exchange = OIDCTokenExchange(
+        token_endpoint="https://issuer.example/token", client_id="x",
+        opener=FakeOpener(response),
+    )
+    with pytest.raises(OIDCTokenExchangeError):
+        exchange("code", "v" * 64, "https://app.example/callback")
+
+    response = FakeResponse(b'{"id_token":"signed-id-token"}')
+    response.headers.add_header("Content-Type", "text/html")
+    exchange = OIDCTokenExchange(
+        token_endpoint="https://issuer.example/token", client_id="x",
+        opener=FakeOpener(response),
+    )
+    with pytest.raises(OIDCTokenExchangeError):
+        exchange("code", "v" * 64, "https://app.example/callback")
+
+
+def test_oidc_exchange_rejects_non_finite_json_constants():
+    response = FakeResponse(b'{"id_token":"signed-id-token","extra":NaN}')
+    exchange = OIDCTokenExchange(
+        token_endpoint="https://issuer.example/token", client_id="x",
+        opener=FakeOpener(response),
+    )
+    with pytest.raises(OIDCTokenExchangeError):
+        exchange("code", "v" * 64, "https://app.example/callback")
