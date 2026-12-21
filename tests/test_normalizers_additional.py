@@ -76,7 +76,7 @@ def test_generic_xml_import_and_entity_rejection():
 def test_cli_imports_additional_formats(tmp_path, capsys):
     from nexusai.cli.main import main
     source = tmp_path / "subdomains.jsonl"
-    source.write_text('{"host":"example.test"}\\n', encoding="utf-8")
+    source.write_text('{"host":"example.test"}\n', encoding="utf-8")
     assert main([
         "import-output", "--tool", "subfinder", "--format", "projectdiscovery-jsonl",
         "--input", str(source), "--output", "-"
