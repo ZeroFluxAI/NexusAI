@@ -247,6 +247,22 @@ class EngagementAuthorizationService:
             approval_id=approval_id, idempotency_key=idempotency_key,
         )
 
+    def list_pending_approvals(
+        self, principal: AuthenticatedPrincipal, *, limit: int = 100,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.list_pending_approvals(principal.subject, limit=limit)
+
+    def remove_member(
+        self, principal: AuthenticatedPrincipal, engagement_id: str, subject: str,
+    ) -> None:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.remove_member(
+            engagement_id, subject, actor=principal.subject,
+        )
+
     def list_engagements(self, principal: AuthenticatedPrincipal, *, limit: int = 100):
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
