@@ -15,5 +15,18 @@
     "redaction_state":{"enum":["not_reviewed","redacted","not_required"]},
     "parent_evidence_id":{"type":["string","null"],"format":"uuid"},
     "media_type":{"type":"string","maxLength":128}
-  }
+  },
+  "allOf":[
+    {
+      "if":{"properties":{"redaction_state":{"const":"redacted"}},"required":["redaction_state"]},
+      "then":{
+        "required":["parent_evidence_id"],
+        "properties":{"parent_evidence_id":{"type":"string","format":"uuid"}}
+      }
+    },
+    {
+      "if":{"properties":{"redaction_state":{"enum":["not_reviewed","not_required"]}},"required":["redaction_state"]},
+      "then":{"properties":{"parent_evidence_id":{"type":["null"]}}}
+    }
+  ]
 }
