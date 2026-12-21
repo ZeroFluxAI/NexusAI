@@ -62,7 +62,6 @@ def build_worker_launch_spec(
     *,
     job_id: str,
     profile: WorkerAdapterProfile,
-    parameters: Mapping[str, object],
     adapter_registry: ExecutableAdapterRegistry = EXECUTABLE_ADAPTERS,
 ) -> WorkerLaunchSpec:
     """Build a worker spec only from durable authorization and admin profiles.
@@ -77,11 +76,21 @@ def build_worker_launch_spec(
         raise TypeError("profile must be an administrator-owned WorkerAdapterProfile.")
     if not isinstance(adapter_registry, ExecutableAdapterRegistry):
         raise TypeError("adapter_registry must be an ExecutableAdapterRegistry.")
-    if not isinstance(parameters, Mapping):
-        raise TypeError("parameters must be a mapping.")
     authorization = coordinator.dispatch_authorization(job_id)
     if not isinstance(authorization, DispatchAuthorization):
         raise ValueError("Durable job authorization is missing or invalid.")
+    if authorization.request_ref is None:
+        raise ValueError("Dispatch authorization has no encrypted request reference.")
+    request_payload = coordinator.load_request_payload(job_id)
+    parameters = request_payload.get("parameters")
+    targets = request_payload.get("targets")
+    operations = request_payload.get("operations")
+    if (
+        not isinstance(parameters, Mapping)
+        or not isinstance(targets, list) or not 1 <= len(targets) <= 256
+        or not isinstance(operations, list) or not 1 <= len(operations) <= 64
+    ):
+        raise ValueError("Encrypted request payload is not a valid executable request.")
     if (
         authorization.adapter_id != profile.adapter_id
         or authorization.adapter_version != profile.adapter_version
@@ -131,14 +140,13 @@ def dispatch_tool_job(
     *,
     job_id: str,
     profile: WorkerAdapterProfile,
-    parameters: Mapping[str, object],
     adapter_registry: ExecutableAdapterRegistry = EXECUTABLE_ADAPTERS,
 ) -> DispatchOutcome:
     """Build a policy-bound launch spec and hand it to the isolated dispatcher."""
     if not isinstance(dispatcher, WorkerDispatcher):
         raise TypeError("dispatcher must be the trusted WorkerDispatcher.")
     spec = build_worker_launch_spec(
-        coordinator, job_id=job_id, profile=profile, parameters=parameters,
+        coordinator, job_id=job_id, profile=profile,
         adapter_registry=adapter_registry,
     )
     return dispatcher.dispatch(spec)
