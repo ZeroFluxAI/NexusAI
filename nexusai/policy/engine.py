@@ -76,6 +76,9 @@ class PolicyRequest:
 
     @property
     def request_digest(self) -> str:
+        payload = canonical_json_bytes(self.digest_payload())
+        if len(payload) > 1_048_576:
+            raise ValueError("Policy request exceeds the 1 MiB canonical payload limit.")
         return sha256_digest(self.digest_payload())
 
 
