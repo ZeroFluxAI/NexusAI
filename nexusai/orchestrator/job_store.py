@@ -474,6 +474,7 @@ class JobStore:
             "worker.output_captured",
             "worker.observation_linked",
             "worker.termination_confirmed",
+            "worker.termination_failed",
         }
         if event_type not in allowed_events:
             raise ValueError("Runtime event type is not allowlisted.")
