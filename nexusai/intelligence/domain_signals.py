@@ -24,6 +24,7 @@ class SecurityDomain(StrEnum):
     CLOUD = "cloud"
     KUBERNETES = "kubernetes"
     IDENTITY = "identity"
+    GENERAL = "general"
 
 
 class SignalKind(StrEnum):
