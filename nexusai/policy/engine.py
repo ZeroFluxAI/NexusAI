@@ -60,6 +60,7 @@ class PolicyRequest:
             "engagement_active": self.engagement_active,
             "capability_id": self.capability.capability_id,
             "adapter_id": self.capability.adapter_id,
+            "adapter_version": self.capability.adapter_version,
             "capability_version": self.capability.version,
             "side_effects": list(self.capability.side_effects),
             "risk_level": self.capability.risk_level.value,
