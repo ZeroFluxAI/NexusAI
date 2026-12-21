@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ._types import JobStatus
+from nexusai.core.models import JobStatus
 
 
 class InvalidTransition(ValueError):
@@ -36,6 +36,8 @@ _ALLOWED: dict[JobStatus, frozenset[JobStatus]] = {
 
 def validate_transition(current: JobStatus, requested: JobStatus) -> None:
     """Raise InvalidTransition unless the state change is explicitly allowed."""
+    if not isinstance(current, JobStatus) or not isinstance(requested, JobStatus):
+        raise InvalidTransition("Job states must be JobStatus values.")
     if requested not in _ALLOWED[current]:
         raise InvalidTransition(
             f"Transition from {current.value} to {requested.value} is not allowed."
