@@ -401,14 +401,15 @@ or remediate resources.
 - Ruff checks intelligence modules, intelligence tests, and offline integration tests.
 - Bandit runs high-severity static security checks over the complete `nexusai` application package.
 - CI audits the installed Python dependency environment with `pip-audit`.
-- CI runs Gitleaks over all reachable Git history (`--log-opts=--all`); the latest scan reported no leaks.
+- CI runs Gitleaks over all reachable Git history (`--log-opts=--all`); the latest verified scan reported no leaks.
+- CI installs the optional SQLCipher and AES-GCM storage extras, then runs encrypted database, backup, migration and key-rotation tests.
 - Persistent SQLite database files are created/restricted to owner-only mode (0600) on POSIX and symlink database paths are rejected. Finding and evidence catalogs expose an online SQLite backup API that writes an atomic snapshot and verifies `PRAGMA integrity_check`; backups remain plaintext and must be protected like the source database. This is file-permission hardening, not database encryption; deployments must protect database files, WAL/SHM files, backups, and host accounts accordingly.
 - API client tests use mocked HTTP and a loopback-only local server, including
   redirect blocking; no live API credentials or external services are required.
 
 ## Storage confidentiality boundary
 
-The finding and evidence metadata SQLite catalogs are not encrypted by this application. For evidence bytes, the optional `EncryptedFileBlobStore` uses AES-256-GCM with caller-managed 32-byte keys, random nonces, authenticated headers, atomic writes, and POSIX owner-only file modes. Install the `secure-storage` extra to use it; the key is never stored by the backend and must be protected and backed up separately. POSIX database files are restricted to mode 0600, but this does not protect against privileged users, compromised accounts, unprotected backups, filesystem snapshots, or all platform-specific ACL configurations. Evidence blob storage is separately required to declare encryption-at-rest and access-control capabilities; the interface does not itself prove that a deployment backend implements them. Production deployments must use encrypted storage/volumes and protected backups, and must verify effective ACLs and restore procedures.
+The finding and evidence metadata SQLite catalogs are not encrypted by this application. For evidence bytes, the optional `EncryptedFileBlobStore` uses AES-256-GCM with caller-managed 32-byte keys, random nonces, authenticated headers, atomic writes, and POSIX owner-only file modes. Install the `secure-storage` extra to use it; the key is never stored by the backend and must be protected and backed up separately. POSIX database files are restricted to mode 0600, but this does not protect against privileged users, compromised accounts, unprotected backups, filesystem snapshots, or all platform-specific ACL configurations. Evidence blob storage is separately required to declare encryption-at-rest and access-control capabilities; the interface does not itself prove that a deployment backend implements them. Production deployments must wire and test the key-provider callback, protect backups and verify effective ACLs and restore procedures.
 
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
@@ -430,3 +431,27 @@ The finding and evidence metadata SQLite catalogs are not encrypted by this appl
    lifecycle integration.
 5. Cross-domain fixtures, migration/security tests, and authorized lab
    validation once an isolated execution environment is available.
+
+
+## Additional Phase 1/2 implementation
+
+- 27 dedicated shell-free executable argv builders are implemented. They validate
+  inputs and declare output formats, but exact upstream binary-version
+  conformance and actual scanner execution remain open.
+- A concrete rootless Podman supervisor is implemented for offline-only jobs.
+  It denies all network egress, uses digest-pinned preloaded images, read-only
+  root/bind mounts, restricted namespaces, dropped capabilities, no-new-privileges,
+  resource ceilings, signed attestations/recovery snapshots, bounded output
+  retrieval and confirmed cleanup. Live Podman host verification remains open.
+- Persistent engagement authorization supports owner/admin/operator/reviewer/
+  viewer roles, scope replacement, member revocation, two-person approvals,
+  request-digest binding and a service boundary that derives roles from
+  authenticated principals. OIDC/SAML verification and HTTP APIs remain open.
+- Native identity importers support Okta System Log JSONL, Microsoft Entra
+  sign-in CSV and Entra directory audit JSON. User principal names and raw IP
+  addresses are not copied into normalized signals; IPs are hashed for
+  correlation. Live identity-provider connections are not implemented.
+- SQLCipher can encrypt core metadata stores. AES-GCM evidence blobs remain
+  separately encrypted. Key-vault wiring, external audit anchoring, production
+  restore drills, upstream source/license audits and authorized lab testing
+  remain outstanding.
