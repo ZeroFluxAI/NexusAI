@@ -448,7 +448,7 @@ The finding and evidence metadata SQLite catalogs are not encrypted by this appl
   request-digest binding and a service boundary that derives roles from
   authenticated principals. OIDC/SAML verification and HTTP APIs remain open.
 - Native identity importers support Okta System Log JSONL, Microsoft Entra
-  sign-in CSV and Entra directory audit JSON. User principal names and raw IP
+  sign-in CSV and directory audit JSON, and Windows Security-Auditing XML. User principal names and raw IP
   addresses are not copied into normalized signals; IPs are hashed for
   correlation. Live identity-provider connections are not implemented.
 - SQLCipher can encrypt core metadata stores. AES-GCM evidence blobs remain
