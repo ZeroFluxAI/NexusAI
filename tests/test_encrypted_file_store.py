@@ -46,7 +46,7 @@ def test_encrypted_store_rejects_invalid_keys_types_and_size(tmp_path: Path):
     with pytest.raises(ValueError, match="exactly 32 bytes"):
         EncryptedFileBlobStore(tmp_path / "bad-key", b"short")
     store = EncryptedFileBlobStore(tmp_path / "limited", b"C" * 32, max_bytes=4)
-    with pytest.raises(ValueError, match="size limit"):
+    with pytest.raises(ValueError, match="blob limit"):
         store.put(b"12345", media_type="text/plain")
     with pytest.raises(ValueError, match="MIME type"):
         store.put(b"ok", media_type="text/plain\\nX-Injected: yes")
