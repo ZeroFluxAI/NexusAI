@@ -114,10 +114,10 @@ class PodmanWorkerSupervisor:
         allowed = {"PATH", "HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMPDIR"}
         return {k: v for k, v in os.environ.items() if k in allowed and isinstance(v, str)}
 
-    def _command(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    def _command(self, *args: str, check: bool = True, binary: bool = False) -> subprocess.CompletedProcess:
         try:
             result = self._run(
-                [self._podman, *args], capture_output=True, text=True,
+                [self._podman, *args], capture_output=True, text=not binary,
                 timeout=self._command_timeout, check=False, env=self._env(),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -392,7 +392,10 @@ class PodmanWorkerSupervisor:
             self._command("stop", "--time", "2", container, check=False)
         self._command("rm", "--force", container, check=False)
         result = self._command("inspect", container, check=False)
-        return result.returncode != 0
+        if result.returncode == 0:
+            return False
+        detail = f"{result.stderr or ''} {result.stdout or ''}".lower()
+        return any(marker in detail for marker in ("not found", "no such container", "no container with name"))
 
     def terminate(self, worker_handle: str, *, reason: str) -> bool:
         row = self._db.execute("SELECT * FROM workers WHERE container_name=?", (worker_handle,)).fetchone()
@@ -403,6 +406,8 @@ class PodmanWorkerSupervisor:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=3)
+            except ProcessLookupError:
+                pass
             except (OSError, subprocess.TimeoutExpired):
                 return False
         confirmed = self._stop_container(worker_handle, force=False)
@@ -422,6 +427,8 @@ class PodmanWorkerSupervisor:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(timeout=3)
+            except ProcessLookupError:
+                pass
             except (OSError, subprocess.TimeoutExpired):
                 return False
         confirmed = self._stop_container(worker_handle, force=True)
@@ -554,11 +561,12 @@ class PodmanWorkerSupervisor:
                 raise PodmanSupervisorError("Adapter output path is invalid.")
             result = self._command(
                 "exec", "--user", "65532:65532", worker_handle, "/usr/bin/cat", str(path),
-                check=False,
+                check=False, binary=True,
             )
             if result.returncode != 0:
                 raise PodmanSupervisorError("Declared adapter output file was not produced or could not be read.")
-            content.extend((result.stdout or "").encode("utf-8"))
+            raw = result.stdout or b""
+            content.extend(raw.encode("utf-8") if isinstance(raw, str) else raw)
             if len(content) > spec.limits.output_bytes:
                 raise PodmanSupervisorError("Collected adapter files exceed the authorized output limit.")
         return bytes(content)
@@ -616,4 +624,14 @@ class PodmanWorkerSupervisor:
             )
 
     def close(self) -> None:
-        self._db.close()
+        """Stop and verify removal of every managed container before closing state."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT container_name FROM workers WHERE state IN ('created','running')"
+            ).fetchall()
+            for row in rows:
+                if not self.kill(row["container_name"], reason="supervisor_shutdown"):
+                    raise WorkerTerminationUnconfirmed(
+                        "Supervisor shutdown refused to close state while a worker may still be running."
+                    )
+            self._db.close()
