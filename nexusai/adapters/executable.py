@@ -142,7 +142,7 @@ def _builders() -> dict[str, ToolCommandPolicy]:
     def add(tool: str, binary: str, builder, required=("target",), optional=()):
         policies[tool] = ToolCommandPolicy(binary, builder, frozenset(required), frozenset(optional))
     add("nmap", "/usr/bin/nmap", _nmap, optional=("ports",))
-    add("amass", "/usr/local/bin/amass", lambda d: (("enum", "-d", _target(d["target"]), "-json", "-"), "jsonl"))
+    add("amass", "/usr/local/bin/amass", lambda d: (("enum", "-d", _target(d["target"]), "-json", "/output/amass.json"), "json"))
     add("subfinder", "/usr/local/bin/subfinder", lambda d: (("-d", _target(d["target"]), "-json", "-o", "/output/dnsx.jsonl"), "jsonl"))
     add("httpx", "/usr/local/bin/httpx", lambda d: (("-u", _url(d["url"]), "-json", "-silent", "-o", "/output/httpx.jsonl"), "jsonl"), required=("url",))
     add("naabu", "/usr/local/bin/naabu", lambda d: (("-host", _target(d["target"]), "-json", "-o", "/output/naabu.json"), "json"))
