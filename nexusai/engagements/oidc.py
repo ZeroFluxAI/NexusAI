@@ -9,7 +9,7 @@ import hmac
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from nexusai.engagements.service import AuthenticatedPrincipal
+from nexusai.engagements.service import AuthenticatedPrincipal, _principal_from_verified_identity
 
 
 class OIDCAuthenticationError(ValueError):
@@ -151,9 +151,9 @@ class OIDCAuthenticator:
             if isinstance(audiences, list) and len(audiences) > 1 and claims.get("azp") != self._client_id:
                 raise OIDCAuthenticationError("OIDC authorized party does not match this client.")
             context = "oidc:" + (acr or ",".join(sorted(set(amr))) or "authenticated")
-            return AuthenticatedPrincipal(
+            return _principal_from_verified_identity(
                 subject=subject, issuer=self._issuer,
-                authentication_context=context, authenticated=True,
+                authentication_context=context,
             )
         except OIDCAuthenticationError:
             raise
