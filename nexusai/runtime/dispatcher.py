@@ -17,6 +17,7 @@ from nexusai.runtime.contracts import (
     WorkerSupervisor,
 )
 from nexusai.runtime.dispatch_gate import (
+    VerifiedWorker,
     prepare_verified_worker,
     start_verified_worker,
 )
@@ -62,23 +63,26 @@ class WorkerDispatcher:
         guard: Callable[[], bool] = lambda: self._coordinator.execution_guard(
             spec.job_id, actor=self._actor
         )
-        verified = prepare_verified_worker(
-            self._supervisor,
-            spec,
-            authorization,
-            current_policy_version=authorization.policy_version,
-            execution_guard=guard,
-        )
-        start_verified_worker(
-            self._supervisor,
-            verified,
-            spec,
-            authorization,
-            current_policy_version=authorization.policy_version,
-            execution_guard=guard,
-        )
-
+        verified: VerifiedWorker | None = None
+        started = False
         try:
+            verified = prepare_verified_worker(
+                self._supervisor,
+                spec,
+                authorization,
+                current_policy_version=authorization.policy_version,
+                execution_guard=guard,
+            )
+            start_verified_worker(
+                self._supervisor,
+                verified,
+                spec,
+                authorization,
+                current_policy_version=authorization.policy_version,
+                execution_guard=guard,
+            )
+            started = True
+
             result = self._supervisor.wait(
                 verified.handle,
                 timeout_seconds=min(
@@ -107,11 +111,17 @@ class WorkerDispatcher:
             )
             return DispatchOutcome(result=result, job_status=final.status)
         except Exception as exc:
-            self._stop_or_raise(verified.handle, exc)
+            if started and verified is not None:
+                self._stop_or_raise(verified.handle, exc)
             try:
                 current = self._coordinator.get_job(spec.job_id)
                 if current.status == JobStatus.RUNNING:
-                    cancelled = current.cancel_requested or not guard()
+                    cancelled = current.cancel_requested
+                    if not cancelled:
+                        try:
+                            cancelled = guard() is not True
+                        except Exception:
+                            cancelled = True
                     self._coordinator.finish(
                         spec.job_id,
                         JobStatus.CANCELLED if cancelled else JobStatus.FAILED,
@@ -140,7 +150,7 @@ class WorkerDispatcher:
         if result.output_bytes > output_limit:
             raise WorkerDispatchError("Worker result exceeded the authorized output limit.")
         if result.status == "succeeded" and result.exit_code != 0:
-            raise WorkerDispatchError("Successful worker result has a non-zero exit code.")
+            raise WorkerDispatchError("Successful worker result must have exit code zero.")
         if result.status in {"failed", "timed_out"} and not result.error_code:
             raise WorkerDispatchError("Failed worker result must include a stable error code.")
 
