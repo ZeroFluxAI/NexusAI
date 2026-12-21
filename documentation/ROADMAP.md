@@ -96,7 +96,7 @@ control has been installed or verified.
 - [x] Offline Kubescape posture JSON report importer (failed controls only).
 - [ ] Additional Kubescape versions/formats and live Kubernetes/runtime collection.
 - [x] Offline BloodHound OpenGraph identity-node and explicit relationship importer.
-- [x] Offline SharpHound v3-v6 JSON/ZIP identity-node, group-membership, and ACE relationship importer (bounded supported subset).
+- [x] Offline SharpHound v3-v6 JSON/ZIP identity, group/primary-group membership, containment, and ACE relationships (bounded subset).
 - [ ] Remaining native BloodHound/SharpHound relationship types and live API integration.
 - [x] Evidence-backed attack-path candidates from explicit relationships with per-edge source/evidence provenance.
 - [x] Offline OWASP Threat Dragon v1/v2 threat-model JSON importer.
