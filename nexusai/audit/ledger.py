@@ -18,6 +18,7 @@ from nexusai.core.digests import canonical_json_bytes
 @dataclass(frozen=True, slots=True)
 class AuditRecord:
     event_id: str
+    schema_version: int
     engagement_id: str
     event_type: str
     actor: str
@@ -63,6 +64,7 @@ class AuditLedger:
             previous = self._records[-1].event_digest if self._records else None
             fields = {
                 "event_id": str(uuid.uuid4()),
+                "schema_version": 1,
                 "engagement_id": engagement_id,
                 "event_type": event_type,
                 "actor": actor,
@@ -100,6 +102,7 @@ class AuditLedger:
             for record in self._records:
                 fields = {
                     "event_id": record.event_id,
+                    "schema_version": record.schema_version,
                     "engagement_id": record.engagement_id,
                     "event_type": record.event_type,
                     "actor": record.actor,
