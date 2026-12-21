@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import json
 import os
 import selectors
@@ -17,6 +18,7 @@ import shutil
 import signal
 import sqlite3
 import subprocess
+import tarfile
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -620,22 +622,57 @@ class PodmanWorkerSupervisor:
                 if name_index is not None:
                     paths.add("/output/" + args[name_index])
         content = bytearray()
+        if paths:
+            # Freeze the entire container before reading artifacts. A scanner
+            # may leave background children behind after its exec process exits.
+            paused = self._command("pause", worker_handle, check=False)
+            if paused.returncode != 0:
+                raise PodmanSupervisorError("Worker container could not be frozen before artifact collection.")
+            inspected = self._command("inspect", worker_handle)
+            try:
+                state = json.loads(inspected.stdout)[0]["State"]
+            except (json.JSONDecodeError, IndexError, KeyError, TypeError) as exc:
+                raise PodmanSupervisorError("Paused worker state could not be verified.") from exc
+            if state.get("Paused") is not True or state.get("Running") is not True:
+                raise PodmanSupervisorError("Worker container is not confirmed paused.")
         for value in sorted(paths):
             path = PurePosixPath(value)
             if not path.is_absolute() or path.parts[:2] != ("/", "output") or ".." in path.parts:
                 raise PodmanSupervisorError("Adapter output path is outside the worker output volume.")
             if len(str(path)) > 256 or "," in str(path):
                 raise PodmanSupervisorError("Adapter output path is invalid.")
-            result = self._command(
-                "exec", "--user", "65532:65532", worker_handle, "/usr/bin/cat", str(path),
-                check=False, binary=True,
+            remaining = spec.limits.output_bytes - len(content)
+            if remaining <= 0:
+                raise PodmanSupervisorError("Worker report files exceed the output ceiling.")
+            copied = self._command(
+                "cp", f"{worker_handle}:{path}", "-", check=False, binary=True,
             )
-            if result.returncode != 0:
-                raise PodmanSupervisorError("Declared adapter output file was not produced or could not be read.")
-            raw = result.stdout or b""
-            content.extend(raw.encode("utf-8") if isinstance(raw, str) else raw)
-            if len(content) > spec.limits.output_bytes:
-                raise PodmanSupervisorError("Collected adapter files exceed the authorized output limit.")
+            archive = copied.stdout if isinstance(copied.stdout, bytes) else b""
+            if copied.returncode != 0 or len(archive) > remaining + 65536:
+                raise PodmanSupervisorError("Worker report archive failed or exceeded its bounded size.")
+            try:
+                with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as bundle:
+                    members = bundle.getmembers()
+                    if len(members) != 1:
+                        raise PodmanSupervisorError("Worker report archive must contain exactly one entry.")
+                    member = members[0]
+                    if (
+                        not member.isfile() or member.issym() or member.islnk()
+                        or member.size < 0 or member.size > remaining
+                        or PurePosixPath(member.name).name != path.name
+                        or ".." in PurePosixPath(member.name).parts
+                    ):
+                        raise PodmanSupervisorError("Worker report archive contains an unsafe entry.")
+                    source = bundle.extractfile(member)
+                    if source is None:
+                        raise PodmanSupervisorError("Worker report archive entry could not be read.")
+                    with source:
+                        report = source.read(remaining + 1)
+                    if len(report) != member.size or len(report) > remaining:
+                        raise PodmanSupervisorError("Worker report file exceeded its declared size.")
+            except (tarfile.TarError, OSError) as exc:
+                raise PodmanSupervisorError("Worker report archive is malformed.") from exc
+            content.extend(report)
         return bytes(content)
 
     def _snapshot_payload(self, job_id: str, state: str, inspected: datetime, worker_id: str | None, digest: str | None) -> bytes:
