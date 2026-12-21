@@ -6,6 +6,7 @@ beside the encrypted evidence directory.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -56,7 +57,6 @@ class EncryptedFileBlobStore:
             os.chmod(directory, 0o700)
         self._root = directory.resolve()
         self._cipher = AESGCM(key)
-        import hashlib
         self._key_fingerprint = hashlib.sha256(key).digest()
         self._invalid_tag = InvalidTag
         self._max_bytes = max_bytes
@@ -158,7 +158,6 @@ class EncryptedFileBlobStore:
         """
         if not isinstance(new_key, bytes) or len(new_key) != 32:
             raise ValueError("New AES-256-GCM key must contain exactly 32 bytes.")
-        import hashlib
         if hashlib.sha256(new_key).digest() == self._key_fingerprint:
             raise ValueError("New encryption key must differ from the current key.")
         destination = Path(destination_root).expanduser()
@@ -173,7 +172,15 @@ class EncryptedFileBlobStore:
                 if source_path.is_symlink() or not source_path.is_file():
                     raise ValueError("Encrypted blob directory contains an unsafe entry.")
                 storage_ref = source_path.stem
-                payload = source_path.read_bytes()
+                flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+                if os.name == "posix":
+                    flags |= getattr(os, "O_NOFOLLOW", 0)
+                descriptor = os.open(source_path, flags)
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    os.close(descriptor)
+                    raise ValueError("Encrypted blob must be a regular file.")
+                with os.fdopen(descriptor, "rb") as stream:
+                    payload = stream.read(self._max_bytes + 1025)
                 if len(payload) > self._max_bytes + 1024 or len(payload) < _HEADER.size + _NONCE_BYTES + 16:
                     raise ValueError("Encrypted blob is outside the configured size bounds.")
                 magic, media_length = _HEADER.unpack(payload[:_HEADER.size])
