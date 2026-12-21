@@ -63,3 +63,21 @@ def test_no_paths_are_invented_when_edges_do_not_connect():
         source_by_observation_id={"obs-1": "one", "obs-2": "two"},
     )
     assert result == ()
+
+
+def test_attack_path_analysis_bounds_relationship_and_source_mapping_sizes(monkeypatch):
+    import nexusai.intelligence.attack_paths as attack_paths
+
+    monkeypatch.setattr(attack_paths, "MAX_RELATIONSHIPS", 1)
+    with pytest.raises(ValueError, match="edge limit"):
+        analyze_evidence_backed_attack_paths(
+            edges(), start_assets=("internet",), target_assets=("admin",),
+            source_by_observation_id={"obs-1": "one", "obs-2": "two"},
+        )
+
+    one_edge = (AssetRelationship("a", "b", "edge", "obs-1", ("e1",)),)
+    with pytest.raises(ValueError, match="source mapping"):
+        analyze_evidence_backed_attack_paths(
+            one_edge, start_assets=("a",), target_assets=("b",),
+            source_by_observation_id={"obs-1": "one", "extra": "two"},
+        )
