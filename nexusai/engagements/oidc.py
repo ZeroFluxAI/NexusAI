@@ -120,7 +120,18 @@ class OIDCAuthenticator:
                     selected = item
             if selected is None:
                 raise OIDCAuthenticationError("OIDC signing key ID is not present in the trusted JWKS.")
+            expected_key = {
+                "RS256": ("RSA", None),
+                "ES256": ("EC", "P-256"),
+                "EdDSA": ("OKP", "Ed25519"),
+            }[algorithm]
+            if selected.get("kty") != expected_key[0] or (
+                expected_key[1] is not None and selected.get("crv") != expected_key[1]
+            ):
+                raise OIDCAuthenticationError("OIDC signing key type or curve does not match its algorithm.")
             signing_key = PyJWK.from_dict(selected, algorithm=algorithm).key
+            if algorithm == "RS256" and getattr(signing_key, "key_size", 0) < 2048:
+                raise OIDCAuthenticationError("OIDC RSA signing keys must be at least 2048 bits.")
             claims = jwt.decode(
                 token,
                 key=signing_key,
