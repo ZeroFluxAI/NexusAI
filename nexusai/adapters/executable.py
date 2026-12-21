@@ -77,15 +77,24 @@ def _url(value: object) -> str:
     if not isinstance(value, str) or len(value) > 2048 or value != value.strip():
         raise AdapterInputError("url must be a bounded, trimmed HTTP(S) URL.")
     parsed = urlsplit(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+    if (
+        parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+        or parsed.username is not None or parsed.password is not None
+        or "@" in parsed.netloc or "\\" in value
+    ):
         raise AdapterInputError("Only credential-free HTTP(S) URLs are accepted.")
-    if parsed.fragment or any(ord(ch) < 33 for ch in value):
-        raise AdapterInputError("URL fragments and control characters are not permitted.")
+    if parsed.fragment or parsed.query or parsed.path not in {"", "/"} or any(ord(ch) < 33 for ch in value):
+        raise AdapterInputError("Only origin URLs without paths, queries, fragments or control characters are accepted.")
     try:
-        parsed.port
+        port = parsed.port
     except ValueError as exc:
         raise AdapterInputError("URL port is invalid.") from exc
-    return value
+    expected_port = 443 if parsed.scheme.lower() == "https" else 80
+    if port is not None and port != expected_port:
+        raise AdapterInputError("Only default HTTP/HTTPS ports are accepted.")
+    host = _target(parsed.hostname)
+    authority = f"[{host}]" if ":" in host else host
+    return f"{parsed.scheme.lower()}://{authority}"
 
 
 def _ports(value: object) -> str:
@@ -94,6 +103,7 @@ def _ports(value: object) -> str:
     items = value.split(",")
     if len(items) > 64:
         raise AdapterInputError("Too many port entries.")
+    total_ports = 0
     for item in items:
         part = item.strip()
         if not part:
@@ -104,6 +114,9 @@ def _ports(value: object) -> str:
         nums = [int(x) for x in bounds]
         if any(n < 1 or n > 65535 for n in nums) or (len(nums) == 2 and nums[0] > nums[1]):
             raise AdapterInputError("Port is outside 1..65535 or range is reversed.")
+        total_ports += nums[-1] - nums[0] + 1 if len(nums) == 2 else 1
+        if total_ports > 1000:
+            raise AdapterInputError("At most 1000 explicit ports may be requested per adapter invocation.")
     return value
 
 
