@@ -8,6 +8,11 @@ from nexusai.engagements import (
     EngagementAuthorizationService, EngagementStore,
 )
 from nexusai.orchestrator import EncryptedJobRequestStore, JobCoordinator, JobStore
+from nexusai.runtime.adapter_factory import (
+    WorkerAdapterProfile, WorkerAdapterProfileRegistry, dispatch_authorized_job,
+)
+from nexusai.runtime.contracts import NetworkEgressPolicy, WorkerLimits
+from nexusai.runtime.dispatcher import WorkerDispatcher
 from nexusai.engagements.service import _principal_from_verified_identity
 from nexusai.policy.engine import PolicyEngine, PolicyRequest
 
@@ -359,5 +364,57 @@ def test_worker_execution_guard_stops_when_engagement_is_no_longer_active(tmp_pa
 
     store.set_status(engagement_id, "closed", actor="owner-1")
     assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is False
+    jobs.close()
+    store.close()
+
+
+def test_authorized_job_runner_builds_and_dispatches_from_encrypted_request(tmp_path):
+    store, policy, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="Authorized worker execution",
+    )
+    service.decide_approval(principal("reviewer-1"), approval.approval_id, approve=True)
+    submission = service.submit(
+        principal("operator-1"), request, approval_id=approval.approval_id,
+    )
+
+    class RecordingDispatcher(WorkerDispatcher):
+        def __init__(self):
+            self._actor = "worker-service"
+            self.spec = None
+
+        def dispatch(self, spec):
+            self.spec = spec
+            return "dispatched"
+
+    profile = WorkerAdapterProfile(
+        tool_id="nmap", adapter_id="nmap",
+        adapter_version="1.0.0", capability_id="network.scan",
+        capability_version="1", image_digest="sha256:" + "c" * 64,
+        limits=WorkerLimits(
+            timeout_seconds=30, memory_bytes=512 * 1024 * 1024,
+            cpu_millicores=1000, process_count=16,
+            file_size_bytes=10 * 1024 * 1024, output_bytes=1024 * 1024,
+        ),
+        network_policy_resolver=lambda auth, params: NetworkEgressPolicy(),
+        mount_resolver=lambda auth, params: (),
+        parameter_binder=lambda params, targets, operations: {
+            **params, "target": params.get("target", targets[0]),
+        },
+        target_extractor=lambda params: (params["target"],),
+        operation_extractor=lambda params: ("scan",),
+    )
+    dispatcher = RecordingDispatcher()
+    result = dispatch_authorized_job(
+        dispatcher, service._jobs, WorkerAdapterProfileRegistry((profile,)),
+        job_id=submission.job.job_id,
+    )
+    assert result == "dispatched"
+    assert dispatcher.spec.job_id == submission.job.job_id
+    assert dispatcher.spec.argv[0] == "/usr/bin/nmap"
+    assert dispatcher.spec.argv[-1] == request.targets[0]
+    assert service._jobs.get_job(submission.job.job_id).status == JobStatus.RUNNING
     jobs.close()
     store.close()
