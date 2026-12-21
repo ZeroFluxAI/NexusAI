@@ -319,7 +319,14 @@ def test_engagement_audit_external_tampering_invalidates_incremental_cache(tmp_p
 def test_worker_execution_guard_rechecks_membership_role_and_engagement_state(tmp_path):
     store, policy, jobs, service, engagement_id = setup_services(tmp_path)
     request = make_request(engagement_id)
-    submission = service.submit(principal("operator-1"), request)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="Authorized worker execution",
+    )
+    service.decide_approval(principal("reviewer-1"), approval.approval_id, approve=True)
+    submission = service.submit(
+        principal("operator-1"), request, approval_id=approval.approval_id,
+    )
     coordinator = service._jobs
     coordinator.start(submission.job.job_id, actor="worker-service")
     snapshot = coordinator.dispatch_authorization(submission.job.job_id)
@@ -335,7 +342,14 @@ def test_worker_execution_guard_rechecks_membership_role_and_engagement_state(tm
 def test_worker_execution_guard_stops_when_engagement_is_no_longer_active(tmp_path):
     store, policy, jobs, service, engagement_id = setup_services(tmp_path)
     request = make_request(engagement_id)
-    submission = service.submit(principal("operator-1"), request)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="Authorized worker execution",
+    )
+    service.decide_approval(principal("reviewer-1"), approval.approval_id, approve=True)
+    submission = service.submit(
+        principal("operator-1"), request, approval_id=approval.approval_id,
+    )
     coordinator = service._jobs
     coordinator.start(submission.job.job_id, actor="worker-service")
     assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is True
