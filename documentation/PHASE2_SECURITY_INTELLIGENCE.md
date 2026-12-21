@@ -70,7 +70,7 @@ score rather than increasing it.
 - Preserve provider/account/region/resource identity, check ID, status, severity, finding UID, and evidence provenance. Multi-resource findings expand to one signal per resource while retaining the original finding evidence ID.
 - Prowler Kubernetes provider records are mapped to the Kubernetes domain; other providers map to cloud. The parser imports exported JSON only and does not authenticate or call cloud APIs.
 
-### Kubernetes posture report importer
+### Runtime detection importer — Falco\n- Parse caller-supplied Falco JSON alert output (one JSON object per line) with bounded record sizes and counts.\n- Preserve rule, priority, timestamp, event source, tags, host identity, selected scalar output fields, and report evidence provenance.\n- Normalize alerts as detection signals only; Falco priority is not reinterpreted as vulnerability severity or proof of compromise.\n- Reject duplicate JSON keys, malformed timestamps, unsupported priorities, invalid field structures, and duplicate signal identities.\n- Offline import only; does not start Falco, collect events, or access a cluster.\n\n### Kubernetes posture report importer
 - Parse kube-bench JSON exports using the upstream Controls → tests/groups → results/checks structure.
 - Require an explicit cluster ID to keep otherwise identical node-type results from different clusters separate.
 - Preserve benchmark version, control/group/check IDs, node type, status, scored flag, actual/expected values, remediation, reason, and report evidence provenance.
