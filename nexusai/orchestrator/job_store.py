@@ -376,6 +376,15 @@ class JobStore:
             raise JobNotFound(job_id)
         return self._record(row)
 
+    def list_running_jobs(self) -> tuple[JobRecord, ...]:
+        """List non-terminal jobs requiring supervisor ownership or recovery."""
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM jobs WHERE status=? ORDER BY created_at, job_id",
+                (JobStatus.RUNNING.value,),
+            ).fetchall()
+        return tuple(self._record(row) for row in rows)
+
     def get_dispatch_authorization(
         self, job_id: str, *, policy_version: str
     ) -> DispatchAuthorization:
