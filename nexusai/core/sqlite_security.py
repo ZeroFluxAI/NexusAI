@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import sqlite3
 
 
 def prepare_private_sqlite_path(value: str | Path) -> str:
@@ -21,3 +22,56 @@ def prepare_private_sqlite_path(value: str | Path) -> str:
     if os.name == "posix":
         os.chmod(path, 0o600)
     return str(path)
+
+
+
+def backup_sqlite_connection(
+    connection: "sqlite3.Connection",
+    destination: str | Path,
+    *,
+    source_path: str | Path | None = None,
+) -> str:
+    """Create an integrity-checked, atomic, owner-only SQLite backup.
+
+    SQLite's online backup API captures a consistent snapshot, including
+    committed WAL content. The destination is replaced only after integrity
+    verification succeeds. The backup remains plaintext SQLite data.
+    """
+    import sqlite3
+    import tempfile
+
+    target = Path(destination).expanduser()
+    if str(destination) == ":memory:":
+        raise ValueError("Backup destination must be a filesystem path.")
+    if target.is_symlink():
+        raise ValueError("Backup destination must not be a symbolic link.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if source_path is not None and target.resolve() == Path(source_path).expanduser().resolve():
+        raise ValueError("Backup destination must differ from the source database.")
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".backup", dir=target.parent
+    )
+    os.close(descriptor)
+    temporary = Path(temporary_name)
+    try:
+        if os.name == "posix":
+            os.chmod(temporary, 0o600)
+        backup = sqlite3.connect(str(temporary))
+        try:
+            connection.backup(backup)
+            result = backup.execute("PRAGMA integrity_check").fetchone()
+            if result is None or result[0] != "ok":
+                raise RuntimeError("SQLite backup failed its integrity check.")
+        finally:
+            backup.close()
+        os.replace(temporary, target)
+        if os.name == "posix":
+            os.chmod(target, 0o600)
+        with target.open("rb") as stream:
+            os.fsync(stream.fileno())
+        return str(target)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
