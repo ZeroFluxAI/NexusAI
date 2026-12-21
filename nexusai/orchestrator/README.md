@@ -13,6 +13,9 @@ The job store:
 - Requires a successful, unexpired policy decision with an exact matching request digest before authorization.
 - Requires the same policy version and an unexpired policy lease before starting a job.
 - Supports cooperative cancellation and periodic execution-guard checks for running jobs.
+- Exposes a read-only running-job inventory so a supervisor can reconcile jobs
+  left RUNNING after process, host or supervisor failure; this inventory does
+  not itself authorize marking a job complete.
 - Records state changes in a hash-chained event table in the same SQLite transaction.
 - Exposes audit-chain verification for the stored event sequence.
 - Appends allowlisted worker lifecycle events (attestation, start, completion,
