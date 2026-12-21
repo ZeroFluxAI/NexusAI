@@ -69,7 +69,7 @@ def test_invalid_transition_duplicate_and_wrong_finding_do_not_mutate(tmp_path: 
         good = event("same", FindingStatus.OBSERVED, FindingStatus.TRIAGED,
                      "2026-01-01T01:00:00Z")
         store.append_lifecycle_event(good)
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError, match="Lifecycle event ID"):
             store.append_lifecycle_event(good)
         assert store.get_finding("finding-1").status is FindingStatus.TRIAGED
 
@@ -98,3 +98,13 @@ def test_missing_finding_and_limit_validation(tmp_path: Path):
             store.lifecycle_snapshot("missing")
         with pytest.raises(ValueError, match="limit"):
             store.list_findings(limit=0)
+
+
+def test_create_requires_timezone_aware_timestamp(tmp_path: Path):
+    with SQLiteFindingStore(tmp_path / "timestamps.sqlite") as store:
+        with pytest.raises(ValueError, match="timezone offset"):
+            store.create_finding(
+                finding_id="finding-naive", asset_key="asset:1", weakness_key="CWE-1",
+                title="Naive timestamp", occurred_at="2026-01-01T00:00:00",
+                evidence_ids=("evidence:1",),
+            )
