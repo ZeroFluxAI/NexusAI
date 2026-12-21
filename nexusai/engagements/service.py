@@ -76,6 +76,8 @@ class EngagementAuthorizationService:
             if len(set(values)) != len(values):
                 raise ValueError("Capability allowlists must not contain duplicates.")
             normalized[role] = frozenset(values)
+        if normalized != policy_engine.role_capabilities:
+            raise ValueError("Engagement role capability allowlist must exactly match the PolicyEngine configuration.")
         self._store = store
         self._policy = policy_engine
         self._jobs = coordinator
