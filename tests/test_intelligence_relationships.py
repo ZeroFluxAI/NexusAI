@@ -66,3 +66,33 @@ def test_relationship_requires_evidence_and_no_self_loop():
         edge("a", "b", evidence=())
     with pytest.raises(ValueError, match="Self-referential"):
         edge("a", "a")
+
+
+def test_relationship_graph_bounds_generator_inputs_and_metadata():
+    with pytest.raises(ValueError, match="start_assets exceeds"):
+        enumerate_explicit_paths(
+            [], start_assets=(f"asset-{i}" for i in range(10_001)),
+            target_assets=["target"],
+        )
+    with pytest.raises(TypeError, match="not a string"):
+        enumerate_explicit_paths([], start_assets="asset", target_assets=["target"])
+    with pytest.raises(ValueError, match="evidence references"):
+        edge("a", "b", evidence=tuple(f"e{i}" for i in range(65)))
+    with pytest.raises(ValueError, match="control characters"):
+        edge("a", "b", evidence=("evidence\nforged",))
+
+
+def test_relationship_search_has_a_separate_expansion_budget():
+    layers = [[f"layer-{level}-{node}" for node in range(30)] for level in range(8)]
+    graph = []
+    counter = 0
+    for level in range(7):
+        for source in layers[level]:
+            for target in layers[level + 1]:
+                graph.append(edge(source, target, obs=f"edge-{counter}"))
+                counter += 1
+    with pytest.raises(ValueError, match="expansions"):
+        enumerate_explicit_paths(
+            graph, start_assets=[layers[0][0]], target_assets=["disconnected-target"],
+            max_depth=8, max_paths=100,
+        )
