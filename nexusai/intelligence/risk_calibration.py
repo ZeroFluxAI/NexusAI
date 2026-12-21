@@ -91,6 +91,90 @@ def evaluate_risk_calibration(cases: Iterable[RiskBenchmarkCase]) -> RiskCalibra
 
 
 
+@dataclass(frozen=True, slots=True)
+class RiskThresholdCalibration:
+    sample_count: int
+    low_to_moderate: int
+    moderate_to_high: int
+    high_to_critical: int
+    baseline_accuracy: float
+    proposed_accuracy: float
+    baseline_mean_absolute_band_error: float
+    proposed_mean_absolute_band_error: float
+    methodology: str = "nexusai-ordinal-threshold-calibration-v1"
+
+
+def calibrate_risk_thresholds(
+    cases: Iterable[RiskBenchmarkCase],
+) -> RiskThresholdCalibration:
+    """Suggest ordinal score boundaries from a reviewed labeled benchmark.
+
+    Requires at least 20 cases and representation of all five observed bands.
+    The result is a proposal only; it never changes production scoring rules.
+    """
+    dataset = tuple(cases)
+    baseline = evaluate_risk_calibration(dataset)
+    if len(dataset) < 20:
+        raise ValueError("At least 20 labeled cases are required for threshold calibration.")
+    observed_labels = {case.observed_band for case in dataset}
+    if observed_labels != set(_LABEL_TO_INDEX):
+        raise ValueError("Benchmark must include all five observed priority bands.")
+
+    counts = [[0 for _ in _BANDS] for _ in range(101)]
+    for case in dataset:
+        counts[case.predicted_score][_LABEL_TO_INDEX[case.observed_band]] += 1
+
+    prefix_cost = [[0] * 101 for _ in range(5)]
+    prefix_correct = [[0] * 101 for _ in range(5)]
+    zero_cost = sum(counts[0][label] * label for label in range(5))
+    zero_correct = counts[0][0]
+    for predicted in range(1, 5):
+        for score in range(1, 101):
+            prefix_cost[predicted][score] = (
+                prefix_cost[predicted][score - 1]
+                + sum(counts[score][observed] * abs(predicted - observed)
+                      for observed in range(5))
+            )
+            prefix_correct[predicted][score] = (
+                prefix_correct[predicted][score - 1] + counts[score][predicted]
+            )
+
+    best_key: tuple[int, int, int, int, int, int] | None = None
+    best_metrics: tuple[int, int, int, int, int] | None = None
+    for first in range(2, 99):
+        for second in range(first + 1, 100):
+            for third in range(second + 1, 101):
+                error = zero_cost
+                correct = zero_correct
+                error += prefix_cost[1][first - 1]
+                error += prefix_cost[2][second - 1] - prefix_cost[2][first - 1]
+                error += prefix_cost[3][third - 1] - prefix_cost[3][second - 1]
+                error += prefix_cost[4][100] - prefix_cost[4][third - 1]
+                correct += prefix_correct[1][first - 1]
+                correct += prefix_correct[2][second - 1] - prefix_correct[2][first - 1]
+                correct += prefix_correct[3][third - 1] - prefix_correct[3][second - 1]
+                correct += prefix_correct[4][100] - prefix_correct[4][third - 1]
+                distance = abs(first - 35) + abs(second - 60) + abs(third - 80)
+                key = (error, -correct, distance, first, second, third)
+                if best_key is None or key < best_key:
+                    best_key = key
+                    best_metrics = (first, second, third, error, correct)
+
+    assert best_metrics is not None
+    first, second, third, error, correct = best_metrics
+    sample_count = len(dataset)
+    return RiskThresholdCalibration(
+        sample_count=sample_count,
+        low_to_moderate=first,
+        moderate_to_high=second,
+        high_to_critical=third,
+        baseline_accuracy=baseline.band_accuracy,
+        proposed_accuracy=correct / sample_count,
+        baseline_mean_absolute_band_error=baseline.mean_absolute_band_error,
+        proposed_mean_absolute_band_error=error / sample_count,
+    )
+
+
 def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
     """Parse a bounded offline JSON benchmark dataset.
 
