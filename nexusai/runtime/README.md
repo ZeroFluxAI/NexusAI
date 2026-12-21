@@ -100,8 +100,9 @@ must be configured with EncryptedJobRequestStore so the exact policy request is
 persisted as an encrypted blob and bound to the durable job digest.
 WorkerAdapterProfile is administrator-owned configuration that pins the
 adapter/capability identity and versions, image digest, resource limits,
-network-policy resolver, mount resolver, target extractor, operation extractor
-and environment allowlist. build_worker_launch_spec loads the live
+network-policy resolver, mount resolver, parameter binder, target extractor, operation extractor
+and environment allowlist. The binder injects the separately authorized target
+and operation values into the tool-specific input schema. build_worker_launch_spec loads the live
 DispatchAuthorization and the immutable encrypted request payload from the
 JobCoordinator, verifies the payload digest, verifies the adapter's actual
 targets/operations are covered by the original policy request, builds only the
