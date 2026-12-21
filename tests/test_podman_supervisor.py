@@ -52,7 +52,7 @@ class FakePodman:
             archive = io.BytesIO()
             payload = b"file-report"
             with tarfile.open(fileobj=archive, mode="w") as bundle:
-                info = tarfile.TarInfo(name=args[-3].split("/")[-1])
+                info = tarfile.TarInfo(name=args[-2].split(":", 1)[1].split("/")[-1])
                 info.size = len(payload)
                 bundle.addfile(info, io.BytesIO(payload))
             return CompletedProcess(command, 0, archive.getvalue(), b"")
