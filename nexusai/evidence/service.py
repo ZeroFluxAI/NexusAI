@@ -18,6 +18,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Callable, Protocol
 
+from nexusai.core.digests import sha256_digest
+
 
 class EvidenceKind(StrEnum):
     HTTP_EXCHANGE = "http_exchange"
@@ -363,6 +365,32 @@ class EvidenceService:
             except Exception:
                 pass
             raise
+
+    def list_for_engagement(
+        self,
+        engagement_id: str,
+        *,
+        actor: str,
+    ) -> tuple[EvidenceRef, ...]:
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required for evidence listing.")
+        engagement_id = self._uuid(engagement_id, "engagement_id")
+        refs = self._catalog.list_for_engagement(engagement_id)
+        digest = sha256_digest([
+            {
+                "evidence_id": ref.evidence_id,
+                "sha256": ref.sha256,
+                "redaction_state": ref.redaction_state.value,
+            }
+            for ref in refs
+        ])
+        try:
+            self._audit_recorder(
+                engagement_id, actor, "evidence.listed", digest
+            )
+        except Exception as exc:
+            raise EvidenceAccessDenied("Evidence listing audit is unavailable.") from exc
+        return refs
 
     def read(
         self,
