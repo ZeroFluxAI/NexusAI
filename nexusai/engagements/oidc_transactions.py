@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import time
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
@@ -88,15 +90,40 @@ class OIDCTransactionStore:
     def put(self, transaction: OIDCTransaction) -> None:
         if not isinstance(transaction, OIDCTransaction):
             raise TypeError("transaction must be OIDCTransaction.")
+        strings = (
+            transaction.state, transaction.nonce, transaction.code_verifier,
+            transaction.redirect_uri, transaction.browser_binding,
+        )
+        if any(not isinstance(value, str) for value in strings):
+            raise ValueError("OIDC transaction fields must be strings.")
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
         if (
             not 32 <= len(transaction.state) <= 256
+            or any(char not in alphabet for char in transaction.state)
             or not 32 <= len(transaction.nonce) <= 256
+            or any(char not in alphabet for char in transaction.nonce)
             or not 43 <= len(transaction.code_verifier) <= 128
+            or any(char not in alphabet for char in transaction.code_verifier)
             or not 1 <= len(transaction.redirect_uri) <= 2048
-            or (transaction.browser_binding and not 43 <= len(transaction.browser_binding) <= 256)
+            or not transaction.redirect_uri.startswith("https://")
+            or (transaction.browser_binding and (
+                not 43 <= len(transaction.browser_binding) <= 256
+                or any(char not in alphabet for char in transaction.browser_binding)
+            ))
+            or type(transaction.expires_at) not in (int, float)
+            or not math.isfinite(transaction.expires_at)
         ):
             raise ValueError("OIDC transaction fields are outside their bounds.")
+        parsed_redirect = urlsplit(transaction.redirect_uri)
+        if (
+            parsed_redirect.scheme != "https" or not parsed_redirect.hostname
+            or parsed_redirect.username is not None or parsed_redirect.password is not None
+            or parsed_redirect.fragment
+        ):
+            raise ValueError("OIDC transaction redirect URI must be HTTPS and credential-free.")
         now = self._clock()
+        if transaction.expires_at <= now:
+            raise ValueError("OIDC transaction must expire in the future.")
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
