@@ -27,6 +27,7 @@ Core platform contracts:
 - [Audit Ledger](nexusai/audit/README.md)
 - [Orchestrator](nexusai/orchestrator/README.md)
 - [Evidence Service](nexusai/evidence/README.md)
+- [Finding Lifecycle](nexusai/core/FINDINGS.md)
 - [Policy Package](nexusai/policy/README.md)
 
 ## Source integrations
@@ -36,4 +37,4 @@ Their original licences and notices remain applicable.
 
 ## Development status
 
-Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. The initial default-deny policy evaluator, in-memory audit ledger, SQLite-backed job store, policy-to-job coordinator, and evidence metadata service are implemented as core primitives. Jobs cannot enter authorized/running states through generic transitions; authorization is bound to a fresh policy decision and execution lease. The coordinator is not yet wired to a worker or adapter dispatcher, and the evidence service requires a concrete encrypted blob backend. Ten JSON Schemas are provided; all pass JSON syntax parsing, while formal schema meta-validation and runtime tests remain outstanding. No integrations have been executed, and production readiness is not established.
+Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. The initial default-deny policy evaluator, in-memory audit ledger, SQLite-backed job store, policy-to-job coordinator, and evidence metadata service are implemented as core primitives. Jobs cannot enter authorized/running states through generic transitions; authorization is bound to a fresh policy decision and execution lease. The coordinator is not yet wired to a worker or adapter dispatcher, and the evidence service requires a concrete encrypted blob backend. Eleven JSON Schemas are provided; all pass JSON syntax parsing, while formal schema meta-validation and runtime tests remain outstanding. No integrations have been executed, and production readiness is not established.
