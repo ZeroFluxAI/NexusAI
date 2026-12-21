@@ -132,7 +132,8 @@ See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 - [x] Concrete rootless Podman supervisor for network-disabled jobs, with read-only mounts/root, namespace and privilege restrictions, resource ceilings, signed attestations, recovery inventory, bounded output capture and cleanup confirmation.
 - [ ] Live Podman host verification and host-enforced IP/port egress allowlisting. Network scanners remain blocked by the supervisor's deny-all network policy.
 - [x] Persistent engagement membership, roles, scope, independent approvals and audited job-service boundary.
-- [ ] OIDC/SAML/session verification middleware and authenticated HTTP API/dashboard integration.
+- [x] Strict OIDC ID-token verification module with pinned issuer, audience, nonce, signature, time and authentication-context checks.
+- [ ] Live OIDC authorization-code/session middleware, JWKS rotation tests, SAML if required, and authenticated HTTP API/dashboard integration.
 - [x] SQLCipher support for persistent metadata stores, encrypted backup/restore, plaintext migration and key rotation; deployment vault and recovery drills remain open.
 - [x] Okta, Microsoft Entra and Windows Security-Auditing native export importers; no live tenant/domain connection or directory collection has been performed.
 ## Phase 3 — AI-assisted security operations
