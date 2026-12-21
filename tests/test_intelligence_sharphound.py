@@ -107,6 +107,52 @@ def test_rejects_session_with_mismatched_computer_identity():
         parse_sharphound_json((computers,))
 
 
+def test_imports_domain_trusts_with_correct_explicit_direction():
+    domain_a = file("domains", [{
+        "ObjectIdentifier": "S-1-5-21-A", "Properties": {"name": "a.test"},
+        "Trusts": [{
+            "TargetDomainSid": "S-1-5-21-B", "TargetDomainName": "b.test",
+            "TrustDirection": "Outbound", "TrustType": "External",
+            "IsTransitive": False, "SidFilteringEnabled": True,
+            "TGTDelegationEnabled": False,
+        }],
+    }])
+    domain_b = file("domains", [{
+        "ObjectIdentifier": "S-1-5-21-B", "Properties": {"name": "b.test"},
+        "Trusts": [{
+            "TargetDomainSid": "S-1-5-21-A", "TargetDomainName": "a.test",
+            "TrustDirection": "Inbound", "TrustType": "External",
+            "IsTransitive": False, "SidFilteringEnabled": True,
+            "TGTDelegationEnabled": False,
+        }],
+    }])
+    signals = parse_sharphound_json((domain_a, domain_b))
+    trusts = [x for x in signals if x.kind is SignalKind.IDENTITY_EDGE]
+    assert len(trusts) == 2
+    relations = [relationship_from_signal(x) for x in trusts]
+    assert all(x.relationship_type == "Trusts" for x in relations)
+    assert {
+        (x.source_asset, x.target_asset) for x in relations
+    } == {
+        ("bloodhound:Domain:S-1-5-21-A", "bloodhound:Domain:S-1-5-21-B"),
+        ("bloodhound:Domain:S-1-5-21-B", "bloodhound:Domain:S-1-5-21-A"),
+    }
+    assert all(dict(signal.attributes)["sid_filtering_enabled"] == "true" for signal in trusts)
+
+
+def test_ignores_disabled_or_unresolved_domain_trusts():
+    domains = file("domains", [{
+        "ObjectIdentifier": "domain-a", "Properties": {"name": "a.test"},
+        "Trusts": [
+            {"TargetDomainSid": "domain-b", "TrustDirection": "Disabled"},
+            {"TargetDomainSid": "missing", "TrustDirection": "Outbound"},
+        ],
+    }])
+    signals = parse_sharphound_json((domains,))
+    assert len(signals) == 1
+    assert signals[0].kind is SignalKind.ASSET
+
+
 def test_supports_legacy_v3_meta_and_memberid_fields():
     users = file("users", [{
         "ObjectIdentifier": "S-1-5-21-1-1001",
