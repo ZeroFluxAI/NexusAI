@@ -23,8 +23,9 @@ Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEG
 - [x] Specify adapter lifecycle, request/response envelopes, and isolation requirements.
 - [ ] Implement policy and authorization layer.
 - [ ] Implement evidence storage and provenance services.
-- [ ] Implement capability registry and adapter runtime.
-- [ ] Implement orchestrator lifecycle, job state machine, and cancellation.
+- [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
+- [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
+- [ ] Implement persistent orchestrator lifecycle, job state machine, and cancellation.
 - [ ] Define and implement resource isolation and per-integration environments.
 
 Core contracts: [Domain Model](CORE_DOMAIN_MODEL.md), [Adapter Contract](ADAPTER_CONTRACT.md), [Policy Engine](POLICY_ENGINE_SPEC.md), [Evidence and Findings](EVIDENCE_AND_FINDINGS.md).
