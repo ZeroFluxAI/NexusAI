@@ -44,6 +44,7 @@ class JobRecord:
     requested_by: str
     status: JobStatus
     request_digest: str
+    request_ref: str | None
     budget: ResourceBudget
     cancel_requested: bool
     policy_decision_id: str | None
@@ -110,7 +111,7 @@ class JobStore:
 
     def _initialize(self) -> None:
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 4:
+        if version > 5:
             raise RuntimeError(f"Job database schema version {version} is newer than this application.")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS jobs (
@@ -127,6 +128,7 @@ class JobStore:
                     'succeeded','failed','cancelled','denied','timed_out'
                 )),
                 request_digest TEXT NOT NULL CHECK (length(request_digest) = 64),
+                request_ref TEXT,
                 timeout_seconds INTEGER NOT NULL CHECK (timeout_seconds > 0),
                 max_operations INTEGER NOT NULL CHECK (max_operations > 0),
                 max_output_bytes INTEGER NOT NULL CHECK (max_output_bytes > 0),
@@ -190,7 +192,10 @@ class JobStore:
             ):
                 if name not in columns:
                     self._connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
-        self._connection.execute("PRAGMA user_version = 4")
+        columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")}
+        if "request_ref" not in columns:
+            self._connection.execute("ALTER TABLE jobs ADD COLUMN request_ref TEXT")
+        self._connection.execute("PRAGMA user_version = 5")
 
     @staticmethod
     def _validate_uuid(value: str, field: str) -> str:
@@ -270,6 +275,7 @@ class JobStore:
             requested_by=row["requested_by"],
             status=JobStatus(row["status"]),
             request_digest=row["request_digest"],
+            request_ref=row["request_ref"],
             budget=ResourceBudget(
                 timeout_seconds=row["timeout_seconds"],
                 max_operations=row["max_operations"],
@@ -301,6 +307,7 @@ class JobStore:
         budget: ResourceBudget,
         idempotency_key: str | None = None,
         job_id: str | None = None,
+        request_ref: str | None = None,
     ) -> JobRecord:
         engagement_id = self._validate_uuid(engagement_id, "engagement_id")
         job_id = self._validate_uuid(job_id or str(uuid.uuid4()), "job_id")
@@ -312,6 +319,13 @@ class JobStore:
             raise ValueError("Capability, adapter, version and actor identifiers are required.")
         if not isinstance(capability_risk_level, RiskLevel):
             raise TypeError("capability_risk_level must be a RiskLevel.")
+        if request_ref is not None:
+            try:
+                parsed_ref = uuid.UUID(hex=request_ref)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValueError("request_ref must be an opaque UUID-hex reference.") from exc
+            if parsed_ref.hex != request_ref:
+                raise ValueError("request_ref must be canonical lowercase UUID hex.")
         if idempotency_key is not None and (
             not isinstance(idempotency_key, str)
             or not idempotency_key.strip()
@@ -329,6 +343,10 @@ class JobStore:
                         (engagement_id, idempotency_key),
                     ).fetchone()
                     if existing:
+                        if request_ref is not None and not existing["request_ref"]:
+                            raise IdempotencyConflict(
+                                "Existing idempotent job has no encrypted request payload."
+                            )
                         if (
                             existing["request_digest"] != request_digest
                             or existing["capability_id"] != capability_id
@@ -352,15 +370,15 @@ class JobStore:
                     """INSERT INTO jobs (
                         job_id, engagement_id, capability_id, adapter_id, adapter_version,
                         capability_version, capability_risk_level, requested_by, status,
-                        request_digest, timeout_seconds, max_operations,
+                        request_digest, request_ref, timeout_seconds, max_operations,
                         max_output_bytes, max_concurrency, cancel_requested,
                         policy_decision_id, approval_id, policy_version, policy_expires_at,
                         created_at, updated_at, finished_at, idempotency_key
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
                     (
                         job_id, engagement_id, capability_id, adapter_id, adapter_version,
                         capability_version, capability_risk_level.value, requested_by,
-                        request_digest, budget.timeout_seconds, budget.max_operations,
+                        request_digest, request_ref, budget.timeout_seconds, budget.max_operations,
                         budget.max_output_bytes, budget.max_concurrency, now, now,
                         idempotency_key,
                     ),
@@ -458,6 +476,8 @@ class JobStore:
             raise JobNotFound(job_id)
         if row["status"] != JobStatus.RUNNING.value or row["cancel_requested"]:
             raise InvalidTransition("Only a non-cancelled running job can be dispatched.")
+        if not row["request_ref"]:
+            raise InvalidTransition("Job has no encrypted immutable request payload.")
         if not row["policy_decision_id"] or not row["policy_version"] or not row["policy_expires_at"]:
             raise InvalidTransition("Job has no persisted policy authorization.")
         if row["policy_version"] != policy_version:
@@ -488,6 +508,7 @@ class JobStore:
             policy_version=row["policy_version"],
             policy_expires_at=expires_at,
             approval_id=row["approval_id"],
+            request_ref=row["request_ref"],
         )
         expected_digest = sha256_digest({
             "decision_id": authorization.policy_decision_id,
