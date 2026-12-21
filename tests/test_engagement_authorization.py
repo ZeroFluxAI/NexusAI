@@ -8,13 +8,19 @@ from nexusai.engagements import (
     EngagementAuthorizationService, EngagementStore,
 )
 from nexusai.orchestrator import JobCoordinator, JobStore
+from nexusai.engagements.service import _principal_from_verified_identity
 from nexusai.policy.engine import PolicyEngine, PolicyRequest
 
 
 def principal(subject, *, authenticated=True):
-    return AuthenticatedPrincipal(
+    if not authenticated:
+        return AuthenticatedPrincipal(
+            subject=subject, issuer="https://identity.example.test",
+            authentication_context="mfa", authenticated=False,
+        )
+    return _principal_from_verified_identity(
         subject=subject, issuer="https://identity.example.test",
-        authentication_context="mfa", authenticated=authenticated,
+        authentication_context="mfa",
     )
 
 
