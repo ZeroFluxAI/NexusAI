@@ -53,6 +53,9 @@ class EvidenceRef:
 class BlobStore(Protocol):
     """Backend must encrypt at rest and return opaque, non-path references."""
 
+    encrypted_at_rest: bool
+    access_controlled: bool
+
     def put(self, content: bytes, *, media_type: str) -> str:
         """Store bytes and return an opaque reference."""
 
@@ -144,6 +147,14 @@ class EvidenceCatalog:
             raise ValueError("engagement_id must be a canonical UUID.")
         if str(uuid.UUID(ref.source_job_id)) != ref.source_job_id:
             raise ValueError("source_job_id must be a canonical UUID.")
+        if not isinstance(ref.kind, EvidenceKind) or not isinstance(ref.redaction_state, RedactionState):
+            raise TypeError("Evidence kind and redaction state must use their enum types.")
+        if type(ref.size_bytes) is not int or ref.size_bytes < 0:
+            raise ValueError("Evidence size must be a non-negative integer.")
+        if (ref.redaction_state == RedactionState.REDACTED) != (ref.parent_evidence_id is not None):
+            raise ValueError("Redacted evidence must have exactly one parent reference.")
+        if ref.parent_evidence_id is not None and str(uuid.UUID(ref.parent_evidence_id)) != ref.parent_evidence_id:
+            raise ValueError("parent_evidence_id must be a canonical UUID.")
         if len(ref.sha256) != 64:
             raise ValueError("Evidence SHA-256 digest is malformed.")
         try:
@@ -229,6 +240,10 @@ class EvidenceService:
     ) -> None:
         if not all(callable(getattr(blob_store, method, None)) for method in ("put", "get", "delete")):
             raise TypeError("blob_store must implement put(), get(), and delete().")
+        if getattr(blob_store, "encrypted_at_rest", False) is not True:
+            raise ValueError("Blob backend must declare encrypted_at_rest=True.")
+        if getattr(blob_store, "access_controlled", False) is not True:
+            raise ValueError("Blob backend must declare access_controlled=True.")
         if not callable(audit_recorder):
             raise TypeError("audit_recorder must be callable.")
         if type(max_bytes) is not int or not 1 <= max_bytes <= 1_073_741_824:
@@ -336,6 +351,8 @@ class EvidenceService:
     ) -> bytes:
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required for evidence access.")
+        if type(allow_unreviewed) is not bool:
+            raise TypeError("allow_unreviewed must be a boolean.")
         ref = self._catalog.get(evidence_id)
         if ref.redaction_state == RedactionState.NOT_REVIEWED and not allow_unreviewed:
             raise EvidenceAccessDenied("Evidence must be reviewed before normal retrieval.")
