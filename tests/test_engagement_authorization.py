@@ -4,7 +4,7 @@ import pytest
 
 from nexusai.core.models import CapabilityDescriptor, ResourceBudget, RiskLevel, ScopeRule
 from nexusai.engagements import (
-    AuthenticatedPrincipal, EngagementAccessDenied,
+    AuthenticatedPrincipal, EngagementAccessDenied, EngagementConflict,
     EngagementAuthorizationService, EngagementStore,
 )
 from nexusai.orchestrator import JobCoordinator, JobStore
@@ -194,7 +194,7 @@ def test_admin_cannot_appoint_admin_or_remove_owner_and_closed_is_terminal(tmp_p
     with pytest.raises(EngagementAccessDenied, match="owner cannot be removed"):
         store.remove_member(engagement_id, "owner-1", actor="owner-1")
     store.set_status(engagement_id, "closed", actor="owner-1")
-    with pytest.raises(Exception, match="Invalid engagement status transition"):
+    with pytest.raises(EngagementConflict, match="Invalid engagement status transition"):
         store.set_status(engagement_id, "active", actor="owner-1")
     assert store.verify_audit_chain()
     store.close()
