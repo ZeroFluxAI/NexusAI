@@ -47,12 +47,13 @@ complete SBOM or license-compliance conclusion.
 - [x] Service boundary binds authenticated principal membership to policy request.
 - [x] Strict OIDC ID-token verifier with issuer/audience/nonce/signature/time/ACR/AMR checks and deployment-supplied JWKS callback.
 - [x] OIDC authorization-code transaction coordinator with PKCE S256, state/nonce binding, one-time state consumption, TTL, bounded pending transactions and exact HTTPS redirect allowlisting.
-- [ ] Implement the deployment HTTPS token-exchange callback and shared transaction storage; add browser session cookies, CSRF protection, logout/revocation, authenticated HTTP routes and provider-failure integration tests.
+- [x] SQLCipher-only OIDC session metadata store with hashed session/CSRF tokens, expiry, revocation and Secure/HttpOnly/SameSite cookie helpers.
+- [ ] Implement the deployment HTTPS token-exchange callback and shared transaction storage; wire cookie/CSRF helpers into HTTP middleware with Origin checks, logout/revocation routes, authenticated HTTP APIs and provider-failure integration tests.
 - [ ] SAML support if required by the deployment.
 - [ ] Expose authenticated engagement/job APIs and connect dashboard.
 - [ ] Prove end-to-end idempotency, cancellation, lease expiry and restart recovery.
 
-AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. OIDC ID-token verification and a process-local PKCE/state/nonce transaction coordinator are implemented. The coordinator delegates HTTPS token exchange to deployment code and is not a multi-process session system. Durable shared transaction storage, browser session middleware, CSRF, logout/revocation, JWKS refresh and authenticated HTTP routes remain deployment/API work. The service must not be exposed directly to untrusted clients.
+AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. OIDC ID-token verification and a process-local PKCE/state/nonce transaction coordinator are implemented. The coordinator delegates HTTPS token exchange to deployment code and its pending transaction state is process-local. A SQLCipher-only session store now persists hashed session/CSRF tokens and revocation metadata, but browser cookie parsing, Origin/CSRF enforcement, logout routes, shared transaction storage, JWKS refresh and authenticated HTTP routes remain deployment/API work. The service must not be exposed directly to untrusted clients.
 
 ### 4. Isolation and evidence
 - [x] Concrete rootless Podman supervisor for network-disabled workers.
