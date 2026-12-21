@@ -112,7 +112,9 @@ control has been installed or verified.
 - [ ] Evaluate and approve proposed thresholds using a representative, independently reviewed labeled dataset before production adoption.
 - [x] Append-only finding lifecycle transition validation and event replay.
 - [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
-- [x] POSIX owner-only SQLite file permissions, symlink-path rejection, atomic integrity-checked online backups, and rollback-safe schema-v1 event migration (backup data remains plaintext).
+- [x] POSIX owner-only SQLite file permissions, symlink/race-resistant path opening, atomic integrity-checked online backups, and rollback-safe schema-v1 event migration (SQLite and its backups remain plaintext).
+- [x] Optional AES-256-GCM encrypted local evidence blob backend with caller-managed keys, authenticated reads, atomic writes, and POSIX owner-only file modes.
+- [ ] Encrypt SQLite metadata, validate production key management/rotation and backup recovery, and independently verify deployment ACLs.
 - [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
 - [ ] Remediation previews, authenticated multi-user service APIs, and deployment-grade storage.
 - [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).
