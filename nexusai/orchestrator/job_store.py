@@ -326,7 +326,10 @@ class JobStore:
             raise ValueError("Capability, adapter, version and actor identifiers are required.")
         if not isinstance(capability_risk_level, RiskLevel):
             raise TypeError("capability_risk_level must be a RiskLevel.")
-        if requested_by_role not in {"owner", "admin", "operator", "reviewer", "viewer"}:
+        if (
+            not isinstance(requested_by_role, str)
+            or requested_by_role not in {"owner", "admin", "operator", "reviewer", "viewer"}
+        ):
             raise ValueError("requested_by_role is not a supported engagement role.")
         if request_ref is not None:
             try:
