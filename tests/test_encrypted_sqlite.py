@@ -7,6 +7,7 @@ from nexusai.core.encrypted_sqlite import (
     EncryptedDatabaseError,
     backup_encrypted_database,
     connect_database,
+    connect_database_with_provider,
     encrypt_plaintext_sqlite_database,
     restore_encrypted_database,
     rotate_encrypted_database_key,
