@@ -13,6 +13,8 @@
     "request_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},
     "policy_decision_id":{"type":["string","null"],"format":"uuid"},
     "approval_id":{"type":["string","null"],"format":"uuid"},
+    "policy_version":{"type":["string","null"],"maxLength":64},
+    "policy_expires_at":{"type":["string","null"],"format":"date-time"},
     "budget":{"type":"object","additionalProperties":false,
       "required":["timeout_seconds","max_operations","max_output_bytes","max_concurrency"],
       "properties":{
@@ -22,5 +24,11 @@
         "max_concurrency":{"type":"integer","minimum":1,"maximum":64}
       }
     }
-  }
+  },
+  "allOf":[
+    {
+      "if":{"properties":{"status":{"enum":["authorized","running"]}},"required":["status"]},
+      "then":{"required":["policy_decision_id","policy_version","policy_expires_at"]}
+    }
+  ]
 }
