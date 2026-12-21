@@ -1,0 +1,270 @@
+"""Transactional SQLite persistence for findings and append-only lifecycle events.
+
+The store persists caller-supplied findings and validated workflow events. It
+does not run scanners, auto-close findings, approve remediation, or execute
+changes against target systems.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+from nexusai.intelligence.lifecycle import (
+    FindingLifecycleEvent,
+    FindingLifecycleSnapshot,
+    FindingStatus,
+    finding_fingerprint,
+    replay_finding_lifecycle,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FindingRecord:
+    finding_id: str
+    fingerprint: str
+    asset_key: str
+    weakness_key: str
+    title: str
+    status: FindingStatus
+    evidence_ids: tuple[str, ...]
+    created_at: str
+    updated_at: str
+
+
+def _json_tuple(values: tuple[str, ...]) -> str:
+    if not isinstance(values, tuple) or any(not isinstance(x, str) or not x.strip() for x in values):
+        raise ValueError("evidence_ids must be a tuple of non-empty strings.")
+    if len(set(values)) != len(values):
+        raise ValueError("evidence_ids must not contain duplicates.")
+    if len(values) > 10_000:
+        raise ValueError("evidence_ids exceeds 10000 entries.")
+    return json.dumps(values, separators=(",", ":"), ensure_ascii=False)
+
+
+def _record(row: sqlite3.Row) -> FindingRecord:
+    try:
+        evidence = json.loads(row["evidence_json"])
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Stored finding evidence JSON is corrupt.") from exc
+    if not isinstance(evidence, list) or any(not isinstance(x, str) for x in evidence):
+        raise RuntimeError("Stored finding evidence JSON has an invalid shape.")
+    return FindingRecord(
+        finding_id=row["finding_id"],
+        fingerprint=row["fingerprint"],
+        asset_key=row["asset_key"],
+        weakness_key=row["weakness_key"],
+        title=row["title"],
+        status=FindingStatus(row["status"]),
+        evidence_ids=tuple(evidence),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+class SQLiteFindingStore:
+    """Small local store with atomic event append and lifecycle replay."""
+
+    SCHEMA_VERSION = 1
+
+    def __init__(self, database: str | Path, *, timeout: float = 5.0) -> None:
+        if not isinstance(database, (str, Path)) or not str(database).strip():
+            raise ValueError("database must be a non-empty path.")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0.1 <= timeout <= 60:
+            raise ValueError("timeout must be between 0.1 and 60 seconds.")
+        self._lock = threading.RLock()
+        self._connection = sqlite3.connect(
+            str(database), timeout=float(timeout), isolation_level=None,
+            check_same_thread=False,
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        if str(database) != ":memory:":
+            self._connection.execute("PRAGMA journal_mode = WAL")
+            self._connection.execute("PRAGMA synchronous = FULL")
+        self._initialize()
+
+    def _initialize(self) -> None:
+        with self._lock:
+            self._connection.executescript("""
+                CREATE TABLE IF NOT EXISTS schema_meta (
+                    version INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS findings (
+                    finding_id TEXT PRIMARY KEY,
+                    fingerprint TEXT NOT NULL UNIQUE,
+                    asset_key TEXT NOT NULL,
+                    weakness_key TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    evidence_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS lifecycle_events (
+                    event_id TEXT PRIMARY KEY,
+                    finding_id TEXT NOT NULL REFERENCES findings(finding_id),
+                    from_status TEXT NOT NULL,
+                    to_status TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    evidence_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status);
+                CREATE INDEX IF NOT EXISTS idx_findings_asset ON findings(asset_key);
+                CREATE INDEX IF NOT EXISTS idx_events_finding_time
+                    ON lifecycle_events(finding_id, occurred_at, rowid);
+            """)
+            rows = self._connection.execute("SELECT version FROM schema_meta").fetchall()
+            if not rows:
+                self._connection.execute(
+                    "INSERT INTO schema_meta(version) VALUES (?)", (self.SCHEMA_VERSION,)
+                )
+            elif len(rows) != 1 or rows[0]["version"] != self.SCHEMA_VERSION:
+                raise RuntimeError("Unsupported NexusAI finding-store schema version.")
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    def __enter__(self) -> SQLiteFindingStore:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def create_finding(
+        self, *, finding_id: str, asset_key: str, weakness_key: str,
+        title: str, occurred_at: str, evidence_ids: tuple[str, ...],
+    ) -> FindingRecord:
+        for field, value, limit in (
+            ("finding_id", finding_id, 128), ("asset_key", asset_key, 512),
+            ("weakness_key", weakness_key, 256), ("title", title, 300),
+            ("occurred_at", occurred_at, 64),
+        ):
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
+        if any(ord(c) < 32 for v in (finding_id, asset_key, weakness_key, title) for c in v):
+            raise ValueError("Finding text fields must not contain control characters.")
+        evidence_json = _json_tuple(evidence_ids)
+        fingerprint = finding_fingerprint(asset_key, weakness_key)
+        with self._lock:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                self._connection.execute(
+                    """INSERT INTO findings
+                    (finding_id,fingerprint,asset_key,weakness_key,title,status,evidence_json,created_at,updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (finding_id, fingerprint, asset_key, weakness_key, title,
+                     FindingStatus.OBSERVED.value, evidence_json, occurred_at, occurred_at),
+                )
+                self._connection.execute("COMMIT")
+            except sqlite3.IntegrityError as exc:
+                self._connection.execute("ROLLBACK")
+                raise ValueError("Finding ID or asset/weakness fingerprint already exists.") from exc
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+        record = self.get_finding(finding_id)
+        assert record is not None
+        return record
+
+    def get_finding(self, finding_id: str) -> FindingRecord | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM findings WHERE finding_id = ?", (finding_id,)
+            ).fetchone()
+        return None if row is None else _record(row)
+
+    def list_findings(self, *, status: FindingStatus | None = None, limit: int = 100) -> tuple[FindingRecord, ...]:
+        if type(limit) is not int or not 1 <= limit <= 10_000:
+            raise ValueError("limit must be an integer from 1 to 10000.")
+        if status is not None and not isinstance(status, FindingStatus):
+            raise TypeError("status must be a FindingStatus or None.")
+        with self._lock:
+            if status is None:
+                rows = self._connection.execute(
+                    "SELECT * FROM findings ORDER BY created_at,finding_id LIMIT ?", (limit,)
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    "SELECT * FROM findings WHERE status=? ORDER BY created_at,finding_id LIMIT ?",
+                    (status.value, limit),
+                ).fetchall()
+        return tuple(_record(row) for row in rows)
+
+    def append_lifecycle_event(self, event: FindingLifecycleEvent) -> FindingLifecycleSnapshot:
+        if not isinstance(event, FindingLifecycleEvent):
+            raise TypeError("event must be a FindingLifecycleEvent.")
+        evidence_json = _json_tuple(event.evidence_ids)
+        with self._lock:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                row = self._connection.execute(
+                    "SELECT status FROM findings WHERE finding_id=?", (event.finding_id,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError("Finding does not exist.")
+                current = FindingStatus(row["status"])
+                if event.from_status is not current:
+                    raise ValueError("Event from_status does not match the stored finding status.")
+                existing_rows = self._connection.execute(
+                    """SELECT event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json
+                    FROM lifecycle_events WHERE finding_id=? ORDER BY occurred_at,event_id""",
+                    (event.finding_id,),
+                ).fetchall()
+                events = tuple(self._decode_event(item) for item in existing_rows) + (event,)
+                snapshot = replay_finding_lifecycle(event.finding_id, events)
+                self._connection.execute(
+                    """INSERT INTO lifecycle_events
+                    (event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json)
+                    VALUES (?,?,?,?,?,?,?,?)""",
+                    (event.event_id, event.finding_id, event.from_status.value,
+                     event.to_status.value, event.actor, event.reason, event.occurred_at, evidence_json),
+                )
+                self._connection.execute(
+                    "UPDATE findings SET status=?,updated_at=? WHERE finding_id=?",
+                    (snapshot.status.value, event.occurred_at, event.finding_id),
+                )
+                self._connection.execute("COMMIT")
+                return snapshot
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+
+    @staticmethod
+    def _decode_event(row: sqlite3.Row) -> FindingLifecycleEvent:
+        try:
+            evidence = json.loads(row["evidence_json"])
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Stored lifecycle evidence JSON is corrupt.") from exc
+        if not isinstance(evidence, list):
+            raise RuntimeError("Stored lifecycle evidence JSON is not a list.")
+        return FindingLifecycleEvent(
+            event_id=row["event_id"], finding_id=row["finding_id"],
+            from_status=FindingStatus(row["from_status"]),
+            to_status=FindingStatus(row["to_status"]), actor=row["actor"],
+            reason=row["reason"], occurred_at=row["occurred_at"],
+            evidence_ids=tuple(evidence),
+        )
+
+    def lifecycle_snapshot(self, finding_id: str) -> FindingLifecycleSnapshot:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT status FROM findings WHERE finding_id=?", (finding_id,)
+            ).fetchone()
+            if row is None:
+                raise ValueError("Finding does not exist.")
+            events_rows = self._connection.execute(
+                """SELECT event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json
+                FROM lifecycle_events WHERE finding_id=? ORDER BY occurred_at,event_id""",
+                (finding_id,),
+            ).fetchall()
+        events = tuple(self._decode_event(item) for item in events_rows)
+        return replay_finding_lifecycle(finding_id, events)
