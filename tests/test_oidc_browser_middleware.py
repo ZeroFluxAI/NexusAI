@@ -67,3 +67,19 @@ def test_browser_middleware_logout_revokes_and_clears_cookies():
             middleware.authenticate(cookie)
     finally:
         store.close()
+
+
+def test_oidc_transaction_cookie_is_short_lived_http_only_and_lax():
+    store = OIDCSessionStore(":memory:", encryption_key=b"b" * 32)
+    middleware = OIDCBrowserSessionMiddleware(
+        store, allowed_origins=frozenset({"https://nexus.example"}),
+    )
+    try:
+        binding = "b" * 43
+        header = middleware.transaction_cookie_header(binding)
+        assert "HttpOnly" in header and "Secure" in header and "SameSite=Lax" in header
+        assert "Max-Age=600" in header
+        assert middleware.transaction_binding(header.split(";", 1)[0]) == binding
+        assert "Max-Age=0" in middleware.clear_transaction_cookie_header()
+    finally:
+        store.close()
