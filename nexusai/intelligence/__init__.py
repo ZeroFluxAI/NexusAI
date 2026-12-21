@@ -1,5 +1,6 @@
 """Advanced security intelligence primitives."""
 
+from nexusai.intelligence.api_clients import DefectDojoReadOnlyClient, FaradayReadOnlyClient
 from nexusai.intelligence.attack_paths import AttackPathCandidate, analyze_evidence_backed_attack_paths
 from nexusai.intelligence.bloodhound import parse_bloodhound_opengraph_json
 from nexusai.intelligence.correlation import (
@@ -74,7 +75,9 @@ __all__ = [
     "AssetIdentityResolution",
     "AssetRelationship",
     "CorrelationGroup",
+    "DefectDojoReadOnlyClient",
     "DomainSignal",
+    "FaradayReadOnlyClient",
     "EvidenceQualityAssessment",
     "EvidenceQualityInput",
     "FindingLifecycleEvent",
