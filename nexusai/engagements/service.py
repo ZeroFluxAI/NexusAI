@@ -234,7 +234,7 @@ class EngagementAuthorizationService:
         )
 
     def get_job(self, principal: AuthenticatedPrincipal, job_id: str):
-        if not isinstance(principal, AuthenticatedPrincipal) or principal.authenticated is not True:
+        if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
         job = self._jobs.get_job(job_id)
         self._store.membership(job.engagement_id, principal.subject)
