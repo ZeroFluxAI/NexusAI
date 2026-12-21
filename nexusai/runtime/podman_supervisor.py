@@ -65,6 +65,8 @@ class PodmanWorkerSupervisor:
         popen_factory: Callable[..., subprocess.Popen] = subprocess.Popen,
         run_factory: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     ) -> None:
+        if os.name != "posix":
+            raise PodmanSupervisorError("The rootless Podman supervisor requires a POSIX host.")
         if not isinstance(supervisor_id, str) or not supervisor_id.strip() or len(supervisor_id) > 256:
             raise ValueError("supervisor_id must be a bounded non-empty string.")
         if not isinstance(signing_key, bytes) or len(signing_key) != 32:
@@ -78,9 +80,24 @@ class PodmanWorkerSupervisor:
         self.supervisor_id = supervisor_id
         self._key = signing_key
         self._mount_resolver = mount_resolver
-        self._podman = shutil.which(podman_binary) if os.path.sep not in podman_binary else podman_binary
-        if not self._podman:
+        candidate = shutil.which(podman_binary) if os.path.sep not in podman_binary else podman_binary
+        if not candidate:
             raise PodmanSupervisorError("Podman executable was not found.")
+        if run_factory is subprocess.run and popen_factory is subprocess.Popen:
+            executable_path = Path(candidate)
+            if not executable_path.is_absolute():
+                raise PodmanSupervisorError("Production Podman executable path must be absolute.")
+            try:
+                executable_path = executable_path.resolve(strict=True)
+            except OSError as exc:
+                raise PodmanSupervisorError("Podman executable path could not be resolved.") from exc
+            if not executable_path.is_file() or not os.access(executable_path, os.X_OK):
+                raise PodmanSupervisorError("Podman executable must be a regular executable file.")
+            self._podman = str(executable_path)
+        else:
+            # Explicit test doubles may use a synthetic path; production always
+            # resolves and pins the executable before the first subprocess.
+            self._podman = candidate
         self._command_timeout = command_timeout
         self._ceiling = host_ceiling or HostResourceCeiling()
         if not isinstance(self._ceiling, HostResourceCeiling):
