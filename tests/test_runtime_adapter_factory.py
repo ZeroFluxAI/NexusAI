@@ -13,12 +13,34 @@ from nexusai.runtime.dispatch_gate import DispatchAuthorization
 
 
 class StubCoordinator(JobCoordinator):
-    def __init__(self, authorization):
+    def __init__(self, authorization, payload=None):
         self.authorization = authorization
+        self.payload = payload or {
+            "engagement_id": authorization.engagement_id,
+            "actor": "operator-1", "actor_role": "operator",
+            "actor_authenticated": True, "engagement_active": True,
+            "capability_id": authorization.capability_id,
+            "adapter_id": authorization.adapter_id,
+            "adapter_version": authorization.adapter_version,
+            "capability_version": authorization.capability_version,
+            "risk_level": authorization.risk_level.value,
+            "targets": ["example.com"], "operations": ["scan"],
+            "parameters": {"target": "example.com", "ports": "80,443"},
+            "budget": {
+                "timeout_seconds": authorization.budget.timeout_seconds,
+                "max_operations": authorization.budget.max_operations,
+                "max_output_bytes": authorization.budget.max_output_bytes,
+                "max_concurrency": authorization.budget.max_concurrency,
+            },
+        }
 
     def dispatch_authorization(self, job_id):
         assert job_id == self.authorization.job_id
         return self.authorization
+
+    def load_request_payload(self, job_id):
+        assert job_id == self.authorization.job_id
+        return self.payload
 
 
 def make_authorization():
@@ -33,7 +55,7 @@ def make_authorization():
         ),
         policy_decision_id=str(uuid4()), policy_version="policy-v1",
         policy_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
-        approval_id=str(uuid4()),
+        approval_id=str(uuid4()), request_ref=uuid4().hex,
     )
 
 
@@ -49,6 +71,8 @@ def make_profile(**overrides):
         ),
         "network_policy_resolver": lambda authorization, parameters: NetworkEgressPolicy(),
         "mount_resolver": lambda authorization, parameters: (),
+        "target_extractor": lambda parameters: (parameters["target"],),
+        "operation_extractor": lambda parameters: ("scan",),
     }
     values.update(overrides)
     return WorkerAdapterProfile(**values)
@@ -58,7 +82,7 @@ def test_executable_adapter_builds_only_authorized_worker_launch_spec():
     authorization = make_authorization()
     spec = build_worker_launch_spec(
         StubCoordinator(authorization), job_id=authorization.job_id,
-        profile=make_profile(), parameters={"target": "example.com", "ports": "80,443"},
+        profile=make_profile(),
     )
     assert spec.job_id == authorization.job_id
     assert spec.argv[0] == "/usr/bin/nmap"
@@ -73,7 +97,6 @@ def test_adapter_factory_rejects_profile_mismatch_and_unapproved_egress():
         build_worker_launch_spec(
             StubCoordinator(authorization), job_id=authorization.job_id,
             profile=make_profile(adapter_version="9.9.9"),
-            parameters={"target": "example.com"},
         )
     profile = make_profile(network_policy_resolver=lambda auth, params: NetworkEgressPolicy(
         allowed_destinations=(EgressDestination("8.8.8.8", (443,)),),
@@ -81,7 +104,7 @@ def test_adapter_factory_rejects_profile_mismatch_and_unapproved_egress():
     with pytest.raises(ValueError, match="exceeds durable policy"):
         build_worker_launch_spec(
             StubCoordinator(authorization), job_id=authorization.job_id,
-            profile=profile, parameters={"target": "example.com"},
+            profile=profile,
         )
 
 
@@ -90,5 +113,16 @@ def test_adapter_factory_rejects_unsafe_target_before_worker_spec_creation():
     with pytest.raises(ValueError, match="metadata"):
         build_worker_launch_spec(
             StubCoordinator(authorization), job_id=authorization.job_id,
-            profile=make_profile(), parameters={"target": "169.254.169.254"},
+            profile=make_profile(),
+        )
+
+
+def test_adapter_factory_rejects_targets_not_bound_to_policy_request():
+    authorization = make_authorization()
+    payload = StubCoordinator(authorization).payload
+    payload["parameters"] = {"target": "attacker.example", "ports": "80"}
+    with pytest.raises(ValueError, match="policy-authorized targets"):
+        build_worker_launch_spec(
+            StubCoordinator(authorization, payload=payload),
+            job_id=authorization.job_id, profile=make_profile(),
         )
