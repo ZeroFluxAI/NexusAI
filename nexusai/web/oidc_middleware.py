@@ -19,6 +19,7 @@ class OIDCBrowserSessionMiddleware:
 
     SESSION_COOKIE = "__Host-nexusai_session"
     CSRF_COOKIE = "__Host-nexusai_csrf"
+    TRANSACTION_COOKIE = "__Host-nexusai_oidc_tx"
 
     def __init__(
         self,
@@ -63,6 +64,31 @@ class OIDCBrowserSessionMiddleware:
                 raise OIDCSessionError("Browser cookies contain invalid characters.")
             parsed[name] = value
         return parsed
+
+    def transaction_binding(self, cookie_header: str | None) -> str:
+        binding = self._cookies(cookie_header).get(self.TRANSACTION_COOKIE)
+        if (
+            not isinstance(binding, str) or not 43 <= len(binding) <= 256
+            or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in binding)
+        ):
+            raise OIDCSessionError("OIDC browser transaction cookie is missing or invalid.")
+        return binding
+
+    @classmethod
+    def transaction_cookie_header(cls, binding: str) -> str:
+        if (
+            not isinstance(binding, str) or not 43 <= len(binding) <= 256
+            or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in binding)
+        ):
+            raise ValueError("OIDC browser transaction binding is invalid.")
+        return (
+            f"{cls.TRANSACTION_COOKIE}={binding}; Path=/; Max-Age=600; "
+            "Secure; HttpOnly; SameSite=Lax"
+        )
+
+    @classmethod
+    def clear_transaction_cookie_header(cls) -> str:
+        return f"{cls.TRANSACTION_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
 
     def authenticate(self, cookie_header: str | None):
         cookies = self._cookies(cookie_header)
