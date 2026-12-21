@@ -125,7 +125,7 @@ def parse_okta_system_log_jsonl(payload: str) -> tuple[DomainSignal, ...]:
         targets = event.get("target", [])
         if not isinstance(targets, list) or len(targets) > 64:
             raise ValueError("Okta target must be a list of at most 64 entries.")
-        if event_type.endswith(".add"):
+        if event_type.endswith(".add") and outcome_result.casefold() in {"success", "succeeded"}:
             users = [x for x in targets if isinstance(x, Mapping) and x.get("type") == "User"]
             groups = [x for x in targets if isinstance(x, Mapping) and x.get("type") in {"Group", "AppGroup"}]
             for user in users:
@@ -272,7 +272,7 @@ def parse_entra_directory_audit_json(payload: str) -> tuple[DomainSignal, ...]:
         if not isinstance(targets, list) or len(targets) > 64:
             raise ValueError("Entra targetResources must be a list of at most 64 entries.")
         normalized_event = event_type.casefold()
-        if "add member to group" in normalized_event:
+        if "add member to group" in normalized_event and result.casefold() in {"success", "succeeded"}:
             users = [x for x in targets if isinstance(x, Mapping) and str(x.get("type", "")).casefold() == "user"]
             groups = [x for x in targets if isinstance(x, Mapping) and str(x.get("type", "")).casefold() == "group"]
             for user in users:
@@ -503,7 +503,7 @@ def parse_aws_cloudtrail_json(payload: str) -> tuple[DomainSignal, ...]:
             evidence_ids=(evidence_id,), attributes=tuple(attrs),
         ))
         relationship = relationship_events.get(event_name)
-        if relationship is None:
+        if relationship is None or error_code is not None:
             continue
         request = event.get("requestParameters", {})
         if not isinstance(request, Mapping):
