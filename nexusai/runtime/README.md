@@ -5,7 +5,7 @@ single job through a trusted, injected supervisor.
 
 ## Current components
 
-- `contracts.py`: immutable worker launch specification and bounded worker-result contract (see `nexusai/schemas/worker-result.schema.json`), bound to the authorized capability risk and adapter/capability versions, resource limits,
+- `contracts.py`: immutable worker launch specification, bounded worker-result contract (see `nexusai/schemas/worker-result.schema.json`), and conservative per-worker `HostResourceCeiling` defaults (30-minute timeout, 2 GiB memory, 2 CPU cores, 32 processes, 256 MiB file size and 10 MiB output), bound to the authorized capability risk and adapter/capability versions, resource limits,
   filesystem mounts, resolved-IP egress policy, supervisor protocol,
   isolation attestation, and bounded result envelope.
 - `dispatch_gate.py`: fail-closed dormant provisioning, one-time challenge
@@ -25,7 +25,10 @@ single job through a trusted, injected supervisor.
 No Docker, Podman, subprocess, remote worker, firewall or egress-proxy
 implementation is included. A concrete supervisor must enforce controls at
 the OS/container/hypervisor boundary and cryptographically verify attestations.
-The Python protocol is not proof of isolation.
+The Python protocol is not proof of isolation. The dispatcher applies a
+conservative per-worker host ceiling before provisioning; deployments may
+supply a stricter profile. Aggregate worker concurrency and total host resource
+accounting remain the concrete supervisor/scheduler's responsibility.
 
 The dispatcher requires a job already moved to RUNNING through the
 policy-bound coordinator and an AdapterManifestRegistry (or equivalent
