@@ -135,6 +135,8 @@ class FindingRecord:
         if self.status == FindingStatus.REJECTED:
             if self.validation is None or self.validation.result == ValidationResult.CONFIRMED:
                 raise ValueError("Rejected findings require a non-confirming validation record.")
+        if self.validation is not None and not set(self.validation.evidence_ids).issubset(self.evidence_ids):
+            raise ValueError("Validation evidence must remain linked to the finding.")
 
 
 _ALLOWED_TRANSITIONS = {
