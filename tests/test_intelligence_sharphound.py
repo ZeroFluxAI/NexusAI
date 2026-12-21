@@ -45,6 +45,29 @@ def test_imports_sharphound_nodes_group_membership_and_acl_edges():
     assert all(x.evidence_ids[0].startswith("sharphound:") for x in signals)
 
 
+def test_imports_primary_group_and_explicit_containment_relationships():
+    user = file("users", [{
+        "ObjectIdentifier": "S-1-5-21-1-1001",
+        "Properties": {"name": "alice"},
+        "PrimaryGroupSID": "S-1-5-21-1-2001",
+        "ContainedBy": {"ObjectIdentifier": "OU=Staff", "ObjectType": "OU"},
+    }])
+    group = file("groups", [{
+        "ObjectIdentifier": "S-1-5-21-1-2001", "Properties": {"name": "Domain Users"},
+    }])
+    ou = file("ous", [{
+        "ObjectIdentifier": "OU=Staff", "Properties": {"name": "Staff"},
+        "ChildObjects": [{"ObjectIdentifier": "S-1-5-21-1-1001", "ObjectType": "User"}],
+    }])
+    signals = parse_sharphound_json((user, group, ou))
+    edges = [x for x in signals if x.kind is SignalKind.IDENTITY_EDGE]
+    assert len(edges) == 3
+    relationships = [relationship_from_signal(x) for x in edges]
+    assert any(x.relationship_type == "MemberOf" and x.target_asset == "bloodhound:Group:S-1-5-21-1-2001" for x in relationships)
+    assert any(x.relationship_type == "ContainedBy" and x.target_asset == "bloodhound:OU:OU=Staff" for x in relationships)
+    assert any(x.relationship_type == "Contains" and x.source_asset == "bloodhound:OU:OU=Staff" for x in relationships)
+
+
 def test_supports_legacy_v3_meta_and_memberid_fields():
     users = file("users", [{
         "ObjectIdentifier": "S-1-5-21-1-1001",
