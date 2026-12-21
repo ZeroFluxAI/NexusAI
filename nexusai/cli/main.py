@@ -13,6 +13,10 @@ from nexusai.adapters.normalizers_extended import (
     normalize_bandit_json, normalize_checkov_json, normalize_grype_json,
     normalize_nmap_xml, normalize_osv_json, normalize_trufflehog_jsonl,
 )
+from nexusai.adapters.normalizers_additional import (
+    normalize_generic_json, normalize_generic_jsonl, normalize_projectdiscovery_jsonl,
+    normalize_sbom_json, normalize_text_lines,
+)
 from nexusai.reporting import render_html_report, render_json_report
 
 MAX_INPUT_BYTES=10*1024*1024
@@ -27,7 +31,7 @@ PARSERS={
     "checkov-json": normalize_checkov_json,
     "grype-json": normalize_grype_json,
     "trufflehog-jsonl": normalize_trufflehog_jsonl,
-    "nmap-xml": normalize_nmap_xml,
+    "nmap-xml": normalize_nmap_xml,\n    "generic-json": normalize_generic_json,\n    "generic-jsonl": normalize_generic_jsonl,\n    "projectdiscovery-jsonl": normalize_projectdiscovery_jsonl,\n    "text-lines": normalize_text_lines,\n    "sbom-json": normalize_sbom_json,
 }
 
 def _parser() -> argparse.ArgumentParser:
