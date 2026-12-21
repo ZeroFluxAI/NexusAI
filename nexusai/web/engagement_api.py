@@ -12,7 +12,9 @@ from dataclasses import asdict, is_dataclass
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
-from nexusai.core.models import ScopeRule
+from nexusai.core.models import ResourceBudget, ScopeRule
+from nexusai.core.registry import CapabilityRegistry
+from nexusai.policy.engine import PolicyRequest
 from nexusai.engagements.service import (
     EngagementAccessDenied, EngagementAuthorizationService,
 )
@@ -46,6 +48,7 @@ def authenticated_api_handler(
     sessions: OIDCBrowserSessionMiddleware,
     authorization: EngagementAuthorizationService,
     engagements: EngagementStore,
+    capabilities: CapabilityRegistry | None = None,
 ):
     """Build a bounded handler with explicit session/CSRF checks on mutations."""
     for name, value in (
@@ -212,6 +215,54 @@ def authenticated_api_handler(
                 principal = self._csrf()
                 payload = self._read_json() if parsed.path != "/auth/logout" else {}
                 parts = [part for part in parsed.path.split("/") if part]
+                if parsed.path == "/api/jobs":
+                    if not isinstance(capabilities, CapabilityRegistry):
+                        self._send(503, {"error": "capability_registry_unavailable"})
+                        return
+                    required = {"engagement_id", "capability_id", "targets", "operations", "parameters", "budget"}
+                    if not required.issubset(payload) or set(payload) - required - {"approval_id", "idempotency_key"}:
+                        raise ValueError("invalid_job_submission_fields")
+                    targets, operations, parameters, budget_data = (
+                        payload["targets"], payload["operations"],
+                        payload["parameters"], payload["budget"],
+                    )
+                    if (
+                        not isinstance(targets, list) or not 1 <= len(targets) <= 256
+                        or not isinstance(operations, list) or not 1 <= len(operations) <= 64
+                        or not isinstance(parameters, dict) or len(parameters) > 128
+                        or not isinstance(budget_data, dict)
+                        or set(budget_data) != {"timeout_seconds", "max_operations", "max_output_bytes", "max_concurrency"}
+                    ):
+                        raise ValueError("invalid_job_submission_shape")
+                    capability = capabilities.get(payload["capability_id"])
+                    membership = engagements.membership(payload["engagement_id"], principal.subject)
+                    request = PolicyRequest(
+                        engagement_id=payload["engagement_id"],
+                        actor=principal.subject,
+                        actor_role=membership.role,
+                        actor_authenticated=True,
+                        capability=capability,
+                        targets=tuple(targets),
+                        operations=tuple(operations),
+                        parameters=parameters,
+                        budget=ResourceBudget(**budget_data),
+                    )
+                    submission = authorization.submit(
+                        principal, request,
+                        approval_id=payload.get("approval_id"),
+                        idempotency_key=payload.get("idempotency_key"),
+                    )
+                    decision = submission.decision
+                    self._send(202, {
+                        "job": submission.job,
+                        "decision": None if decision is None else {
+                            "allowed": decision.allowed,
+                            "reason_code": decision.reason_code,
+                            "policy_version": decision.policy_version,
+                            "expires_at": decision.expires_at.isoformat(),
+                        },
+                    })
+                    return
                 if parsed.path == "/api/engagements":
                     name = payload.get("name")
                     status = payload.get("status", "draft")
