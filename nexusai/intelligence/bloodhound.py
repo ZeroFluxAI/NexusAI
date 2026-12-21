@@ -147,6 +147,6 @@ def parse_bloodhound_opengraph_json(payload: str) -> tuple[DomainSignal, ...]:
                 ("target_node_id", target_id),
             ),
         ))
-        if len(signals) > MAX_NODES + MAX_EDGES:
-            raise ValueError("BloodHound expanded signal batch exceeds its limit.")
-    return validate_domain_signal_batch(tuple(signals), max_signals=MAX_NODES + MAX_EDGES)
+        if len(signals) > 100_000:
+            raise ValueError("BloodHound expanded signal batch exceeds 100000 entries.")
+    return validate_domain_signal_batch(tuple(signals), max_signals=100_000)
