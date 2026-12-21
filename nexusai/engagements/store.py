@@ -288,6 +288,39 @@ class EngagementStore:
             "engagement_id","name","owner","status","policy_profile","approval_policy","created_at","updated_at"
         )))
 
+    def list_for_subject(self, subject: str, *, limit: int = 100) -> tuple[EngagementRecord, ...]:
+        """List only engagements for which the caller has a membership row."""
+        subject = self._subject(subject)
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("Engagement list limit must be between 1 and 1000.")
+        rows = self._db.execute(
+            """SELECT e.* FROM engagements e
+               JOIN memberships m ON m.engagement_id=e.engagement_id
+               WHERE m.subject=? ORDER BY e.updated_at DESC, e.engagement_id LIMIT ?""",
+            (subject, limit),
+        ).fetchall()
+        return tuple(EngagementRecord(*(row[key] for key in (
+            "engagement_id", "name", "owner", "status", "policy_profile",
+            "approval_policy", "created_at", "updated_at",
+        ))) for row in rows)
+
+    def list_members(self, engagement_id: str, *, actor: str) -> tuple[Membership, ...]:
+        """List engagement members only to owners and administrators."""
+        self._uuid(engagement_id, "engagement_id")
+        actor = self._subject(actor)
+        with self._lock:
+            membership = self._member(engagement_id, actor)
+            if membership.role not in _ADMIN_ROLES:
+                raise EngagementAccessDenied("Only engagement owners and admins may list members.")
+            rows = self._db.execute(
+                """SELECT engagement_id, subject, role, added_by, added_at
+                   FROM memberships WHERE engagement_id=? ORDER BY subject""",
+                (engagement_id,),
+            ).fetchall()
+        return tuple(Membership(*(row[key] for key in (
+            "engagement_id", "subject", "role", "added_by", "added_at",
+        ))) for row in rows)
+
     def membership(self, engagement_id: str, subject: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
         return self._member(engagement_id, self._subject(subject))
