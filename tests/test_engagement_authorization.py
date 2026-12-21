@@ -307,3 +307,11 @@ def test_engagement_service_scoped_job_listing_cancellation_and_forgery_rejectio
     cancelled = service.cancel_job(operator, job_id)
     assert cancelled.status == JobStatus.CANCELLED
     assert service.get_job(owner, job_id).status == JobStatus.CANCELLED
+
+
+def test_authenticated_principal_repr_does_not_disclose_identity():
+    trusted = principal("sensitive-subject-id")
+    rendered = repr(trusted)
+    assert "sensitive-subject-id" not in rendered
+    assert "identity.example.test" not in rendered
+    assert "mfa" not in rendered
