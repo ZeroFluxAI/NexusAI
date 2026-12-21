@@ -26,6 +26,19 @@ from nexusai.adapters.normalizers_additional import (
 from nexusai.reporting import render_json_report
 
 MAX_REQUEST_BYTES = 10 * 1024 * 1024
+
+
+def _strict_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object key.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value):
+    raise ValueError("Non-standard JSON constants are not accepted.")
 PARSERS = {
     "nuclei-jsonl": normalize_nuclei_jsonl,
     "httpx-jsonl": normalize_httpx_jsonl,
