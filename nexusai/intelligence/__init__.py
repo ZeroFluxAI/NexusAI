@@ -32,6 +32,7 @@ from nexusai.intelligence.identity import (
     resolve_asset_identities,
 )
 from nexusai.intelligence.kube_bench import parse_kube_bench_json
+from nexusai.intelligence.kubescape import parse_kubescape_json
 from nexusai.intelligence.lifecycle import (
     FindingLifecycleEvent,
     FindingLifecycleSnapshot,
@@ -86,6 +87,7 @@ __all__ = [
     "parse_falco_jsonl",
     "iter_jsonl_records",
     "parse_kube_bench_json",
+    "parse_kubescape_json",
     "parse_prowler_ocsf_json",
     "parse_scoutsuite_report",
     "parse_threat_dragon_json",
