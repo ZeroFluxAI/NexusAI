@@ -37,7 +37,7 @@ def test_four_eyes_approval_is_audited_and_decision_is_single_use(tmp_path: Path
             )
         decided = store.decide_approval(
             approval_id="approval-1", event_id="approval-event-2",
-            actor="security-lead", decision=ApprovalStatus.APPROVED,
+            actor="SECURITY-LEAD", decision=ApprovalStatus.APPROVED,
             reason="Reviewed and approved", occurred_at="2026-12-21T11:02:00Z",
         )
         assert decided.status is ApprovalStatus.APPROVED
