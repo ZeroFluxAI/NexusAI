@@ -187,6 +187,13 @@ class ExecutableAdapterRegistry:
     def tool_ids(self) -> tuple[str, ...]:
         return tuple(sorted(self._policies))
 
+    def executable_for(self, tool_id: str) -> str:
+        """Return the only executable permitted for a catalog tool."""
+        try:
+            return self._policies[tool_id].executable
+        except KeyError as exc:
+            raise KeyError(f"Unknown tool: {tool_id}") from exc
+
     def build(self, tool_id: str, parameters: Mapping[str, object]) -> AdapterCommand:
         if tool_id not in self._catalog:
             raise KeyError(f"Unknown tool: {tool_id}")
