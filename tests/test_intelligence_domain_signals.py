@@ -1,9 +1,12 @@
 import pytest
 
+from nexusai.intelligence.correlation import SignalConfidence
 from nexusai.intelligence.domain_signals import (
     DomainSignal,
     SecurityDomain,
     SignalKind,
+    correlate_domain_signals,
+    observation_from_signal,
     relationship_from_signal,
     validate_domain_signal_batch,
 )
@@ -94,3 +97,47 @@ def test_domain_signal_rejects_mutable_provenance_and_attributes():
         DomainSignal("s", SecurityDomain.CLOUD, SignalKind.ASSET, "src", "asset", "summary", ["ev"])
     with pytest.raises(TypeError, match="immutable tuple"):
         DomainSignal("s", SecurityDomain.CLOUD, SignalKind.ASSET, "src", "asset", "summary", ("ev",), [["k", "v"]])
+
+
+
+def test_domain_signal_converts_to_observation_only_with_explicit_weakness_key():
+    item = signal(signal_id="cloud-1")
+    observation = observation_from_signal(item, weakness_key="CIS-1.2.3")
+    assert observation.observation_id == "cloud-1"
+    assert observation.source == item.source
+    assert observation.domain == item.domain.value
+    assert observation.weakness_key == "CIS-1.2.3"
+    assert observation.evidence_ids == item.evidence_ids
+
+
+def test_domain_signal_batch_correlates_across_sources_with_explicit_mapping():
+    cloud = signal("cloud-1", domain=SecurityDomain.CLOUD)
+    network = DomainSignal(
+        signal_id="network-1",
+        domain=SecurityDomain.NETWORK,
+        kind=SignalKind.EXPOSURE,
+        source="network-adapter",
+        asset_key=cloud.asset_key,
+        summary="Observed externally reachable service",
+        evidence_ids=("network-evidence",),
+    )
+    groups = correlate_domain_signals(
+        (cloud, network),
+        weakness_keys={"cloud-1": "CWE-284", "network-1": "CWE-284"},
+        confidence_by_signal_id={
+            "cloud-1": SignalConfidence.HIGH,
+            "network-1": SignalConfidence.MEDIUM,
+        },
+    )
+    assert len(groups) == 1
+    assert groups[0].observation_ids == ("cloud-1", "network-1")
+    assert groups[0].independently_sourced is True
+    assert groups[0].evidence_ids == ("ev-1", "network-evidence")
+
+
+def test_domain_signal_correlation_rejects_missing_or_extra_weakness_keys():
+    item = signal()
+    with pytest.raises(ValueError, match="exactly one"):
+        correlate_domain_signals((item,), weakness_keys={})
+    with pytest.raises(ValueError, match="exactly one"):
+        correlate_domain_signals((item,), weakness_keys={"sig-1": "CWE-1", "extra": "CWE-2"})
