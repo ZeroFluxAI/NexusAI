@@ -39,6 +39,8 @@ class JobRecord:
     budget: ResourceBudget
     cancel_requested: bool
     policy_decision_id: str | None
+    approval_id: str | None
+    policy_version: str | None
     policy_expires_at: str | None
     created_at: str
     updated_at: str
@@ -114,6 +116,8 @@ class JobStore:
                 max_concurrency INTEGER NOT NULL CHECK (max_concurrency > 0),
                 cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
                 policy_decision_id TEXT,
+                approval_id TEXT,
+                policy_version TEXT,
                 policy_expires_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
@@ -214,6 +218,8 @@ class JobStore:
             ),
             cancel_requested=bool(row["cancel_requested"]),
             policy_decision_id=row["policy_decision_id"],
+            approval_id=row["approval_id"],
+            policy_version=row["policy_version"],
             policy_expires_at=row["policy_expires_at"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
@@ -277,9 +283,9 @@ class JobStore:
                         job_id, engagement_id, capability_id, requested_by, status,
                         request_digest, timeout_seconds, max_operations,
                         max_output_bytes, max_concurrency, cancel_requested,
-                        policy_decision_id, policy_expires_at,
+                        policy_decision_id, approval_id, policy_version, policy_expires_at,
                         created_at, updated_at, finished_at, idempotency_key
-                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?, NULL, ?)""",
+                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
                     (
                         job_id, engagement_id, capability_id, requested_by,
                         request_digest, budget.timeout_seconds, budget.max_operations,
@@ -353,10 +359,11 @@ class JobStore:
                     "expires_at": expires_text,
                 })
                 self._connection.execute(
-                    """UPDATE jobs SET status=?, policy_decision_id=?,
-                    policy_expires_at=?, updated_at=? WHERE job_id=? AND status=?""",
-                    (JobStatus.AUTHORIZED.value, decision_id, expires_text,
-                     now_text, job_id, current.value),
+                    """UPDATE jobs SET status=?, policy_decision_id=?, approval_id=?,
+                    policy_version=?, policy_expires_at=?, updated_at=?
+                    WHERE job_id=? AND status=?""",
+                    (JobStatus.AUTHORIZED.value, decision_id, decision.approval_id,
+                     decision.policy_version, expires_text, now_text, job_id, current.value),
                 )
                 self._append_event(
                     engagement_id=row["engagement_id"],
@@ -376,11 +383,13 @@ class JobStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
-    def start_job(self, job_id: str, *, actor: str) -> JobRecord:
+    def start_job(self, job_id: str, *, actor: str, policy_version: str) -> JobRecord:
         """Start only while the job's bound policy decision remains fresh."""
         job_id = self._validate_uuid(job_id, "job_id")
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required.")
+        if not isinstance(policy_version, str) or not policy_version.strip():
+            raise ValueError("current policy_version is required.")
         now = datetime.now(timezone.utc)
         now_text = now.isoformat()
         with self._lock:
@@ -394,6 +403,10 @@ class JobStore:
                 current = JobStatus(row["status"])
                 validate_transition(current, JobStatus.RUNNING)
                 expiry_value = row["policy_expires_at"]
+                if not row["policy_decision_id"] or not expiry_value or not row["policy_version"]:
+                    raise InvalidTransition("Job has no complete bound policy decision.")
+                if row["policy_version"] != policy_version:
+                    raise InvalidTransition("Policy version changed; re-evaluation is required.")
                 if not row["policy_decision_id"] or not expiry_value:
                     raise InvalidTransition("Job has no bound policy decision.")
                 expiry = datetime.fromisoformat(expiry_value)
