@@ -180,7 +180,8 @@ score rather than increasing it.
 ### Faraday vulnerability importer
 - Read-only API clients are also available: DefectDojo uses its API v2 token
   and follows only same-origin findings pagination; Faraday reads a workspace's
-  API v3 vulnerability endpoint using a caller-supplied session cookie.
+  API v3 vulnerability endpoint using a caller-supplied session cookie or API
+  token (token auth is supported by Faraday v3.9+).
 - Clients use TLS verification defaults, reject unencrypted non-loopback HTTP,
   block redirects, bound response sizes/timeouts/page counts, and perform GET
   requests only. They do not create/update/delete findings or auto-remediate.
@@ -308,6 +309,7 @@ multi-user case-management service.
 - OWASP Threat Dragon v1/v2 model format and schemas: https://www.threatdragon.com/docs/development/schema.html
 - DefectDojo API v2 findings and import/export API: https://docs.defectdojo.com/en/api/api-v2-docs/
 - Faraday Server API v3 vulnerability endpoint and cookie authentication: https://docs.faradaysec.com/API-Server/
+- Faraday API token authentication (v3.9+): https://docs.faradaysec.com/API-Token/
 - Tetragon JSON event examples: https://github.com/cilium/tetragon/blob/main/testdata/events.json
 - Tetragon event envelope and supported event types: https://github.com/cilium/tetragon/blob/main/api/v1/tetragon/events.proto
 
