@@ -65,6 +65,7 @@ from nexusai.intelligence.relationships import (
 )
 from nexusai.intelligence.scoutsuite import parse_scoutsuite_report
 from nexusai.intelligence.store import FindingRecord, SQLiteFindingStore
+from nexusai.intelligence.tetragon import parse_tetragon_event, parse_tetragon_jsonl
 from nexusai.intelligence.threat_dragon import ThreatDragonThreat, parse_threat_dragon_json
 
 __all__ = [
