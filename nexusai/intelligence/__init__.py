@@ -10,6 +10,12 @@ from nexusai.intelligence.correlation import (
     assess_risk,
     correlate_observations,
 )
+from nexusai.intelligence.domain_signals import (
+    DomainSignal,
+    SecurityDomain,
+    SignalKind,
+    validate_domain_signal_batch,
+)
 from nexusai.intelligence.relationships import (
     AssetRelationship,
     RelationshipPath,
@@ -18,14 +24,18 @@ from nexusai.intelligence.relationships import (
 
 __all__ = [
     "AssetRelationship",
-    "RelationshipPath",
-    "enumerate_explicit_paths",
     "CorrelationGroup",
+    "DomainSignal",
+    "RelationshipPath",
     "RiskAssessment",
     "RiskInput",
+    "SecurityDomain",
     "SecurityObservation",
     "SignalConfidence",
+    "SignalKind",
     "SignalSeverity",
     "assess_risk",
     "correlate_observations",
+    "enumerate_explicit_paths",
+    "validate_domain_signal_batch",
 ]
