@@ -340,6 +340,29 @@ multi-user case-management service.
 - Replay immutable ordered event batches, rejecting stale states, invalid transitions, duplicate event IDs, cross-finding events, and out-of-order timestamps.
 - This is a pure validation/replay primitive, not persistent storage, an approval system, or a remediation executor.
 
+## Resource bounds
+
+The graph and correlation APIs enforce resource ceilings independently of
+their output limits:
+
+- Relationship ingestion accepts at most 10,000 edges and 10,000 start/target
+  asset identifiers per analysis.
+- Each relationship carries 1–64 bounded evidence references. Observation IDs
+  and asset identifiers have explicit length and control-character checks.
+- Relationship traversal stops after 100,000 DFS expansions by default, even
+  when no target path is found; path depth and returned path count remain
+  separately bounded.
+- Attack-path analysis bounds its relationship and provenance-map sizes before
+  materializing or validating those collections.
+- Cross-domain correlation accepts at most 100,000 observations, with at most
+  64 evidence references per observation. Domain-signal batches remain bounded
+  separately, and evidence/attribute text rejects control characters.
+- Risk calibration accepts at most 100,000 cases and applies that limit while
+  consuming iterable inputs, not only after materialization.
+
+These are defensive API ceilings, not claims about maximum production graph
+size. Large exports should be partitioned into independently reviewed batches.
+
 ### Format references
 - Zeek `conn.log`: https://docs.zeek.org/en/current/reference/logs/conn.html
 - TShark field output: https://www.wireshark.org/docs/man-pages/tshark.html
