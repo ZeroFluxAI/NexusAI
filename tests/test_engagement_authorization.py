@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 
-from nexusai.core.models import CapabilityDescriptor, ResourceBudget, RiskLevel, ScopeRule
+from nexusai.core.models import CapabilityDescriptor, JobStatus, ResourceBudget, RiskLevel, ScopeRule
 from nexusai.engagements import (
     AuthenticatedPrincipal, EngagementAccessDenied, EngagementConflict,
     EngagementAuthorizationService, EngagementStore,
@@ -247,3 +247,63 @@ def test_engagement_service_rejects_malformed_trusted_issuer_url(tmp_path):
         )
     jobs.close()
     store.close()
+
+
+
+def test_engagement_service_crud_and_membership_listing_are_authorized(tmp_path):
+    _, _, _, service, _ = setup_services(tmp_path)
+    owner = principal("owner-1")
+    created = service.create_engagement(
+        owner, name="Created through service",
+        scope=(ScopeRule("placeholder-id", "allow-web", "allow", "example.org", ("scan",)),),
+    )
+    assert created.owner == "owner-1"
+    assert created.status == "draft"
+    assert created.engagement_id
+    assert created in service.list_engagements(owner)
+    assert service.get_engagement(owner, created.engagement_id) == created
+    assert service.get_scope_rules(owner, created.engagement_id)[0].engagement_id == created.engagement_id
+
+    service.add_member(
+        owner, created.engagement_id, subject="viewer-1", role="viewer"
+    )
+    viewer = principal("viewer-1")
+    assert service.get_engagement(viewer, created.engagement_id) == created
+    assert created in service.list_engagements(viewer)
+    with pytest.raises(EngagementAccessDenied, match="Only engagement owners and admins"):
+        service.list_members(viewer, created.engagement_id)
+
+    members = service.list_members(owner, created.engagement_id)
+    assert {member.subject for member in members} == {"owner-1", "viewer-1"}
+    service.replace_scope(
+        owner, created.engagement_id,
+        scope=(ScopeRule(created.engagement_id, "deny-web", "deny", "example.org", ("scan",)),),
+    )
+    assert service.get_scope_rules(owner, created.engagement_id)[0].effect == "deny"
+    active = service.set_engagement_status(owner, created.engagement_id, status="active")
+    assert active.status == "active"
+    service.remove_member(owner, created.engagement_id, subject="viewer-1")
+    with pytest.raises(EngagementAccessDenied):
+        service.get_engagement(viewer, created.engagement_id)
+
+
+def test_engagement_service_scoped_job_listing_cancellation_and_forgery_rejection(tmp_path):
+    _, _, _, service, engagement_id = setup_services(tmp_path)
+    owner = principal("owner-1")
+    operator = principal("operator-1")
+    submission = service.submit(owner, make_request(engagement_id))
+    job_id = submission.job.job_id
+    listed = service.list_jobs(owner, engagement_id)
+    assert any(job.job_id == job_id for job in listed)
+
+    forged = AuthenticatedPrincipal(
+        subject="owner-1", issuer="https://identity.example.test",
+        authentication_context="mfa", authenticated=True,
+    )
+    with pytest.raises(EngagementAccessDenied, match="verified authenticated principal"):
+        service.get_job(forged, job_id)
+    assert service.get_job(owner, job_id).job_id == job_id
+
+    cancelled = service.cancel_job(operator, job_id)
+    assert cancelled.status == JobStatus.CANCELLED
+    assert service.get_job(owner, job_id).status == JobStatus.CANCELLED
