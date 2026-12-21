@@ -1,0 +1,17 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/finding-transition-event.schema.json",
+  "title":"NexusAI Finding Transition Event","type":"object","additionalProperties":false,
+  "required":["event_id","finding_id","from_status","to_status","actor","occurred_at","reason_digest","validation_digest","event_digest"],
+  "properties":{
+    "event_id":{"type":"string","format":"uuid"},
+    "finding_id":{"type":"string","format":"uuid"},
+    "from_status":{"enum":["candidate","observed","validated","rejected"]},
+    "to_status":{"enum":["candidate","observed","validated","rejected"]},
+    "actor":{"type":"string","minLength":1,"maxLength":128},
+    "occurred_at":{"type":"string","format":"date-time"},
+    "reason_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "validation_digest":{"type":["string","null"],"pattern":"^[a-f0-9]{64}$"},
+    "event_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+  }
+}
