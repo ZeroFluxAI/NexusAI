@@ -153,7 +153,10 @@ class OIDCAuthenticator:
             if not isinstance(nonce, str) or not hmac.compare_digest(nonce, expected_nonce):
                 raise OIDCAuthenticationError("OIDC nonce verification failed.")
             subject = claims.get("sub")
-            if not isinstance(subject, str) or not subject or len(subject) > 256:
+            if (
+                not isinstance(subject, str) or not subject or len(subject) > 128
+                or any(ord(char) < 33 for char in subject)
+            ):
                 raise OIDCAuthenticationError("OIDC subject is invalid.")
             issued_at, expires_at = claims.get("iat"), claims.get("exp")
             if (
