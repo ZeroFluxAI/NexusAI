@@ -47,9 +47,13 @@ See [Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
 ## Security boundary
 
 Active testing requires explicit authorized scope, policy approval, resource
-limits, and a trusted isolated worker supervisor. The repository currently
-defines supervisor contracts but does not ship a concrete production
-supervisor. Do not assess systems without explicit authorization.
+limits, and a trusted isolated worker supervisor. NexusAI includes a concrete
+rootless Podman supervisor for **offline-only workers**: it enforces
+`--network=none`, uses digest-pinned preloaded images, and applies restricted
+mounts, namespaces, capabilities, and resource ceilings. It does not provide
+network-enabled scanning. Live host/kernel/cgroup verification, deployment key
+vault integration, and real tool/image conformance remain release gates. Do
+not assess systems without explicit authorization.
 
 The four source repositories under `integrations/` are pinned references,
 not activated adapters. See their individual integration reviews.
