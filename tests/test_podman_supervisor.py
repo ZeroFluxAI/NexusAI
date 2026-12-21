@@ -87,8 +87,8 @@ def make_spec(*, network=None):
         capability_version="1",
         capability_id="bandit.scan",
         risk_level=RiskLevel.READ_ONLY,
-        executable="/usr/bin/bandit",
-        argv=("/usr/bin/bandit", "-r", "/workspace"),
+        executable="/usr/local/bin/bandit",
+        argv=("/usr/local/bin/bandit", "-r", "/workspace"),
         image_digest="sha256:" + "b" * 64,
         limits=WorkerLimits(30, 128 * 1024 * 1024, 500, 16, 1024 * 1024, 1024 * 1024),
         budget=ResourceBudget(30, 100, 1024 * 1024, 1),
@@ -189,7 +189,7 @@ def test_supervisor_collects_report_files_into_encrypted_output(tmp_path):
 
     supervisor, _ = make_supervisor(tmp_path)
     spec = make_spec()
-    spec = replace(spec, argv=("/usr/bin/bandit", "-r", "/workspace", "-o", "/output/report.json"))
+    spec = replace(spec, argv=("/usr/local/bin/bandit", "-r", "/workspace", "-o", "/output/report.json"))
     handle = supervisor.provision(spec)
     assert supervisor.start(handle, spec)
     result = supervisor.wait(handle, timeout_seconds=30, execution_guard=lambda: True)
