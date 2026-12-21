@@ -1,31 +1,58 @@
 # NexusAI Roadmap
 
-This roadmap distinguishes implemented contracts and metadata from operational
-integrations. A checked item means code or documentation exists; it does not
-mean a production supervisor, external binary, or deployment control exists.
+This roadmap distinguishes catalogue/report-import functionality from
+operational integrations. A checked item means code or documentation exists;
+it does not mean an external scanner, production supervisor, or deployment
+control has been installed or verified.
 
 ## Phase 1 — Core security-tool ecosystem
 
-### Foundation and adapter framework
-- [x] Curate a 27-tool inventory across network discovery, attack surface, DNS,
-      HTTP, crawling, TLS, web DAST, API testing, SAST, secrets, dependencies,
-      SBOM, and IaC.
-- [x] Add immutable metadata-only tool definitions and deterministic lookup/filtering.
-- [x] Preserve catalog_only state; unknown tools are not dynamically loaded.
-- [x] Define adapter lifecycle protocol and trusted-manifest execution boundary.
-- [x] Add strict bounded JSONL parsing.
-- [x] Normalize Nuclei JSONL and ProjectDiscovery httpx JSONL.
-- [x] Normalize SARIF 2.1.0, Gitleaks/Trivy/Bandit/OSV-Scanner/Checkov/Grype JSON, TruffleHog JSONL, and Nmap XML.
-- [x] Keep imported observations tool_reported and unvalidated.
-- [x] Add catalog and parser unit tests.
-- [x] Document tool coverage, integration status, and enablement gates.\n- [x] Add read-only CLI catalog inspection and offline report import/export (JSON and HTML).
-- [ ] Implement dedicated adapters for every catalog tool.
-- [ ] Complete source, licence, dependency, and configuration audits.
-- [ ] Deploy and validate a trusted isolated worker supervisor and egress enforcement.
-- [ ] Complete end-to-end scans in an explicitly authorized lab.
-- [x] Implement metadata CLI and offline JSON/HTML report import/export.\n- [ ] Implement engagement API, live dashboard, and scan orchestration UX.
+### Delivered foundation
+- [x] Curate a 27-tool catalogue across network discovery, attack surface,
+      DNS, HTTP, crawling, TLS, web DAST, API testing, SAST, secrets,
+      dependencies, SBOM, and IaC.
+- [x] Add immutable metadata-only tool definitions and deterministic
+      lookup/filtering; catalogue entries cannot self-enable.
+- [x] Define adapter lifecycle protocol and trusted-manifest/worker boundary.
+- [x] Add bounded parsers for selected native formats including Nuclei,
+      ProjectDiscovery httpx, SARIF 2.1.0, Gitleaks, Trivy, Bandit,
+      OSV-Scanner, Checkov, Grype, TruffleHog, and Nmap XML.
+- [x] Add conservative best-effort JSON, JSONL, text-line, SBOM JSON, and
+      hardened XML import paths for additional catalogue tools.
+- [x] Preserve all imported observations as tool_reported and unvalidated.
+- [x] Add parser, redaction, bounds, report-escaping, and dashboard tests.
+- [x] Add read-only CLI catalogue inspection and offline JSON/HTML reporting.
+- [x] Add a loopback-only catalogue/report-import dashboard with a
+      token-gated report-import API.
+- [x] Record preliminary root license-file observations and immutable blob
+      hashes for all 27 catalogue entries.
+- [x] Document explicit Phase 1 completion and release gates.
 
-### Tool coverage
+### Remaining mandatory work
+- [ ] Implement dedicated executable adapters for each approved tool and
+      supported pinned version; generic report import is not an adapter.
+- [ ] Complete line-level source, configuration, transitive dependency,
+      bundled asset, plugin, template, dataset, and supply-chain audits.
+- [ ] Resolve licensing questions and complete compliance review before
+      redistributing or bundling upstream software or content.
+- [ ] Pin reviewed tool versions and immutable artifact/image digests.
+- [ ] Deploy a concrete trusted isolated worker supervisor.
+- [ ] Enforce filesystem, privilege, CPU, memory, process, file-size, time,
+      output, aggregate concurrency, and network-egress controls at the
+      operating-system/network boundary.
+- [ ] Complete signed worker attestation, cancellation, orphan cleanup, and
+      restart-recovery tests.
+- [ ] Implement authenticated engagement CRUD, scope-rule persistence,
+      approval workflow, and job-control API.
+- [ ] Implement the full engagement dashboard, scan orchestration, progress,
+      cancellation, evidence, finding, and history views.
+- [ ] Complete adapter contract, integration, security, migration, and
+      end-to-end tests.
+- [ ] Complete explicitly authorized lab validation and performance profiling.
+- [ ] Complete installation/operations documentation and release-readiness
+      review.
+
+### Catalogue coverage (not installed or executed)
 - [x] Network discovery: Nmap, Naabu.
 - [x] Attack-surface discovery: Amass, Subfinder.
 - [x] HTTP/DNS/TLS discovery: httpx, dnsx, tlsx.
@@ -49,8 +76,10 @@ mean a production supervisor, external binary, or deployment control exists.
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
-- [ ] Cross-domain asset, dependency, cloud, identity, and vulnerability correlation.
-- [ ] Risk scoring based on exposure, asset criticality, confidence, and evidence quality.
+- [ ] Cross-domain asset, dependency, cloud, identity, and vulnerability
+      correlation.
+- [ ] Risk scoring based on exposure, asset criticality, confidence, and
+      evidence quality.
 - [ ] Remediation previews and vulnerability lifecycle tracking.
 
 ## Phase 3 — AI-assisted security operations
@@ -61,14 +90,16 @@ mean a production supervisor, external binary, or deployment control exists.
 - [ ] Workflow graph, scheduling, resumable jobs, authenticated worker recovery.
 - [ ] SIEM, threat-intelligence, incident, and case-management integrations.
 - [ ] AI application and model security assessment.
-- [ ] Dashboard, roles, notifications, API, and reporting.
+- [ ] Full dashboard, roles, notifications, API, and reporting.
 - [ ] Reproducible builds, SBOM, signed artifacts, and release review.
 
 ## Existing source repositories
 ARTEX, Pentest-AI, Deep Eye, and HexStrike AI remain pinned references under
-integrations/. They are not activated by this catalog. Each requires its
+integrations/. They are not activated by this catalogue. Each requires its
 documented source/security/licence gates. Pentest-AI's AUP has not been accepted.
 
 ## Validation status
-Tests are committed but have not been executed in this remote-only workflow.
-No operational tool integration or end-to-end scan is claimed complete.
+The existing Phase 1 CI passed for the earlier PR #6 code head. New parser and
+dashboard tests on PR #7 have not yet been observed passing in CI. The remote
+editing workflow has not executed the Python test suite locally. No external
+scanner has been launched, and no end-to-end scan is claimed complete.
