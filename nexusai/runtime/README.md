@@ -5,7 +5,7 @@ single job through a trusted, injected supervisor.
 
 ## Current components
 
-- `contracts.py`: immutable worker launch specification bound to the authorized capability risk and adapter/capability versions, resource limits,
+- `contracts.py`: immutable worker launch specification and bounded worker-result contract (see `nexusai/schemas/worker-result.schema.json`), bound to the authorized capability risk and adapter/capability versions, resource limits,
   filesystem mounts, resolved-IP egress policy, supervisor protocol,
   isolation attestation, and bounded result envelope.
 - `dispatch_gate.py`: fail-closed dormant provisioning, one-time challenge
@@ -75,8 +75,9 @@ is enabled by default.
 
 ## Evidence handoff
 
-A non-empty worker result must carry an opaque output reference and declared
-byte count. The supervisor's `read_output` method receives the authorized
+A non-empty worker result must conform to
+`nexusai/schemas/worker-result.schema.json` and carry an opaque output
+reference and declared byte count. The supervisor's `read_output` method receives the authorized
 maximum; the dispatcher independently checks the returned byte length before
 passing bytes to the injected EvidenceService. Captured reports are registered
 as `SCANNER_REPORT` evidence with `NOT_REVIEWED` redaction state, bound to the
