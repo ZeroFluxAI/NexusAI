@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Mapping
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from nexusai.core.models import RiskLevel, ScopeRule
 from nexusai.engagements.store import (
@@ -150,6 +151,13 @@ class EngagementAuthorizationService:
     ) -> EngagementRecord:
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
+        if not isinstance(scope, tuple) or not scope or any(
+            not isinstance(rule, ScopeRule) for rule in scope
+        ):
+            raise ValueError("scope must be a non-empty tuple of ScopeRule values.")
+        engagement_id = engagement_id or str(uuid4())
+        if any(rule.engagement_id != engagement_id for rule in scope):
+            scope = tuple(replace(rule, engagement_id=engagement_id) for rule in scope)
         return self._store.create(
             name=name, owner=principal.subject, scope=scope,
             engagement_id=engagement_id, status=status,
