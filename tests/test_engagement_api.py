@@ -91,6 +91,11 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert response.status == 200
         assert json.loads(response.read())["subject"] == "operator-1"
 
+        connection.request("GET", "/api/engagements", headers={"Cookie": cookie, "Host": "nexus.example"})
+        response = connection.getresponse()
+        assert response.status == 200
+        assert any(item["engagement_id"] == engagement_id for item in json.loads(response.read()))
+
         payload = {
             "engagement_id": engagement_id,
             "capability_id": "asset.inventory",
@@ -119,6 +124,22 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         job_id = result["job"]["job_id"]
         assert result["job"]["engagement_id"] == engagement_id
         assert "8.8.8.8" not in json.dumps(result)
+
+        connection.request(
+            "GET", f"/api/engagements/{engagement_id}/jobs",
+            headers={"Host": "nexus.example", "Cookie": cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert any(item["job_id"] == job_id for item in json.loads(response.read()))
+
+        connection.request(
+            "GET", f"/api/jobs/{job_id}/events",
+            headers={"Host": "nexus.example", "Cookie": cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert any(item["event_type"] == "job.created" for item in json.loads(response.read()))
 
         connection.request("GET", f"/api/jobs/{job_id}", headers={"Host": "nexus.example", "Cookie": cookie})
         response = connection.getresponse()
