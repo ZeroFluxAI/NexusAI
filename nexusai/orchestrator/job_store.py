@@ -338,9 +338,12 @@ class JobStore:
             or requested_by_role not in {"owner", "admin", "operator", "reviewer", "viewer"}
         ):
             raise ValueError("requested_by_role is not a supported engagement role.")
-        if scope_digest and (
-            not isinstance(scope_digest, str) or len(scope_digest) != 64
-            or any(char not in "0123456789abcdef" for char in scope_digest)
+        if (
+            not isinstance(scope_digest, str)
+            or (scope_digest and (
+                len(scope_digest) != 64
+                or any(char not in "0123456789abcdef" for char in scope_digest)
+            ))
         ):
             raise ValueError("scope_digest must be an empty value or a lowercase SHA-256 digest.")
         if request_ref is not None:
