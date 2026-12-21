@@ -16,6 +16,8 @@ from pathlib import Path
 from threading import RLock
 
 from nexusai.core.digests import sha256_digest
+from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
+from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.core.models import JobStatus, ResourceBudget, RiskLevel
 from nexusai.orchestrator.state_machine import InvalidTransition, validate_transition
 from nexusai.policy.engine import PolicyDecision
@@ -81,17 +83,19 @@ _TERMINAL = {
 class JobStore:
     """Thread-safe SQLite job store with transactional status audit events."""
 
-    def __init__(self, database_path: str | Path) -> None:
+    def __init__(self, database_path: str | Path, *, encryption_key: bytes | None = None) -> None:
         path = str(database_path)
         if not path:
             raise ValueError("database_path must not be empty.")
         if path != ":memory:":
-            path = str(Path(path).expanduser())
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(
-            path, timeout=5.0, isolation_level=None, check_same_thread=False
+            expanded = Path(path).expanduser()
+            expanded.parent.mkdir(parents=True, exist_ok=True)
+            path = prepare_private_sqlite_path(expanded)
+        self._database_path = path
+        self._encryption_key = encryption_key
+        self._connection = connect_database(
+            path, timeout=5.0, encryption_key=encryption_key, check_same_thread=False
         )
-        self._connection.row_factory = sqlite3.Row
         self._lock = RLock()
         with self._lock:
             self._connection.execute("PRAGMA foreign_keys = ON")
