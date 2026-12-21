@@ -346,6 +346,23 @@ class EngagementStore:
             "engagement_id","name","owner","status","policy_profile","approval_policy","created_at","updated_at"
         )))
 
+    def active_membership_matches(
+        self, engagement_id: str, subject: str, expected_role: str,
+    ) -> bool:
+        """One-query execution guard for current engagement state and RBAC role."""
+        engagement_id = self._validate_uuid(engagement_id, "engagement_id")
+        subject = self._subject(subject)
+        if expected_role not in {"owner", "admin", "operator", "reviewer", "viewer"}:
+            return False
+        with self._lock:
+            row = self._db.execute(
+                """SELECT e.status,m.role FROM engagements e
+                   JOIN memberships m ON m.engagement_id=e.engagement_id
+                   WHERE e.engagement_id=? AND m.subject=?""",
+                (engagement_id, subject),
+            ).fetchone()
+        return row is not None and row["status"] == "active" and row["role"] == expected_role
+
     def membership(self, engagement_id: str, subject: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
         return self._member(engagement_id, self._subject(subject))
