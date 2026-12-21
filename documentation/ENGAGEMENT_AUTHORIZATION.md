@@ -30,7 +30,10 @@ nonce, optional ACR and required AMR. It rejects unknown/duplicate JWKS key IDs,
 remote key URLs and unsupported JWT headers. It returns a principal containing
 only subject, issuer and authentication context; email and group claims are not
 copied. Install with the auth extra. The deployment must provide a TLS-verified
-JWKS callback and handle JWKS refresh. OIDCAuthorizationFlow adds a process-local
+JWKS callback and handle JWKS refresh. The bundled token-exchange client supports
+public PKCE clients and confidential clients using HTTP Basic client authentication;
+confidential-client secrets must be retrieved from the deployment vault and are
+never placed in the token request body. OIDCAuthorizationFlow adds a process-local
 PKCE S256 authorization-code transaction coordinator: it creates state and nonce,
 pins the exact HTTPS redirect URI, expires and consumes state once, and delegates
 token exchange to a deployment-supplied callback. That callback must use TLS
