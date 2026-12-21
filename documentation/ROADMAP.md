@@ -29,21 +29,16 @@ control has been installed or verified.
 - [x] Document explicit Phase 1 completion and release gates.
 
 ### Remaining mandatory work
-- [ ] Implement dedicated executable adapters for each approved tool and
-      supported pinned version; generic report import is not an adapter.
+- [x] Implement 27 dedicated shell-free executable command builders with strict input contracts; exact upstream binary/version conformance remains open.
 - [ ] Complete line-level source, configuration, transitive dependency,
       bundled asset, plugin, template, dataset, and supply-chain audits.
 - [ ] Resolve licensing questions and complete compliance review before
       redistributing or bundling upstream software or content.
 - [ ] Pin reviewed tool versions and immutable artifact/image digests.
-- [ ] Deploy a concrete trusted isolated worker supervisor.
-- [ ] Enforce filesystem, privilege, CPU, memory, process, file-size, time,
-      output, aggregate concurrency, and network-egress controls at the
-      operating-system/network boundary.
-- [ ] Complete signed worker attestation, cancellation, orphan cleanup, and
-      restart-recovery tests.
-- [ ] Implement authenticated engagement CRUD, scope-rule persistence,
-      approval workflow, and job-control API.
+- [x] Implement a concrete rootless Podman supervisor for offline-only workers; deployment-host verification remains open.
+- [x] Enforce filesystem, privilege, CPU, memory, process, file-size, time, output and per-supervisor concurrency limits in the rootless Podman backend.\n- [ ] Implement host-enforced IP/port egress allowlisting; the current supervisor intentionally denies all network access.
+- [x] Implement signed worker attestation, cancellation, orphan cleanup and conservative restart-recovery contracts with mocked supervisor tests.\n- [ ] Complete live Podman crash/restart and host-level isolation tests.
+- [x] Implement persistent engagement membership/RBAC, scope rules, independent approvals, request binding, OIDC ID-token verification and durable job orchestration services.\n- [ ] Implement authenticated HTTP authorization-code/session middleware, engagement CRUD and job-control API.
 - [ ] Implement the full engagement dashboard, scan orchestration, progress,
       cancellation, evidence, finding, and history views.
 - [ ] Complete adapter contract, integration, security, migration, and
@@ -117,10 +112,10 @@ control has been installed or verified.
 - [x] Optional SQLCipher encryption for finding, evidence, job, engagement and worker-inventory metadata; encrypted backup/restore, plaintext migration and key rotation.
 - [ ] Wire deployment-owned key vaults, test recovery/rotation drills, enforce production environment settings, and independently verify OS ACLs.
 - [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
-- [x] Persistent engagement RBAC, scope updates, two-person approvals and service-layer request binding.
+- [x] Persistent engagement RBAC, scope updates, two-person approvals, verifier-issued principal proof and service-layer request binding.
 - [ ] Authenticated HTTP/OIDC/SAML APIs, dashboard integration, remediation previews and deployment-grade operations.
 - [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).
-- [x] Native Okta System Log JSONL, Microsoft Entra sign-in CSV and Entra directory audit JSON importers with PII minimization.
+- [x] Native Okta System Log JSONL, Microsoft Entra sign-in CSV and directory-audit JSON, Windows Security-Auditing XML and AWS CloudTrail IAM/STS JSON importers with PII minimization.
 - [ ] Add further provider formats, broader upstream compatibility fixtures, and authorized lab validation.
 
 See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
@@ -135,7 +130,7 @@ See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 - [x] Strict OIDC ID-token verification module with pinned issuer, audience, nonce, signature, time and authentication-context checks.
 - [ ] Live OIDC authorization-code/session middleware, JWKS rotation tests, SAML if required, and authenticated HTTP API/dashboard integration.
 - [x] SQLCipher support for persistent metadata stores, encrypted backup/restore, plaintext migration and key rotation; deployment vault and recovery drills remain open.
-- [x] Okta, Microsoft Entra and Windows Security-Auditing native export importers; no live tenant/domain connection or directory collection has been performed.
+- [x] Okta, Microsoft Entra, Windows Security-Auditing and AWS CloudTrail native export importers; no live tenant/domain/cloud connection or directory collection has been performed.
 ## Phase 3 — AI-assisted security operations
 - [ ] Local Ollama and optional compatible remote providers.
 - [ ] Model capability detection, routing, and safe fallback.
