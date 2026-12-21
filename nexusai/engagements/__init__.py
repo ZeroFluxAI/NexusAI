@@ -1,6 +1,7 @@
 """Engagement authorization and durable two-person approvals."""
 
-from .service import AuthenticatedPrincipal, AuthorizedRequest, EngagementAuthorizationService\nfrom .oidc import OIDCAuthenticationError, OIDCAuthenticator
+from .service import AuthenticatedPrincipal, AuthorizedRequest, EngagementAuthorizationService
+from .oidc import OIDCAuthenticationError, OIDCAuthenticator
 from .store import (
     ApprovalRequest,
     EngagementAccessDenied,
