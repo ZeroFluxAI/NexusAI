@@ -31,8 +31,11 @@ class CallbackKeyProvider:
         self._callback = callback
 
     def get_key(self, key_id: str) -> bytes:
-        if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
-            raise ValueError("key_id must be a bounded non-empty string.")
+        if (
+            not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128
+            or any(ord(char) < 33 or ord(char) == 127 for char in key_id)
+        ):
+            raise ValueError("key_id must be a bounded non-empty string without control characters.")
         key = self._callback(key_id)
         if not isinstance(key, bytes) or len(key) != 32:
             raise EncryptedDatabaseError("Key provider did not return exactly 32 bytes.")
@@ -155,6 +158,11 @@ def connect_database_with_provider(
     getter = getattr(key_provider, "get_key", None)
     if not callable(getter):
         raise TypeError("key_provider must implement get_key(key_id).")
+    if (
+        not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128
+        or any(ord(char) < 33 or ord(char) == 127 for char in key_id)
+    ):
+        raise ValueError("key_id must be a bounded non-empty string without control characters.")
     try:
         key = getter(key_id)
         key = _validate_key(key)
