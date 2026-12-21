@@ -293,6 +293,9 @@ def test_engagement_service_scoped_job_listing_cancellation_and_forgery_rejectio
     operator = principal("operator-1")
     submission = service.submit(owner, make_request(engagement_id))
     job_id = submission.job.job_id
+    job_repr = repr(submission.job)
+    assert "owner-1" not in job_repr
+    assert engagement_id not in job_repr
     listed = service.list_jobs(owner, engagement_id)
     assert any(job.job_id == job_id for job in listed)
 
