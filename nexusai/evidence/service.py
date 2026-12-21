@@ -155,13 +155,13 @@ class EvidenceCatalog:
             raise ValueError("Redacted evidence must have exactly one parent reference.")
         if ref.parent_evidence_id is not None and str(uuid.UUID(ref.parent_evidence_id)) != ref.parent_evidence_id:
             raise ValueError("parent_evidence_id must be a canonical UUID.")
-        if len(ref.sha256) != 64:
+        if not isinstance(ref.sha256, str) or len(ref.sha256) != 64:
             raise ValueError("Evidence SHA-256 digest is malformed.")
         try:
             int(ref.sha256, 16)
         except ValueError as exc:
             raise ValueError("Evidence SHA-256 digest is malformed.") from exc
-        if ref.size_bytes < 0 or not isinstance(ref.storage_ref, str) or not ref.storage_ref.strip():
+        if type(ref.size_bytes) is not int or ref.size_bytes < 0 or not isinstance(ref.storage_ref, str) or not ref.storage_ref.strip():
             raise ValueError("Evidence size and storage reference are invalid.")
         if (
             ref.storage_ref in {".", ".."}
