@@ -200,3 +200,35 @@ def test_key_rotation_refuses_database_with_other_open_connections(tmp_path):
     reopened = connect_database(source, encryption_key=old_key)
     assert reopened.execute("SELECT value FROM active_data").fetchone()[0] == "still-open"
     reopened.close()
+
+
+def test_vault_backed_key_lifecycle_backup_restore_and_rotation(tmp_path):
+    from nexusai.core.key_management import DatabaseKeyLifecycle
+
+    keys = {"v1": b"1" * 32, "v2": b"2" * 32}
+    lifecycle = DatabaseKeyLifecycle(CallbackKeyProvider(lambda key_id: keys[key_id]))
+    source = tmp_path / "vault-source.db"
+    backup = tmp_path / "vault-backup.db"
+    restored = tmp_path / "vault-restored.db"
+    db = connect_database(source, encryption_key=keys["v1"])
+    db.execute("CREATE TABLE secrets(value TEXT)")
+    db.execute("INSERT INTO secrets VALUES('vault-private')")
+    db.close()
+
+    lifecycle.backup(source, backup, key_id="v1")
+    lifecycle.restore(
+        backup, restored, backup_key_id="v1", destination_key_id="v2",
+    )
+    restored_db = connect_database(restored, encryption_key=keys["v2"])
+    assert restored_db.execute("SELECT value FROM secrets").fetchone()[0] == "vault-private"
+    restored_db.close()
+
+    lifecycle.rotate(
+        source, old_key_id="v1", new_key_id="v2",
+        encrypted_backup_path=tmp_path / "pre-rotation.db",
+    )
+    rotated = connect_database(source, encryption_key=keys["v2"])
+    assert rotated.execute("SELECT value FROM secrets").fetchone()[0] == "vault-private"
+    rotated.close()
+    with pytest.raises(EncryptedDatabaseError):
+        connect_database(source, encryption_key=keys["v1"])
