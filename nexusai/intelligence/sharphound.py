@@ -159,7 +159,6 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
             attributes=(("object_identifier", node_id), ("object_type", node_type)),
         ))
 
-    edge_counter = 0
     for owner_id, item in object_records:
         owner_asset = nodes[owner_id][0]
         # Group membership: member -> group, represented as MemberOf.
@@ -181,7 +180,6 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                 )
                 if nodes[member_id][1].casefold() != member_type.casefold():
                     raise ValueError("SharpHound group member type does not match its declared object.")
-                edge_counter += 1
                 edge_hash = hashlib.sha256(
                     f"{report_digest}:member:{owner_id}:{member_id}:{member_index}".encode()
                 ).hexdigest()
