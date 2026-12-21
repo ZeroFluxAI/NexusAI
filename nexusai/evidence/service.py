@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
 from threading import RLock
-from typing import Protocol
+from typing import Callable, Protocol
 
 
 class EvidenceKind(StrEnum):
@@ -138,6 +138,20 @@ class EvidenceCatalog:
         )
 
     def register(self, ref: EvidenceRef) -> EvidenceRef:
+        if str(uuid.UUID(ref.evidence_id)) != ref.evidence_id:
+            raise ValueError("evidence_id must be a canonical UUID.")
+        if str(uuid.UUID(ref.engagement_id)) != ref.engagement_id:
+            raise ValueError("engagement_id must be a canonical UUID.")
+        if str(uuid.UUID(ref.source_job_id)) != ref.source_job_id:
+            raise ValueError("source_job_id must be a canonical UUID.")
+        if len(ref.sha256) != 64:
+            raise ValueError("Evidence SHA-256 digest is malformed.")
+        try:
+            int(ref.sha256, 16)
+        except ValueError as exc:
+            raise ValueError("Evidence SHA-256 digest is malformed.") from exc
+        if ref.size_bytes < 0 or not ref.storage_ref.strip():
+            raise ValueError("Evidence size and storage reference are invalid.")
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
@@ -166,6 +180,11 @@ class EvidenceCatalog:
             except Exception:
                 self._db.execute("ROLLBACK")
                 raise
+
+    def _rollback_uncommitted(self, evidence_id: str) -> None:
+        """Remove metadata only when capture failed before it was returned."""
+        with self._lock:
+            self._db.execute("DELETE FROM evidence WHERE evidence_id=?", (evidence_id,))
 
     def get(self, evidence_id: str) -> EvidenceRef:
         evidence_id = str(uuid.UUID(evidence_id))
@@ -205,14 +224,18 @@ class EvidenceService:
         catalog: EvidenceCatalog,
         blob_store: BlobStore,
         *,
+        audit_recorder: Callable[[str, str, str, str], object],
         max_bytes: int = 10_485_760,
     ) -> None:
-        if not callable(getattr(blob_store, "put", None)) or not callable(getattr(blob_store, "get", None)):
-            raise TypeError("blob_store must implement put() and get().")
+        if not all(callable(getattr(blob_store, method, None)) for method in ("put", "get", "delete")):
+            raise TypeError("blob_store must implement put(), get(), and delete().")
+        if not callable(audit_recorder):
+            raise TypeError("audit_recorder must be callable.")
         if type(max_bytes) is not int or not 1 <= max_bytes <= 1_073_741_824:
             raise ValueError("max_bytes must be between 1 and 1 GiB.")
         self._catalog = catalog
         self._blobs = blob_store
+        self._audit_recorder = audit_recorder
         self._max_bytes = max_bytes
 
     @staticmethod
@@ -288,7 +311,15 @@ class EvidenceService:
             parent_evidence_id=parent_evidence_id,
         )
         try:
-            return self._catalog.register(ref)
+            registered = self._catalog.register(ref)
+            try:
+                self._audit_recorder(
+                    engagement_id, created_by, "evidence.captured", digest
+                )
+            except Exception:
+                self._catalog._rollback_uncommitted(evidence_id)
+                raise
+            return registered
         except Exception:
             try:
                 self._blobs.delete(storage_ref)
@@ -296,7 +327,15 @@ class EvidenceService:
                 pass
             raise
 
-    def read(self, evidence_id: str, *, allow_unreviewed: bool = False) -> bytes:
+    def read(
+        self,
+        evidence_id: str,
+        *,
+        actor: str,
+        allow_unreviewed: bool = False,
+    ) -> bytes:
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required for evidence access.")
         ref = self._catalog.get(evidence_id)
         if ref.redaction_state == RedactionState.NOT_REVIEWED and not allow_unreviewed:
             raise EvidenceAccessDenied("Evidence must be reviewed before normal retrieval.")
@@ -305,4 +344,10 @@ class EvidenceService:
             raise EvidenceIntegrityError("Blob backend returned a non-bytes value.")
         if len(content) != ref.size_bytes or hashlib.sha256(content).hexdigest() != ref.sha256:
             raise EvidenceIntegrityError("Evidence content does not match its immutable digest and size.")
+        try:
+            self._audit_recorder(
+                ref.engagement_id, actor, "evidence.read", ref.sha256
+            )
+        except Exception as exc:
+            raise EvidenceAccessDenied("Evidence access audit is unavailable.") from exc
         return content
