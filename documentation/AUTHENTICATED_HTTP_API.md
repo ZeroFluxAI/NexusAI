@@ -140,8 +140,17 @@ The job submission endpoint accepts only a capability already present in the
 administrator-controlled registry. The authorization service derives the
 actor and role from the verified principal and persistent membership, then
 applies scope, capability allowlists, approval rules and policy audit before
-creating a job. No endpoint accepts an executable path, raw argv, shell
-command, container image, network policy or worker manifest from the client.
+creating a job. Configure JobCoordinator with an EncryptedJobRequestStore and
+an independent AES-256-GCM key before enabling this route. The canonical
+PolicyRequest payload (including targets, operations and parameters) is stored
+only as an encrypted blob; the SQLCipher job row retains its digest and opaque
+blob reference. The API never returns that reference. WorkerAdapterProfile
+must provide administrator-owned target and operation extractors; the
+adapter factory loads the immutable payload from the encrypted store, verifies
+its digest against the durable job, and rejects argv targets/operations not
+covered by the original policy request. No endpoint accepts an executable
+path, raw argv, shell command, container image, network policy or worker
+manifest from the client.
 
 ## Key lifecycle, backup and rotation
 
