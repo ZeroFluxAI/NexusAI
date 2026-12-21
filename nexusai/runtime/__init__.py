@@ -4,11 +4,12 @@ from nexusai.runtime.contracts import (
     WorkerLaunchSpec, WorkerLimits, WorkerResult, WorkerSupervisor,
 )
 from nexusai.runtime.dispatch_gate import (
-    DispatchAuthorization, VerifiedWorker, launch_verified_worker,
+    DispatchAuthorization, VerifiedWorker,
+    prepare_verified_worker, start_verified_worker,
 )
 __all__ = [
     "DispatchAuthorization", "FilesystemMount", "IsolationAttestation",
     "NetworkEgressPolicy", "VerifiedWorker", "WorkerLaunchSpec",
     "WorkerLimits", "WorkerResult", "WorkerSupervisor",
-    "launch_verified_worker",
+    "prepare_verified_worker", "start_verified_worker",
 ]
