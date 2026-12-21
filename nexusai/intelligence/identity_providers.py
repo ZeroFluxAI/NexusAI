@@ -156,9 +156,25 @@ def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
     reader = csv.DictReader(io.StringIO(payload, newline=""))
     if reader.fieldnames is None or len(reader.fieldnames) > 128:
         raise ValueError("Entra CSV must contain a bounded header.")
-    names = {name.strip().lower(): name for name in reader.fieldnames if name}
-    required = {"userid", "createddatetime", "appdisplayname", "status"}
-    if not required.issubset(names):
+    import re
+    headers = list(reader.fieldnames)
+    if any(not isinstance(name, str) or not name.strip() for name in headers):
+        raise ValueError("Entra CSV contains an empty column name.")
+    normalized = [re.sub(r"[^a-z0-9]", "", name.lower()) for name in headers]
+    if len(normalized) != len(set(normalized)):
+        raise ValueError("Entra CSV contains duplicate normalized column names.")
+    names = dict(zip(normalized, headers))
+    aliases = {
+        "userid": ("userid",),
+        "createddatetime": ("createddatetime", "dateutc", "date"),
+        "appdisplayname": ("appdisplayname", "application"),
+        "status": ("status",),
+        "appid": ("appid", "applicationid"),
+        "ipaddress": ("ipaddress",),
+    }
+    def column(name: str) -> str | None:
+        return next((names[key] for key in aliases[name] if key in names), None)
+    if any(column(key) is None for key in ("userid", "createddatetime", "appdisplayname", "status")):
         raise ValueError("Entra CSV is missing required sign-in columns.")
     signals: list[DomainSignal] = []
     seen: set[str] = set()
