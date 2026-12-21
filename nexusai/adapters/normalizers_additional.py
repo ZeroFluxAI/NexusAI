@@ -121,6 +121,21 @@ def normalize_generic_json(
                 break
         if records is None:
             records = [doc]
+        if tool_id == "owasp-zap" and len(records) == 1 and records[0] is doc:
+            nested = []
+            def collect_alerts(value: Any) -> None:
+                if isinstance(value, dict):
+                    if ("pluginid" in value or "alertRef" in value) and ("alert" in value or "riskcode" in value):
+                        nested.append(value)
+                        return
+                    for child in value.values():
+                        collect_alerts(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        collect_alerts(child)
+            collect_alerts(doc)
+            if nested:
+                records = nested
     else:
         raise OutputParseError(f"{tool_id} JSON root must be an object or array.")
     if len(records) > max_records:
@@ -234,11 +249,15 @@ def normalize_generic_xml(
     out = []
     for index, node in enumerate(records, 1):
         attrs = dict(node.attrib)
-        children = {
-            child.tag.rsplit("}", 1)[-1]: (child.text or "").strip()
-            for child in list(node)
-            if child.text and child.text.strip()
-        }
+        children = {}
+        for child in list(node):
+            name = child.tag.rsplit("}", 1)[-1]
+            if child.text and child.text.strip():
+                children[name] = child.text.strip()
+            for key, value in child.attrib.items():
+                children[f"{name}_{key}"] = value
+                if key in {"message", "name", "value"}:
+                    children.setdefault(key, value)
         data = {**attrs, **children}
         title = _pick(data, "alert", "name", "testcase", "testName", "id", "title")
         description = _pick(data, "desc", "description", "message", "failure", "error")
