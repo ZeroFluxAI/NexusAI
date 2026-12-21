@@ -159,6 +159,15 @@ def canonicalize_target(value: str) -> tuple[str, str]:
         return host, "hostname"
 
 
+METADATA_ADDRESSES = frozenset({
+    ipaddress.ip_address("169.254.169.254"),
+    ipaddress.ip_address("169.254.170.2"),
+    ipaddress.ip_address("100.100.100.200"),
+    ipaddress.ip_address("168.63.129.16"),
+    ipaddress.ip_address("fd00:ec2::254"),
+})
+
+
 def _network_for(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
     try:
         return ipaddress.ip_network(value, strict=True)
@@ -251,14 +260,7 @@ class PolicyEngine:
         return self._audit_recorder is not None
 
     def _is_explicitly_permitted(self, address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-        metadata_addresses = {
-            ipaddress.ip_address("169.254.169.254"),
-            ipaddress.ip_address("169.254.170.2"),
-            ipaddress.ip_address("100.100.100.200"),
-            ipaddress.ip_address("168.63.129.16"),
-            ipaddress.ip_address("fd00:ec2::254"),
-        }
-        if address in metadata_addresses or address.is_multicast or address.is_unspecified or address.is_reserved:
+        if address in METADATA_ADDRESSES or address.is_multicast or address.is_unspecified or address.is_reserved:
             return False
         return any(
             address.version == network.version and address in network
@@ -381,16 +383,25 @@ class PolicyEngine:
                             ip = ipaddress.ip_address(address)
                         except ValueError:
                             return deny("DNS_RETURNED_INVALID_ADDRESS", tuple(sorted(matched)))
+                        if ip in METADATA_ADDRESSES:
+                            return deny("CLOUD_METADATA_ADDRESS_BLOCKED", tuple(sorted(matched)))
                         if not ip.is_global and not self._is_explicitly_permitted(ip):
                             return deny("NON_GLOBAL_ADDRESS_BLOCKED", tuple(sorted(matched)))
                         resolved.add(ip.compressed)
                 elif kind == "ip":
                     ip = ipaddress.ip_address(target)
+                    if ip in METADATA_ADDRESSES:
+                        return deny("CLOUD_METADATA_ADDRESS_BLOCKED", tuple(sorted(matched)))
                     if not ip.is_global and not self._is_explicitly_permitted(ip):
                         return deny("NON_GLOBAL_ADDRESS_BLOCKED", tuple(sorted(matched)))
                     resolved.add(ip.compressed)
                 elif kind == "cidr":
                     network = ipaddress.ip_network(target, strict=True)
+                    if any(
+                        address.version == network.version and address in network
+                        for address in METADATA_ADDRESSES
+                    ):
+                        return deny("CLOUD_METADATA_NETWORK_BLOCKED", tuple(sorted(matched)))
                     if not network.is_global and not any(
                         network.version == allowed.version and network.subnet_of(allowed)
                         for allowed in self._permitted_non_global
