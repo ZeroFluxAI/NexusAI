@@ -197,7 +197,10 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         )
         response = connection.getresponse()
         assert response.status == 200
-        assert any(item["approval_id"] == approval_id for item in json.loads(response.read()))
+        approval_inbox = json.loads(response.read())
+        matching_approval = next(item for item in approval_inbox if item["approval_id"] == approval_id)
+        assert matching_approval["request_summary"]["targets"] == ["8.8.8.8"]
+        assert matching_approval["request_summary"]["parameters"]["ports"] == "443"
 
         decision_body = json.dumps({"approve": True, "reason": "Scope and owner verified"})
         connection.request(
