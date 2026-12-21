@@ -1,0 +1,72 @@
+# Isolated Worker Boundary
+
+Status: Proposed contract; no concrete worker launcher is included.
+
+## Purpose
+
+Third-party security tools must never execute inside the NexusAI API, CLI,
+or orchestration process. Each dispatched job belongs to one isolated worker
+created by a trusted deployment supervisor. This document defines the
+minimum boundary; it is not evidence that a deployment has implemented it.
+
+## Dispatch sequence
+
+1. The coordinator creates a job and obtains a fresh policy decision bound to
+   the exact request digest, engagement, capability, adapter version and budget.
+2. The runtime constructs an immutable WorkerLaunchSpec. The executable and
+   arguments are explicit; shell command strings are not accepted.
+3. The supervisor launches only a digest-pinned worker image and applies
+   filesystem, network, privilege, process and resource restrictions.
+4. The supervisor returns a signed, short-lived IsolationAttestation.
+5. The runtime verifies the signature against a trusted supervisor key and
+   checks the attested spec and image digests plus every mandatory control.
+6. Only after successful verification may the adapter receive bounded request
+   material. Any failure prevents dispatch and causes termination.
+7. The worker is monitored for cancellation, deadline, output and policy lease
+   expiry. The complete process tree is terminated on cancellation or a
+   failed guard.
+8. Output is size-limited and stored through the evidence service. The job
+   receives only an opaque evidence reference and bounded metadata.
+
+## Mandatory isolation controls
+
+- Separate worker process/container/VM from the control plane.
+- Network namespace or equivalent isolation; deny egress by default.
+- Explicit destination allowlist enforced outside the worker.
+- DNS answer validation, destination pinning and redirect revalidation.
+- Read-only root filesystem and explicit, minimal mounts.
+- No host Docker socket, host PID namespace, host network or unrestricted
+  host filesystem access.
+- Drop unnecessary Linux capabilities; block privilege escalation.
+- CPU, memory, process count, file size, wall-clock and output-byte limits.
+- Process-tree containment and confirmed termination.
+- Secrets supplied only through short-lived scoped handles; never logged,
+  placed in argv, or inherited from the host environment.
+- Immutable image reference pinned by digest, not a mutable tag.
+
+## Contract and trust rules
+
+Attestation boolean fields are claims, not proof. A trusted supervisor must
+cryptographically verify its signature, key identity, freshness and binding to
+the exact launch-spec and image digests. The supervisor must enforce controls
+at the operating-system or hypervisor boundary; a Python adapter or
+user-provided configuration flag cannot establish isolation.
+
+No attestation, expired attestation, signature failure, missing control,
+digest mismatch, or untrusted supervisor means no execution. The worker must
+be terminated if launch succeeded but attestation fails.
+
+## Explicitly out of scope
+
+- No Docker, Podman, Kubernetes, subprocess or remote-worker implementation.
+- No shell runner or generic command-execution API.
+- No automatic adapter activation.
+- No claim that a worker is secure merely because it returns an attestation.
+- No Pentest-AI activation until its AUP is explicitly accepted by the user and
+  the supervisor implementation passes security review.
+
+## Laptop deployment profile
+
+Support a single low-concurrency worker by default. Heavy container images and
+services remain opt-in. The supervisor must reject resource requests that
+exceed host policy rather than silently weakening limits.
