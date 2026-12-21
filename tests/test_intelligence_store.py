@@ -119,3 +119,16 @@ def test_create_requires_timezone_aware_timestamp(tmp_path: Path):
                 title="Naive timestamp", occurred_at="2026-01-01T00:00:00",
                 evidence_ids=("evidence:1",),
             )
+
+
+def test_append_evidence_is_idempotent_and_preserves_lifecycle_state(tmp_path: Path):
+    with SQLiteFindingStore(tmp_path / "evidence.sqlite") as store:
+        original = create(store)
+        assert store.get_finding_by_fingerprint(original.fingerprint) == original
+        updated = store.append_evidence("finding-1", ("report:second", "report:abc"))
+        assert updated.evidence_ids == ("report:abc", "report:second")
+        assert updated.status is FindingStatus.OBSERVED
+        repeated = store.append_evidence("finding-1", ("report:second",))
+        assert repeated.evidence_ids == updated.evidence_ids
+        with pytest.raises(ValueError, match="does not exist"):
+            store.append_evidence("missing", ("report:x",))
