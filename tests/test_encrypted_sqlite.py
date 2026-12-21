@@ -71,7 +71,7 @@ def test_plaintext_migration_keeps_source_and_creates_encrypted_copy(tmp_path):
 
     encrypt_plaintext_sqlite_database(source, target, encryption_key=b"E" * 32)
     assert source.read_bytes().startswith(b"SQLite format 3")
-    assert target.read_bytes()[:16] != b"SQLite format 3\\x00"
+    assert not target.read_bytes().startswith(b"SQLite format 3")
     assert b"legacy-sensitive-value" not in target.read_bytes()
     encrypted = connect_database(target, encryption_key=b"E" * 32)
     assert encrypted.execute("SELECT value FROM legacy").fetchone()[0] == "legacy-sensitive-value"
