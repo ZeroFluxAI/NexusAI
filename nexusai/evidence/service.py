@@ -272,6 +272,11 @@ class EvidenceService:
         self._job_engagement_lookup = job_engagement_lookup
         self._max_bytes = max_bytes
 
+    @property
+    def max_bytes(self) -> int:
+        """Maximum content size accepted by this evidence backend."""
+        return self._max_bytes
+
     @staticmethod
     def _uuid(value: str, field: str) -> str:
         try:
