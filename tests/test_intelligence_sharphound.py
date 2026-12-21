@@ -128,14 +128,13 @@ def test_imports_domain_trusts_with_correct_explicit_direction():
     }])
     signals = parse_sharphound_json((domain_a, domain_b))
     trusts = [x for x in signals if x.kind is SignalKind.IDENTITY_EDGE]
-    assert len(trusts) == 2
+    assert len(trusts) == 1  # Reciprocal collection records deduplicate to one directed edge.
     relations = [relationship_from_signal(x) for x in trusts]
     assert all(x.relationship_type == "Trusts" for x in relations)
     assert {
         (x.source_asset, x.target_asset) for x in relations
     } == {
         ("bloodhound:Domain:S-1-5-21-A", "bloodhound:Domain:S-1-5-21-B"),
-        ("bloodhound:Domain:S-1-5-21-B", "bloodhound:Domain:S-1-5-21-A"),
     }
     assert all(dict(signal.attributes)["sid_filtering_enabled"] == "true" for signal in trusts)
 
