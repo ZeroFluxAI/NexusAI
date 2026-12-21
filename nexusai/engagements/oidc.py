@@ -8,6 +8,7 @@ from __future__ import annotations
 import hmac
 from collections.abc import Callable, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 from nexusai.engagements.service import AuthenticatedPrincipal, _principal_from_verified_identity
 
@@ -35,8 +36,14 @@ class OIDCAuthenticator:
         for name, value in (("issuer", issuer), ("client_id", client_id)):
             if not isinstance(value, str) or not value or len(value) > 512 or value != value.strip():
                 raise ValueError(f"{name} must be a bounded non-empty string.")
-        if not issuer.startswith("https://"):
-            raise ValueError("OIDC issuer must use HTTPS.")
+        parsed_issuer = urlsplit(issuer)
+        if (
+            parsed_issuer.scheme != "https" or not parsed_issuer.hostname
+            or parsed_issuer.username is not None or parsed_issuer.password is not None
+            or parsed_issuer.query or parsed_issuer.fragment
+            or any(ord(char) < 33 for char in issuer)
+        ):
+            raise ValueError("OIDC issuer must be a valid HTTPS URL without credentials, query or fragment.")
         if not callable(jwks_provider):
             raise TypeError("jwks_provider must be callable.")
         if allowed_acr is not None and (
