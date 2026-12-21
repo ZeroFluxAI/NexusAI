@@ -372,7 +372,12 @@ class WorkerSupervisor(Protocol):
         timeout_seconds: int,
         execution_guard: Callable[[], bool],
     ) -> WorkerResult:
-        """Wait within the hard timeout, poll the guard, and stop on a failed guard."""
+        """Wait within the hard timeout and poll the guard.
+
+        Return only after the worker process tree has exited or its termination
+        has been confirmed. On timeout or guard denial, stop the complete
+        process tree before returning a timed_out/cancelled result.
+        """
 
     def read_output(
         self,
