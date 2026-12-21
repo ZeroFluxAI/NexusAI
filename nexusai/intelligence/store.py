@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
 from nexusai.core.sqlite_security import (
     backup_sqlite_connection,
     prepare_private_sqlite_path,
@@ -78,7 +79,7 @@ class SQLiteFindingStore:
 
     SCHEMA_VERSION = 2
 
-    def __init__(self, database: str | Path, *, timeout: float = 5.0) -> None:
+    def __init__(self, database: str | Path, *, timeout: float = 5.0, encryption_key: bytes | None = None) -> None:
         if not isinstance(database, (str, Path)) or not str(database).strip():
             raise ValueError("database must be a non-empty path.")
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0.1 <= timeout <= 60:
@@ -89,11 +90,11 @@ class SQLiteFindingStore:
         )
         self._database_path = database_path
         self._lock = threading.RLock()
-        self._connection = sqlite3.connect(
-            database_path, timeout=float(timeout), isolation_level=None,
+        self._encryption_key = encryption_key
+        self._connection = connect_database(
+            database_path, timeout=float(timeout), encryption_key=encryption_key,
             check_same_thread=False,
         )
-        self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA trusted_schema = OFF")
         self._connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
@@ -412,6 +413,10 @@ class SQLiteFindingStore:
     def backup_to(self, destination: str | Path) -> str:
         """Write an atomic, integrity-checked snapshot of this store."""
         with self._lock:
+            if self._encryption_key is not None:
+                return backup_encrypted_database(
+                    self._database_path, destination, source_key=self._encryption_key
+                )
             return backup_sqlite_connection(
                 self._connection, destination, source_path=self._database_path
             )
