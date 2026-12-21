@@ -32,7 +32,7 @@ class FakePodman:
                 "Config": {"Labels": labels, "User": "65532:65532", "Image": args[-2]},
                 "HostConfig": {
                     "NetworkMode": "none", "ReadonlyRootfs": True, "CapDrop": ["ALL"],
-                    "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=67108864,uid=65532,gid=65532", "/output": "rw,noexec,nosuid,nodev,size=1048576"},
+                    "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=67108864,uid=65532,gid=65532", "/output": "rw,noexec,nosuid,nodev,size=1048576,uid=65532,gid=65532"},
                     "PidMode": "private", "IpcMode": "private", "UTSMode": "private", "Privileged": False,
                     "Ulimits": [
                         {"Name": "fsize", "Soft": 1024 * 1024, "Hard": 1024 * 1024},
@@ -102,6 +102,7 @@ def make_supervisor(tmp_path: Path, *, rootless=True, database_key=None):
         tmp_path / "state.sqlite",
         supervisor_id="test-supervisor",
         signing_key=b"K" * 32,
+        output_key=b"O" * 32,
         database_key=database_key,
         podman_binary="/usr/bin/podman",
         run_factory=runner,
@@ -116,7 +117,7 @@ def test_supervisor_requires_rootless_podman(tmp_path):
     with pytest.raises(PodmanSupervisorError, match="rootless"):
         PodmanWorkerSupervisor(
             tmp_path / "state.sqlite", supervisor_id="test",
-            signing_key=b"K" * 32, podman_binary="/usr/bin/podman",
+            signing_key=b"K" * 32, output_key=b"O" * 32, podman_binary="/usr/bin/podman",
             run_factory=runner,
         )
 
