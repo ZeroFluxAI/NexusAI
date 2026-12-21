@@ -74,6 +74,10 @@ class NetworkEgressPolicy:
     destination_pinning_required: bool = True
 
     def __post_init__(self) -> None:
+        if not isinstance(self.allowed_destinations, tuple):
+            raise WorkerContractError("allowed_destinations must be an immutable tuple.")
+        if any(not isinstance(item, str) for item in self.allowed_destinations):
+            raise WorkerContractError("Egress destinations must be IP address literals.")
         if len(self.allowed_destinations) > 128 or len(set(self.allowed_destinations)) != len(self.allowed_destinations):
             raise WorkerContractError("Egress destinations must be unique and limited to 128.")
         for item in self.allowed_destinations:
@@ -132,7 +136,9 @@ class WorkerLaunchSpec:
         path = PurePosixPath(self.executable)
         if not self.executable.startswith("/") or ".." in path.parts or str(path) != self.executable:
             raise WorkerContractError("Executable must be an absolute normalized worker path.")
-        if not self.argv or self.argv[0] != self.executable or len(self.argv) > 256:
+        if not isinstance(self.limits, WorkerLimits) or not isinstance(self.network, NetworkEgressPolicy):
+            raise WorkerContractError("limits and network must use validated contract types.")
+        if not isinstance(self.argv, tuple) or not self.argv or self.argv[0] != self.executable or len(self.argv) > 256:
             raise WorkerContractError("argv must begin with the executable and contain at most 256 items.")
         if any(not isinstance(arg, str) or "\x00" in arg or len(arg) > 4096 for arg in self.argv):
             raise WorkerContractError("argv contains an invalid or oversized argument.")
@@ -140,6 +146,10 @@ class WorkerLaunchSpec:
             raise WorkerContractError("Worker timeout exceeds the approved job budget.")
         if self.limits.output_bytes > self.budget.max_output_bytes:
             raise WorkerContractError("Worker output limit exceeds the approved job budget.")
+        if not isinstance(self.mounts, tuple) or any(not isinstance(m, FilesystemMount) for m in self.mounts):
+            raise WorkerContractError("mounts must be an immutable tuple of FilesystemMount values.")
+        if not isinstance(self.environment_names, tuple):
+            raise WorkerContractError("environment_names must be an immutable tuple.")
         if len(self.mounts) > 32 or len({m.destination for m in self.mounts}) != len(self.mounts):
             raise WorkerContractError("Mount destinations must be unique and limited to 32.")
         if len(self.environment_names) > 64 or len(set(self.environment_names)) != len(self.environment_names):
@@ -263,8 +273,11 @@ class WorkerResult:
 class WorkerSupervisor(Protocol):
     """Trusted deployment boundary; implementations must enforce, not merely report."""
 
-    def launch(self, spec: WorkerLaunchSpec) -> str:
-        """Launch the exact pinned image and return an opaque worker handle."""
+    def provision(self, spec: WorkerLaunchSpec) -> str:
+        """Create a dormant sandbox from the pinned image; do not start its tool process."""
+
+    def start(self, worker_handle: str, spec: WorkerLaunchSpec) -> bool:
+        """Start the exact executable/argv only after the runtime verifies attestation."""
 
     def attest(self, worker_handle: str) -> IsolationAttestation:
         """Return a signed, short-lived attestation for the launched worker."""
