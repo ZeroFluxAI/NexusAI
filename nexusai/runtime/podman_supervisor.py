@@ -273,22 +273,41 @@ class PodmanWorkerSupervisor:
         ulimits = {item.get("Name"): item for item in (host.get("Ulimits") or []) if isinstance(item, dict)}
         fsize = ulimits.get("fsize", {})
         nofile = ulimits.get("nofile", {})
+        try:
+            tmp_output_size = next(
+                int(part.split("=", 1)[1])
+                for part in str(tmpfs["/output"]).split(",") if part.startswith("size=")
+            )
+            tmp_tmp_size = next(
+                int(part.split("=", 1)[1])
+                for part in str(tmpfs["/tmp"]).split(",") if part.startswith("size=")
+            )
+        except (KeyError, StopIteration, ValueError):
+            raise PodmanSupervisorError("Worker tmpfs size limits could not be verified.")
+        pids_limit = int(host.get("PidsLimit") or 0)
+        memory_limit = int(host.get("Memory") or 0)
+        memory_swap = int(host.get("MemorySwap") or 0)
+        cpu_limit = int(host.get("NanoCpus") or 0)
+        fsize_soft, fsize_hard = int(fsize.get("Soft") or 0), int(fsize.get("Hard") or 0)
+        nofile_soft, nofile_hard = int(nofile.get("Soft") or 0), int(nofile.get("Hard") or 0)
         if (
-            int(fsize.get("Soft") or 0) < spec.limits.file_size_bytes
-            or int(fsize.get("Hard") or 0) < spec.limits.file_size_bytes
-            or int(nofile.get("Soft") or 0) < 256
-            or int(nofile.get("Hard") or 0) < 256
+            not 0 < fsize_soft <= spec.limits.file_size_bytes
+            or not 0 < fsize_hard <= spec.limits.file_size_bytes
+            or not 0 < nofile_soft <= 256 or not 0 < nofile_hard <= 256
+            or not 0 < pids_limit <= spec.limits.process_count
+            or not 0 < memory_limit <= spec.limits.memory_bytes
+            or not 0 < memory_swap <= spec.limits.memory_bytes
+            or not 0 < cpu_limit <= spec.limits.cpu_millicores * 1_000_000
+            or tmp_output_size != spec.limits.output_bytes
+            or tmp_tmp_size != 67_108_864
             or host.get("NetworkMode") != "none"
             or host.get("ReadonlyRootfs") is not True
             or "ALL" not in cap_drop
             or not any("no-new-privileges" in str(item) for item in security)
-            or int(host.get("PidsLimit") or 0) < spec.limits.process_count
-            or int(host.get("Memory") or 0) < spec.limits.memory_bytes
-            or int(host.get("MemorySwap") or 0) < spec.limits.memory_bytes
-            or int(host.get("NanoCpus") or 0) < spec.limits.cpu_millicores * 1_000_000
             or str(config.get("User", "")) not in {"65532:65532", "65532"}
             or host.get("PidMode") == "host" or host.get("IpcMode") == "host"
             or host.get("UTSMode") == "host" or host.get("Privileged") is True
+            or (host.get("Devices") or [])
             or any("unconfined" in str(item).lower() for item in security)
         ):
             raise PodmanSupervisorError("Podman did not enforce every required isolation/resource control.")
