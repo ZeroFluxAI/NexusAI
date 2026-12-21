@@ -1,4 +1,5 @@
 import json
+from email.message import Message
 from unittest.mock import patch
 
 import pytest
@@ -10,8 +11,10 @@ from nexusai.intelligence.api_clients import (
 
 class FakeResponse:
     def __init__(self, payload):
-        self.payload = json.dumps(payload).encode()
+        self.payload = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         self.status = 200
+        self.headers = Message()
+        self.headers["Content-Type"] = "application/json"
 
     def __enter__(self):
         return self
@@ -99,3 +102,27 @@ def test_faraday_cookie_and_pagination_bounds_are_validated():
         FaradayReadOnlyClient("https://faraday.example", "lab", "a=b; c=d")
     with pytest.raises(ValueError, match="max_pages"):
         DefectDojoReadOnlyClient("https://dojo.example", "token").fetch_findings(max_pages=0)
+
+
+def test_api_client_rejects_duplicate_json_keys_and_non_json_content_type():
+    requests = []
+    duplicate = b'{"results":[],"results":[{"id":1}],"next":null}'
+    fake = FakeOpener([FakeResponse(duplicate)], requests)
+    with patch("nexusai.intelligence.api_clients.build_opener", return_value=fake):
+        client = DefectDojoReadOnlyClient("https://dojo.example", "token")
+        with pytest.raises(ValueError, match="valid UTF-8 JSON"):
+            client.fetch_findings()
+
+    response = FakeResponse({"results": [], "next": None})
+    response.headers["Content-Type"] = "text/html"
+    fake = FakeOpener([response], requests)
+    with patch("nexusai.intelligence.api_clients.build_opener", return_value=fake):
+        client = DefectDojoReadOnlyClient("https://dojo.example", "token")
+        with pytest.raises(ValueError, match="not JSON"):
+            client.fetch_findings()
+
+
+def test_api_client_rejects_base_url_with_path_or_invalid_port():
+    for value in ("https://dojo.example/prefix", "https://dojo.example:bad"):
+        with pytest.raises(ValueError):
+            DefectDojoReadOnlyClient(value, "token")
