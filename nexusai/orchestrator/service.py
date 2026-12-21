@@ -8,6 +8,7 @@ from typing import Iterable
 from nexusai.core.models import JobStatus, ScopeRule
 from nexusai.orchestrator.job_store import JobRecord, JobStore
 from nexusai.policy.engine import PolicyDecision, PolicyEngine, PolicyRequest
+from nexusai.runtime.dispatch_gate import DispatchAuthorization
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +77,17 @@ class JobCoordinator:
         """Move an authorized job to running only with a fresh policy lease."""
         return self._jobs.start_job(
             job_id, actor=actor, policy_version=self._policy.policy_version
+        )
+
+    def dispatch_authorization(self, job_id: str) -> DispatchAuthorization:
+        """Return a dispatch snapshot sourced from the durable job record.
+
+        The runtime must still poll execution_guard() while a worker runs;
+        this snapshot is not a substitute for continuous cancellation/lease
+        enforcement.
+        """
+        return self._jobs.get_dispatch_authorization(
+            job_id, policy_version=self._policy.policy_version
         )
 
     def execution_guard(self, job_id: str, *, actor: str) -> bool:
