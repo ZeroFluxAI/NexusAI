@@ -94,6 +94,7 @@ class ScopeRule:
 class CapabilityDescriptor:
     capability_id: str
     adapter_id: str
+    adapter_version: str
     name: str
     version: str
     risk_level: RiskLevel
@@ -110,6 +111,7 @@ class CapabilityDescriptor:
         for field_name in (
             "capability_id",
             "adapter_id",
+            "adapter_version",
             "name",
             "version",
             "input_schema_id",
