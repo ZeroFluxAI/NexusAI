@@ -49,11 +49,12 @@
       "items": {
         "type": "array",
         "prefixItems": [
+          { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^/\\\\\\u0000-\\u0020]+$" },
           { "type": "string", "pattern": "^/(?!$)", "maxLength": 512 },
           { "enum": ["read_only", "read_write"] }
         ],
-        "minItems": 2,
-        "maxItems": 2
+        "minItems": 3,
+        "maxItems": 3
       }
     },
     "allowed_egress_ports": {
