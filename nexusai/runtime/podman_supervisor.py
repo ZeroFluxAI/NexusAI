@@ -53,6 +53,7 @@ class PodmanWorkerSupervisor:
         *,
         supervisor_id: str,
         signing_key: bytes,
+        output_key: bytes,
         database_key: bytes | None = None,
         mount_resolver: Callable[[str], str | Path] | None = None,
         podman_binary: str = "podman",
@@ -105,7 +106,6 @@ class PodmanWorkerSupervisor:
         if "mounts_json" not in columns:
             self._db.execute("ALTER TABLE workers ADD COLUMN mounts_json TEXT NOT NULL DEFAULT '[]'")
         output_root = Path(output_directory) if output_directory else state.parent / "worker-output"
-        output_key = hmac.digest(signing_key, b"NexusAI worker output encryption key v1", "sha256")
         self._outputs = EncryptedFileBlobStore(output_root, output_key, max_bytes=1_073_741_824)
         self._processes: dict[str, subprocess.Popen] = {}
         self._specs: dict[str, WorkerLaunchSpec] = {}
