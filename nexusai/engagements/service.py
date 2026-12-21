@@ -188,10 +188,21 @@ class EngagementAuthorizationService:
             raise EngagementAccessDenied(
                 f"Request is not eligible for approval: {preview.reason_code}."
             )
+        request_payload = bound.request.digest_payload()
+        summary = {
+            "capability_id": bound.request.capability.capability_id,
+            "adapter_id": bound.request.capability.adapter_id,
+            "adapter_version": bound.request.capability.adapter_version,
+            "risk_level": bound.request.capability.risk_level.value,
+            "targets": list(bound.request.targets),
+            "operations": list(bound.request.operations),
+            "side_effects": list(bound.request.capability.side_effects),
+            "budget": dict(request_payload["budget"]),
+        }
         return self._store.request_approval(
             bound.request.engagement_id, bound.request.request_digest,
             requester=principal.subject, designated_approver=designated_approver,
-            reason=reason, ttl_seconds=ttl_seconds,
+            reason=reason, ttl_seconds=ttl_seconds, request_summary=summary,
         )
 
     def decide_approval(
