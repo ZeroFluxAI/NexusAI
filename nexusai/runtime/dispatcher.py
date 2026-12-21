@@ -11,7 +11,6 @@ from typing import Callable
 from nexusai.core.models import JobStatus
 from nexusai.orchestrator.service import JobCoordinator
 from nexusai.runtime.contracts import (
-    WorkerContractError,
     WorkerLaunchSpec,
     WorkerResult,
     WorkerSupervisor,
@@ -59,13 +58,13 @@ class WorkerDispatcher:
         if not isinstance(spec, WorkerLaunchSpec):
             raise TypeError("spec must be a WorkerLaunchSpec.")
 
-        authorization = self._coordinator.dispatch_authorization(spec.job_id)
         guard: Callable[[], bool] = lambda: self._coordinator.execution_guard(
             spec.job_id, actor=self._actor
         )
         verified: VerifiedWorker | None = None
         started = False
         try:
+            authorization = self._coordinator.dispatch_authorization(spec.job_id)
             verified = prepare_verified_worker(
                 self._supervisor,
                 spec,
@@ -91,6 +90,8 @@ class WorkerDispatcher:
                 ),
                 execution_guard=guard,
             )
+            self._confirm_stopped(verified.handle)
+            started = False
             self._validate_result(result, spec, verified.attestation.worker_id)
             if result.status == "succeeded" and guard() is not True:
                 raise WorkerDispatchError(
@@ -153,6 +154,24 @@ class WorkerDispatcher:
             raise WorkerDispatchError("Successful worker result must have exit code zero.")
         if result.status in {"failed", "timed_out"} and not result.error_code:
             raise WorkerDispatchError("Failed worker result must include a stable error code.")
+
+    def _confirm_stopped(self, handle: str) -> None:
+        """Require confirmed process-tree cleanup after the supervisor wait."""
+        try:
+            if self._supervisor.terminate(handle, reason="worker_completed") is True:
+                return
+        except Exception:
+            pass
+        try:
+            if self._supervisor.kill(handle, reason="worker_completed") is True:
+                return
+        except Exception as kill_error:
+            raise WorkerDispatchError(
+                "CRITICAL: completed worker cleanup could not be confirmed."
+            ) from kill_error
+        raise WorkerDispatchError(
+            "CRITICAL: completed worker cleanup could not be confirmed."
+        )
 
     def _stop_or_raise(self, handle: str, cause: Exception) -> None:
         try:
