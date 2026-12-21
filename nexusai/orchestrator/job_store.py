@@ -342,8 +342,16 @@ class JobStore:
     ) -> JobRecord:
         """Bind a queued job to a fresh, matching allow decision."""
         job_id = self._validate_uuid(job_id, "job_id")
-        if not isinstance(decision, PolicyDecision) or decision.allowed is not True:
-            raise ValueError("A successful PolicyDecision is required.")
+        if (
+            not isinstance(decision, PolicyDecision)
+            or decision.allowed is not True
+            or decision.reason_code != "ALLOW"
+            or not isinstance(decision.policy_version, str)
+            or not decision.policy_version.strip()
+        ):
+            raise ValueError("A successful, versioned PolicyDecision is required.")
+        if decision.approval_id is not None:
+            self._validate_uuid(decision.approval_id, "approval_id")
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required.")
         now = datetime.now(timezone.utc)
@@ -560,7 +568,10 @@ class JobStore:
                     self._connection.execute("COMMIT")
                     return False
                 expiry_value = row["policy_expires_at"]
-                expired = not expiry_value or datetime.fromisoformat(expiry_value) <= now
+                try:
+                    expired = not expiry_value or datetime.fromisoformat(expiry_value) <= now
+                except ValueError:
+                    expired = True
                 stale = row["policy_version"] != policy_version
                 if expired or stale:
                     reason = "policy_lease_expired" if expired else "policy_version_changed"
