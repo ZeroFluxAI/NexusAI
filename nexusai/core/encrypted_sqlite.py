@@ -64,7 +64,9 @@ def connect_database(
 ):
     """Open SQLite or SQLCipher. Production can require encryption by env gate."""
     if encryption_key is None:
-        if os.environ.get("NEXUSAI_REQUIRE_ENCRYPTED_DB") == "1" and str(database_path) != ":memory:":
+        production_mode = os.environ.get("NEXUSAI_ENV", "").strip().lower() == "production"
+        encryption_required = os.environ.get("NEXUSAI_REQUIRE_ENCRYPTED_DB") == "1" or production_mode
+        if encryption_required and str(database_path) != ":memory:":
             raise EncryptedDatabaseError("Persistent metadata encryption is mandatory in this deployment.")
         connection = sqlite3.connect(
             str(database_path), timeout=timeout, isolation_level=None,
@@ -120,6 +122,24 @@ def connect_database(
         raise EncryptedDatabaseError(
             "Encrypted metadata could not be authenticated; key mismatch or plaintext database detected."
         ) from exc
+
+
+def connect_database_with_provider(
+    database_path: str | Path,
+    *,
+    key_provider: DatabaseKeyProvider,
+    key_id: str,
+    timeout: float = 5.0,
+    check_same_thread: bool = False,
+):
+    """Resolve a key from a deployment-owned vault without persisting it."""
+    if not hasattr(key_provider, "get_key") or not callable(key_provider.get_key):
+        raise TypeError("key_provider must implement get_key(key_id).")
+    key = key_provider.get_key(key_id)
+    return connect_database(
+        database_path, encryption_key=_validate_key(key),
+        timeout=timeout, check_same_thread=check_same_thread,
+    )
 
 
 def _integrity_check(connection) -> None:
