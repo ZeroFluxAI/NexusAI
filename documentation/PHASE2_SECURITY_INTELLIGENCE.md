@@ -70,6 +70,13 @@ score rather than increasing it.
 - Preserve provider/account/region/resource identity, check ID, status, severity, finding UID, and evidence provenance. Multi-resource findings expand to one signal per resource while retaining the original finding evidence ID.
 - Prowler Kubernetes provider records are mapped to the Kubernetes domain; other providers map to cloud. The parser imports exported JSON only and does not authenticate or call cloud APIs.
 
+### Runtime detection importer — Tetragon
+- Parse caller-supplied Tetragon `GetEventsResponse` JSONL records for supported process event variants.
+- Preserve node/cluster/workload identity, event type, process binary/PID/exec ID, parent binary when supplied, timestamp, and report evidence provenance.
+- Normalize events as Kubernetes detection telemetry only; no exploitability or compromise conclusion is inferred.
+- Reject duplicate JSON keys, malformed event envelopes, invalid process structures, malformed timestamps, and unbounded batches.
+- Offline import only; does not start Tetragon or connect to a cluster.
+
 ### Runtime detection importer — Falco
 - Parse caller-supplied Falco JSON alert output (one JSON object per line) with bounded record sizes and counts.
 - Preserve rule, priority, timestamp, event source, tags, host identity, selected scalar output fields, and report evidence provenance.
@@ -108,6 +115,8 @@ score rather than increasing it.
 - ScoutSuite rule processing and finding-item paths: https://github.com/nccgroup/ScoutSuite/blob/master/ScoutSuite/core/processingengine.py
 - kube-bench JSON output structs: https://github.com/aquasecurity/kube-bench/blob/main/check/controls.go
 - kube-bench check result fields and states: https://github.com/aquasecurity/kube-bench/blob/main/check/check.go
+- Tetragon JSON event examples: https://github.com/cilium/tetragon/blob/main/testdata/events.json
+- Tetragon event envelope and supported event types: https://github.com/cilium/tetragon/blob/main/api/v1/tetragon/events.proto
 
 ## Example API usage
 
@@ -115,6 +124,7 @@ score rather than increasing it.
 from nexusai.intelligence import (
     correlate_domain_signals,
     parse_falco_jsonl,
+    parse_tetragon_jsonl,
     parse_kube_bench_json,
     parse_prowler_ocsf_json,
     parse_scoutsuite_report,
@@ -123,10 +133,11 @@ from nexusai.intelligence import (
 prowler_signals = parse_prowler_ocsf_json(prowler_json_text)
 scout_signals = parse_scoutsuite_report(scoutsuite_export_text, provider="aws")
 falco_signals = parse_falco_jsonl(falco_jsonl_lines)
+tetragon_signals = parse_tetragon_jsonl(tetragon_jsonl_lines)
 kube_signals = parse_kube_bench_json(kube_bench_json_text, cluster_id="cluster-prod")
 
 # A caller must map each signal to a known weakness explicitly before correlation.
-signals = tuple(prowler_signals + scout_signals + kube_signals + falco_signals)
+signals = tuple(prowler_signals + scout_signals + kube_signals + falco_signals + tetragon_signals)
 weakness_by_signal_id = {
     signal.signal_id: explicit_weakness_mapping[signal.signal_id]
     for signal in signals
