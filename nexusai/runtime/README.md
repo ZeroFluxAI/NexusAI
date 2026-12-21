@@ -47,3 +47,28 @@ must contain every worker egress destination. The manifest separately limits
 allowed ports, and its injected egress validator can apply deployment-specific
 checks. CIDR-only requests currently produce no resolved-address allowlist,
 so they cannot authorize worker network egress.
+
+## Manifest-backed dispatch
+
+`WorkerDispatcher` is in `dispatcher.py` and is intentionally imported
+directly from that module to keep package initialization independent from the
+orchestrator. Construction requires an administrator-controlled
+`AdapterManifestRegistry`. Before provisioning, the dispatcher obtains the
+live durable authorization and checks the launch specification against the
+manifest: adapter and capability versions, risk level, pinned image digest,
+executable/argv prefix, environment allowlist, mount policy, egress ports and
+the injected egress validator.
+
+Both worker gates receive the coordinator's live authorization verifier and
+execution guard. The durable verifier re-reads the running job and compares
+the complete authorization snapshot, including approved resolved addresses.
+The dispatcher then waits through the supervisor, checks result identity and
+output bounds, and records the terminal state. A lifecycle exception triggers
+termination/kill handling and a durable failure/cancellation attempt.
+
+The manifest registry itself must be built from administrator-controlled
+configuration. Its egress validator must independently ensure the worker
+specification's destination IPs and ports correspond to the policy-approved
+target set; the dispatcher does not infer target authorization from tool
+arguments. No concrete registry configuration or supervisor implementation
+is enabled by default.
