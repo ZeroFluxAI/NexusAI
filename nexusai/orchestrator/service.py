@@ -98,6 +98,14 @@ class JobCoordinator:
             job_id, policy_version=self._policy.policy_version
         )
 
+    def verify_dispatch_authorization(
+        self, authorization: DispatchAuthorization
+    ) -> bool:
+        """Verify a dispatch snapshot still exactly matches live durable state."""
+        return self._jobs.verify_dispatch_authorization(
+            authorization, policy_version=self._policy.policy_version
+        )
+
     def execution_guard(self, job_id: str, *, actor: str) -> bool:
         """Adapters must poll this guard and stop when it returns False."""
         return self._jobs.check_execution_guard(
