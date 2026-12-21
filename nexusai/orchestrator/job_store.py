@@ -75,7 +75,8 @@ class JobStore:
         if not path:
             raise ValueError("database_path must not be empty.")
         if path != ":memory:":
-            Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+            path = str(Path(path).expanduser())
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(
             path, timeout=5.0, isolation_level=None, check_same_thread=False
         )
@@ -90,6 +91,9 @@ class JobStore:
             self._initialize()
 
     def _initialize(self) -> None:
+        version = self._connection.execute("PRAGMA user_version").fetchone()[0]
+        if version > 1:
+            raise RuntimeError(f"Job database schema version {version} is newer than this application.")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS jobs (
                 job_id TEXT PRIMARY KEY,
@@ -131,6 +135,7 @@ class JobStore:
                 FOREIGN KEY(job_id) REFERENCES jobs(job_id)
             );
         """)
+        self._connection.execute("PRAGMA user_version = 1")
 
     @staticmethod
     def _validate_uuid(value: str, field: str) -> str:
@@ -223,7 +228,10 @@ class JobStore:
         engagement_id = self._validate_uuid(engagement_id, "engagement_id")
         job_id = self._validate_uuid(job_id or str(uuid.uuid4()), "job_id")
         self._validate_digest(request_digest)
-        if not capability_id.strip() or not requested_by.strip():
+        request_digest = request_digest.lower()
+        if not isinstance(budget, ResourceBudget):
+            raise TypeError("budget must be a ResourceBudget.")
+        if not isinstance(capability_id, str) or not capability_id.strip() or not isinstance(requested_by, str) or not requested_by.strip():
             raise ValueError("capability_id and requested_by are required.")
         if idempotency_key is not None and (
             not isinstance(idempotency_key, str)
@@ -242,7 +250,15 @@ class JobStore:
                         (engagement_id, idempotency_key),
                     ).fetchone()
                     if existing:
-                        if existing["request_digest"] != request_digest:
+                        if (
+                            existing["request_digest"] != request_digest
+                            or existing["capability_id"] != capability_id
+                            or existing["requested_by"] != requested_by
+                            or existing["timeout_seconds"] != budget.timeout_seconds
+                            or existing["max_operations"] != budget.max_operations
+                            or existing["max_output_bytes"] != budget.max_output_bytes
+                            or existing["max_concurrency"] != budget.max_concurrency
+                        ):
                             raise IdempotencyConflict(
                                 "Idempotency key already belongs to a different request."
                             )
