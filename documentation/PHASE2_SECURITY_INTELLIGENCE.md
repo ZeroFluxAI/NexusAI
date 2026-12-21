@@ -350,8 +350,8 @@ or remediate resources.
 - CI runs the Python test matrix on 3.11, 3.12, and 3.13.
 - Ruff checks intelligence modules, intelligence tests, and offline integration tests.
 - Bandit runs high-severity static security checks over the intelligence package.
-- API client tests use mocked HTTP responses; no live API credentials or remote
-  services are required for CI.
+- API client tests use mocked HTTP and a loopback-only local server, including
+  redirect blocking; no live API credentials or external services are required.
 
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
