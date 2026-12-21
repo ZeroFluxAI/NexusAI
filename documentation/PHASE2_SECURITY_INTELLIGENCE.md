@@ -116,9 +116,9 @@ score rather than increasing it.
 - Parse bounded SharpHound v3-v6 JSON collection files supplied together or a
   bounded ZIP archive (without extracting files), preserving object IDs,
   object types, display metadata, and report-level integrity evidence.
-- Normalize explicit group membership as member-to-group `MemberOf` edges and
-  explicit ACEs as principal-to-object edges carrying the reported right name
-  and inherited flag.
+- Normalize explicit group and primary-group membership as member-to-group
+  `MemberOf` edges, object containment/child-object links, and ACEs as
+  principal-to-object edges carrying the reported right name and inherited flag.
 - Resolve relationship endpoints only against exact object identifiers in the
   supplied file set. Unresolved principals are skipped rather than invented.
 - Supports a documented subset of the SharpHound collection format; it does
