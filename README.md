@@ -31,6 +31,7 @@ Core platform contracts:
 - [Observation Ingestion](nexusai/observations/README.md)
 - [Pentest-AI Integration Review](documentation/PENTEST_AI_INTEGRATION_REVIEW.md)
 - [Deep Eye Integration Review](documentation/DEEP_EYE_INTEGRATION_REVIEW.md)
+- [HexStrike AI Integration Review](documentation/HEXSTRIKE_AI_INTEGRATION_REVIEW.md)
 - [Policy Package](nexusai/policy/README.md)
 
 ## Source integrations
