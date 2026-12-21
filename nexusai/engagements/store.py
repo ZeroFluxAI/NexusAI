@@ -434,6 +434,37 @@ class EngagementStore:
             operations=tuple(json.loads(row["operations_json"])),
         ) for row in rows)
 
+    def change_member_role(
+        self, engagement_id: str, subject: str, role: str, *, actor: str,
+    ) -> Membership:
+        self._uuid(engagement_id, "engagement_id")
+        actor, subject = self._subject(actor), self._subject(subject)
+        if role not in ROLES - {"owner"}:
+            raise ValueError("Only admin, operator, reviewer or viewer roles may be assigned.")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                actor_role = self._member(engagement_id, actor).role
+                target_role = self._member(engagement_id, subject).role
+                if target_role == "owner":
+                    raise EngagementAccessDenied("The engagement owner role cannot be changed.")
+                if actor_role not in _ADMIN_ROLES or (role == "admin" and actor_role != "owner"):
+                    raise EngagementAccessDenied("Actor cannot assign this engagement role.")
+                self._db.execute(
+                    "UPDATE memberships SET role=? WHERE engagement_id=? AND subject=?",
+                    (role, engagement_id, subject),
+                )
+                if role != target_role:
+                    self._event(engagement_id, actor, "membership.role_changed", {
+                        "subject": subject, "previous_role": target_role, "new_role": role,
+                    })
+                self._db.commit()
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
+        return self.membership(engagement_id, subject)
+
     def remove_member(self, engagement_id: str, subject: str, *, actor: str) -> None:
         self._uuid(engagement_id, "engagement_id")
         subject, actor = self._subject(subject), self._subject(actor)
