@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +42,8 @@ def _json_tuple(values: tuple[str, ...]) -> str:
         raise ValueError("evidence_ids must not contain duplicates.")
     if len(values) > 10_000:
         raise ValueError("evidence_ids exceeds 10000 entries.")
+    if any(len(x) > 128 for x in values):
+        raise ValueError("Each evidence ID is limited to 128 characters.")
     return json.dumps(values, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -151,6 +154,12 @@ class SQLiteFindingStore:
                 raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
         if any(ord(c) < 32 for v in (finding_id, asset_key, weakness_key, title) for c in v):
             raise ValueError("Finding text fields must not contain control characters.")
+        try:
+            timestamp = datetime.fromisoformat(occurred_at.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("occurred_at must be a valid ISO-8601 timestamp.") from exc
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("occurred_at must include a timezone offset.")
         evidence_json = _json_tuple(evidence_ids)
         fingerprint = finding_fingerprint(asset_key, weakness_key)
         with self._lock:
