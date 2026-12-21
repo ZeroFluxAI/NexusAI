@@ -220,12 +220,13 @@ score rather than increasing it.
 
 ### Persistent finding store
 
-- Add a standard-library SQLite store for finding identity, evidence references,
-  current lifecycle state, and append-only lifecycle events.
+- Add a standard-library SQLite store for finding identity, append-only evidence
+  references, current lifecycle state, and append-only lifecycle events.
 - Use parameterized SQL, foreign keys, WAL for file databases, full synchronous
   commits, transactional event append, a schema version, and indexed lookups.
-- Enforce unique finding IDs/fingerprints and replay the full event history
-  before committing a transition; invalid transitions roll back atomically.
+- Enforce unique finding IDs/fingerprints, idempotent evidence accumulation, and
+  full lifecycle-history replay before committing transitions; invalid events
+  roll back atomically.
 - Persistence is local to the configured database file. There is no hosted
   database, multi-user authorization layer, workflow approval UI, or automatic
   remediation executor in this milestone.
