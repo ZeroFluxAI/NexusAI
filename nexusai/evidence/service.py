@@ -19,6 +19,7 @@ from threading import RLock
 from typing import Callable, Protocol
 
 from nexusai.core.digests import sha256_digest
+from nexusai.core.sqlite_security import prepare_private_sqlite_path
 
 
 class EvidenceKind(StrEnum):
@@ -88,8 +89,9 @@ class EvidenceCatalog:
         if not path:
             raise ValueError("database_path must not be empty.")
         if path != ":memory:":
-            path = str(Path(path).expanduser())
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            expanded = Path(path).expanduser()
+            expanded.parent.mkdir(parents=True, exist_ok=True)
+            path = prepare_private_sqlite_path(expanded)
         self._db = sqlite3.connect(
             path, timeout=5.0, isolation_level=None, check_same_thread=False
         )
@@ -97,6 +99,7 @@ class EvidenceCatalog:
         self._lock = RLock()
         with self._lock:
             self._db.execute("PRAGMA foreign_keys = ON")
+            self._db.execute("PRAGMA trusted_schema = OFF")
             self._db.execute("PRAGMA busy_timeout = 5000")
             self._db.execute("PRAGMA synchronous = FULL")
             if path != ":memory:":
