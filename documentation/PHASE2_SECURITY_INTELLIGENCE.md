@@ -8,7 +8,7 @@
 - Marks a group independently sourced only when more than one distinct source
   contributed observations.
 - Rejects duplicate observation IDs and untyped input.
-- Does not merge findings, validate tool output, or infer attack paths.
+- Does not merge findings or validate tool output. The separate relationship module enumerates only explicit evidence-backed edges.
 
 ### Explainable prioritization
 The `nexusai-priority-v1` score is a NexusAI triage heuristic, not CVSS and
@@ -31,13 +31,21 @@ come from explicit assessment context; the scorer does not discover exposure,
 asset criticality, or exploitability. Missing/unknown confidence reduces the
 score rather than increasing it.
 
+### Explicit relationship graph
+- Accepts only caller-supplied directed asset relationships with evidence IDs.
+- Enumerates simple paths with strict depth (maximum 8) and result (maximum
+  100) limits.
+- Carries relationship types, observation IDs, and evidence references into
+  each path.
+- Does not infer edges, claim exploitability, or execute any action.
+
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
 - Multiple observations from one source do not count as independent sourcing.
 - Tool-reported observations remain tool-reported.
 - No scanner, network integration, cloud connector, Kubernetes component,
   identity engine, or threat-modeling engine is installed or executed here.
-- No attack path is inferred by this exact-key correlator.
+- The graph enumerator reports candidate paths through explicitly supplied relationships; it does not infer missing edges or prove exploitability.
 - Human or independent-tool validation requirements in the finding lifecycle
   remain unchanged.
 
