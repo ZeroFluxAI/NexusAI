@@ -96,8 +96,9 @@ def test_requires_json_array_and_enforces_bounds():
         parse_prowler_ocsf_json(json.dumps(prowler_finding()))
     with pytest.raises(ValueError, match="max_findings"):
         parse_prowler_ocsf_json(json.dumps([prowler_finding()]), max_findings=0)
+    second = prowler_finding(finding_info={"uid": "finding-456", "title": "Second"})
     with pytest.raises(ValueError, match="exceeds max_findings"):
-        parse_prowler_ocsf_json(json.dumps([prowler_finding()]), max_findings=0 + 0 + 1) if False else parse_prowler_ocsf_json(json.dumps([prowler_finding(), prowler_finding(finding_info={"uid":"finding-456","title":"Second"})])), max_findings=1)
+        parse_prowler_ocsf_json(json.dumps([prowler_finding(), second]), max_findings=1)
 
 
 def test_rejects_invalid_json_and_non_string_payload():
