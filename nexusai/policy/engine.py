@@ -97,6 +97,8 @@ class PolicyDecision:
 
 def _canonical_host(value: str) -> str:
     value = value.strip()
+    if "%" in value:
+        raise PolicyError("Scoped IP literals are not permitted.")
     if not value or any(ord(char) < 33 for char in value):
         raise PolicyError("Target is empty or contains whitespace/control characters.")
     if value.endswith("."):
@@ -448,7 +450,11 @@ class PolicyEngine:
                         for address in METADATA_ADDRESSES
                     ):
                         return deny("CLOUD_METADATA_NETWORK_BLOCKED", tuple(sorted(matched)))
-                    if network.is_multicast or network.is_unspecified or network.is_reserved:
+                    if (
+                        network.is_multicast
+                        or network.is_reserved
+                        or network.network_address.is_unspecified
+                    ):
                         return deny("SPECIAL_USE_NETWORK_BLOCKED", tuple(sorted(matched)))
                     if not network.is_global and not any(
                         network.version == allowed.version and network.subnet_of(allowed)
