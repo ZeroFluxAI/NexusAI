@@ -28,6 +28,7 @@ from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_dat
 from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.evidence.encrypted_file_store import EncryptedFileBlobStore
 from nexusai.runtime.contracts import (
+    HostResourceCeiling,
     IsolationAttestation,
     WorkerLaunchSpec,
     WorkerRecoverySnapshot,
@@ -56,6 +57,7 @@ class PodmanWorkerSupervisor:
         podman_binary: str = "podman",
         command_timeout: int = 15,
         output_directory: str | Path | None = None,
+        host_ceiling: HostResourceCeiling | None = None,
         popen_factory: Callable[..., subprocess.Popen] = subprocess.Popen,
         run_factory: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     ) -> None:
@@ -74,6 +76,9 @@ class PodmanWorkerSupervisor:
         if not self._podman:
             raise PodmanSupervisorError("Podman executable was not found.")
         self._command_timeout = command_timeout
+        self._ceiling = host_ceiling or HostResourceCeiling()
+        if not isinstance(self._ceiling, HostResourceCeiling):
+            raise TypeError("host_ceiling must be a HostResourceCeiling.")
         self._popen = popen_factory
         self._run = run_factory
         self._lock = RLock()
@@ -170,6 +175,11 @@ class PodmanWorkerSupervisor:
     def provision(self, spec: WorkerLaunchSpec) -> str:
         if not isinstance(spec, WorkerLaunchSpec):
             raise TypeError("spec must be a WorkerLaunchSpec.")
+        if not self._ceiling.permits(spec.limits, spec.budget):
+            raise PodmanSupervisorError("Worker request exceeds the supervisor's host resource ceiling.")
+        active = self._db.execute("SELECT count(*) FROM workers WHERE state IN ('created','running')").fetchone()[0]
+        if active >= self._ceiling.max_concurrency:
+            raise PodmanSupervisorError("Supervisor concurrency ceiling has been reached.")
         if spec.network.allowed_destinations or spec.network.allow_dns or spec.network.allow_control_plane:
             raise PodmanSupervisorError("This supervisor is network-disabled; requested egress is unsupported.")
         if spec.network.redirect_revalidation_required is not True or spec.network.destination_pinning_required is not True:
@@ -252,10 +262,20 @@ class PodmanWorkerSupervisor:
         if sorted(actual_mounts, key=lambda x: x["destination"]) != sorted(expected_mounts, key=lambda x: x["destination"]):
             raise PodmanSupervisorError("Container bind mounts differ from the exact authorized mount list.")
         tmpfs = host.get("Tmpfs") or {}
-        if set(tmpfs) != {"/tmp", "/output"}:
+        if set(tmpfs) != {"/tmp", "/output"} or any(
+            not all(flag in str(value) for flag in ("noexec", "nosuid", "nodev"))
+            for value in tmpfs.values()
+        ):
             raise PodmanSupervisorError("Container tmpfs mounts do not match the restricted worker layout.")
+        ulimits = {item.get("Name"): item for item in (host.get("Ulimits") or []) if isinstance(item, dict)}
+        fsize = ulimits.get("fsize", {})
+        nofile = ulimits.get("nofile", {})
         if (
-            host.get("NetworkMode") != "none"
+            int(fsize.get("Soft") or 0) < spec.limits.file_size_bytes
+            or int(fsize.get("Hard") or 0) < spec.limits.file_size_bytes
+            or int(nofile.get("Soft") or 0) < 256
+            or int(nofile.get("Hard") or 0) < 256
+            or host.get("NetworkMode") != "none"
             or host.get("ReadonlyRootfs") is not True
             or "ALL" not in cap_drop
             or not any("no-new-privileges" in str(item) for item in security)
@@ -473,6 +493,13 @@ class PodmanWorkerSupervisor:
                             break
                 exit_code = process.wait(timeout=2)
                 status = "succeeded" if exit_code == 0 and error_code is None else ("partial" if error_code else "failed")
+                try:
+                    output.extend(self._collect_output_files(worker_handle, spec))
+                    if len(output) > spec.limits.output_bytes:
+                        status, error_code = "partial", "output_limit_exceeded"
+                except PodmanSupervisorError:
+                    if exit_code == 0:
+                        status, error_code = "partial", "output_collection_failed"
                 if not self.terminate(worker_handle, reason="execution_complete"):
                     raise WorkerTerminationUnconfirmed("Container cleanup could not be confirmed.")
             exit_code = process.poll()
@@ -503,6 +530,38 @@ class PodmanWorkerSupervisor:
         if len(content) != row["output_bytes"]:
             raise PodmanSupervisorError("Encrypted worker output size does not match supervisor metadata.")
         return content
+
+    def _collect_output_files(self, worker_handle: str, spec: WorkerLaunchSpec) -> bytes:
+        paths: set[str] = set()
+        args = spec.argv
+        for index, arg in enumerate(args):
+            candidate = arg.split("=", 1)[1] if "=/output/" in arg else arg
+            if candidate.startswith("/output/"):
+                paths.add(candidate)
+            if arg == "--output-file-path" and index + 1 < len(args) and args[index + 1] == "/output":
+                name_index = next(
+                    (i + 1 for i, value in enumerate(args) if value == "--output-file-name" and i + 1 < len(args)),
+                    None,
+                )
+                if name_index is not None:
+                    paths.add("/output/" + args[name_index])
+        content = bytearray()
+        for value in sorted(paths):
+            path = PurePosixPath(value)
+            if not path.is_absolute() or path.parts[:2] != ("/", "output") or ".." in path.parts:
+                raise PodmanSupervisorError("Adapter output path is outside the worker output volume.")
+            if len(str(path)) > 256 or "," in str(path):
+                raise PodmanSupervisorError("Adapter output path is invalid.")
+            result = self._command(
+                "exec", "--user", "65532:65532", worker_handle, "/usr/bin/cat", str(path),
+                check=False,
+            )
+            if result.returncode != 0:
+                raise PodmanSupervisorError("Declared adapter output file was not produced or could not be read.")
+            content.extend((result.stdout or "").encode("utf-8"))
+            if len(content) > spec.limits.output_bytes:
+                raise PodmanSupervisorError("Collected adapter files exceed the authorized output limit.")
+        return bytes(content)
 
     def _snapshot_payload(self, job_id: str, state: str, inspected: datetime, worker_id: str | None, digest: str | None) -> bytes:
         return json.dumps({
