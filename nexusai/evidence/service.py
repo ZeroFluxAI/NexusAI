@@ -161,8 +161,21 @@ class EvidenceCatalog:
             int(ref.sha256, 16)
         except ValueError as exc:
             raise ValueError("Evidence SHA-256 digest is malformed.") from exc
-        if ref.size_bytes < 0 or not ref.storage_ref.strip():
+        if ref.size_bytes < 0 or not isinstance(ref.storage_ref, str) or not ref.storage_ref.strip():
             raise ValueError("Evidence size and storage reference are invalid.")
+        if (
+            ref.storage_ref in {".", ".."}
+            or "/" in ref.storage_ref
+            or "\\" in ref.storage_ref
+            or any(ord(char) < 33 for char in ref.storage_ref)
+        ):
+            raise ValueError("storage_ref must be an opaque non-path reference.")
+        try:
+            timestamp = datetime.fromisoformat(ref.collected_at)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("collected_at must be an ISO timestamp.") from exc
+        if timestamp.tzinfo is None:
+            raise ValueError("collected_at must include a timezone.")
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
