@@ -68,8 +68,8 @@ def parse_kubescape_json(payload: str) -> tuple[DomainSignal, ...]:
     if not cluster_identity:
         cluster_identity = "unknown-cluster"
     cluster_key = f"kubescape:{cluster_identity}"
-    if len(cluster_key) > 512:
-        raise ValueError("Kubescape cluster identity exceeds 512 characters.")
+    if len(cluster_key) > 256:
+        raise ValueError("Kubescape cluster identity exceeds 256 characters.")
     kubescape_version = _text(scan_metadata.get("kubescapeVersion"), "kubescapeVersion", 128)
     format_version = _text(scan_metadata.get("formatVersion"), "formatVersion", 128)
     results = root.get("results", [])
@@ -123,7 +123,7 @@ def parse_kubescape_json(payload: str) -> tuple[DomainSignal, ...]:
                 domain=SecurityDomain.KUBERNETES,
                 kind=SignalKind.CONFIGURATION,
                 source="Kubescape",
-                asset_key=cluster_key,
+                asset_key=f"{cluster_key}:{resource_id}"[:512],
                 summary=summary[:500],
                 evidence_ids=(evidence_id,),
                 attributes=attributes,
