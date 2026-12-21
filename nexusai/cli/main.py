@@ -15,7 +15,7 @@ from nexusai.adapters.normalizers_extended import (
 )
 from nexusai.adapters.normalizers_additional import (
     normalize_generic_json, normalize_generic_jsonl, normalize_projectdiscovery_jsonl,
-    normalize_sbom_json, normalize_text_lines,
+    normalize_sbom_json, normalize_text_lines, normalize_generic_xml,
 )
 from nexusai.reporting import render_html_report, render_json_report
 
@@ -31,7 +31,7 @@ PARSERS={
     "checkov-json": normalize_checkov_json,
     "grype-json": normalize_grype_json,
     "trufflehog-jsonl": normalize_trufflehog_jsonl,
-    "nmap-xml": normalize_nmap_xml,\n    "generic-json": normalize_generic_json,\n    "generic-jsonl": normalize_generic_jsonl,\n    "projectdiscovery-jsonl": normalize_projectdiscovery_jsonl,\n    "text-lines": normalize_text_lines,\n    "sbom-json": normalize_sbom_json,
+    "nmap-xml": normalize_nmap_xml,\n    "generic-json": normalize_generic_json,\n    "generic-jsonl": normalize_generic_jsonl,\n    "projectdiscovery-jsonl": normalize_projectdiscovery_jsonl,\n    "text-lines": normalize_text_lines,\n    "sbom-json": normalize_sbom_json,\n    "generic-xml": normalize_generic_xml,
 }
 
 def _parser() -> argparse.ArgumentParser:
