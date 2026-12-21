@@ -446,7 +446,7 @@ The finding and evidence metadata SQLite catalogs are not encrypted by this appl
 - Persistent engagement authorization supports owner/admin/operator/reviewer/
   viewer roles, scope replacement, member revocation, two-person approvals,
   request-digest binding and a service boundary that derives roles from
-  authenticated principals. OIDC/SAML verification and HTTP APIs remain open.
+  authenticated principals. A strict OIDC ID-token verifier is implemented with a deployment-supplied JWKS callback; live OIDC session flow, SAML and HTTP APIs remain open.
 - Native identity importers support Okta System Log JSONL, Microsoft Entra
   sign-in CSV and directory audit JSON, and Windows Security-Auditing XML. User principal names and raw IP
   addresses are not copied into normalized signals; IPs are hashed for
