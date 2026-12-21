@@ -2,9 +2,9 @@
   "$schema":"https://json-schema.org/draft/2020-12/schema",
   "$id":"https://zerofluxai.github.io/NexusAI/schemas/audit-event.schema.json",
   "title":"NexusAI Audit Event","type":"object","additionalProperties":false,
-  "required":["id","schema_version","engagement_id","event_type","actor","occurred_at","correlation_id","payload_digest","previous_event_digest","event_digest"],
+  "required":["event_id","schema_version","engagement_id","event_type","actor","occurred_at","correlation_id","payload_digest","previous_event_digest","event_digest"],
   "properties":{
-    "id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
+    "event_id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
     "engagement_id":{"type":"string","format":"uuid"},
     "event_type":{"type":"string","minLength":1,"maxLength":128},
     "actor":{"type":"string","minLength":1,"maxLength":128},
