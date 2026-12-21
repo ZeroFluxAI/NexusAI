@@ -408,7 +408,7 @@ or remediate resources.
 
 ## Storage confidentiality boundary
 
-The finding and evidence metadata SQLite catalogs are not encrypted by this application. POSIX database files are restricted to mode 0600, but this does not protect against privileged users, compromised accounts, unprotected backups, filesystem snapshots, or all platform-specific ACL configurations. Evidence blob storage is separately required to declare encryption-at-rest and access-control capabilities; the interface does not itself prove that a deployment backend implements them. Production deployments must use encrypted storage/volumes and protected backups, and must verify effective ACLs and restore procedures.
+The finding and evidence metadata SQLite catalogs are not encrypted by this application. For evidence bytes, the optional `EncryptedFileBlobStore` uses AES-256-GCM with caller-managed 32-byte keys, random nonces, authenticated headers, atomic writes, and POSIX owner-only file modes. Install the `secure-storage` extra to use it; the key is never stored by the backend and must be protected and backed up separately. POSIX database files are restricted to mode 0600, but this does not protect against privileged users, compromised accounts, unprotected backups, filesystem snapshots, or all platform-specific ACL configurations. Evidence blob storage is separately required to declare encryption-at-rest and access-control capabilities; the interface does not itself prove that a deployment backend implements them. Production deployments must use encrypted storage/volumes and protected backups, and must verify effective ACLs and restore procedures.
 
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
