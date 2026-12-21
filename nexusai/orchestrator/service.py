@@ -106,6 +106,19 @@ class JobCoordinator:
             authorization, policy_version=self._policy.policy_version
         )
 
+    def record_runtime_event(
+        self,
+        job_id: str,
+        event_type: str,
+        *,
+        actor: str,
+        payload_digest: str,
+    ):
+        """Append a worker lifecycle event to the durable job audit chain."""
+        return self._jobs.record_runtime_event(
+            job_id, event_type, actor=actor, payload_digest=payload_digest
+        )
+
     def execution_guard(self, job_id: str, *, actor: str) -> bool:
         """Adapters must poll this guard and stop when it returns False."""
         return self._jobs.check_execution_guard(
