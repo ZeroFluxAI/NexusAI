@@ -20,6 +20,22 @@ from nexusai.orchestrator.service import JobCoordinator, JobSubmission
 from nexusai.policy.engine import ApprovalGrant, PolicyDecision, PolicyEngine, PolicyRequest
 
 
+def _is_https_issuer(value: object) -> bool:
+    if not isinstance(value, str) or len(value) > 512 or value != value.strip():
+        return False
+    try:
+        parsed = urlsplit(value)
+        parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https" and bool(parsed.hostname)
+        and parsed.username is None and parsed.password is None
+        and not parsed.query and not parsed.fragment
+        and not any(ord(char) < 33 for char in value)
+    )
+
+
 _PRINCIPAL_VERIFICATION_PROOF = object()
 
 
@@ -92,17 +108,7 @@ class EngagementAuthorizationService:
             raise ValueError("Persistent policy audit is required.")
         if (
             not isinstance(trusted_issuers, frozenset) or not trusted_issuers
-            or any(
-                not isinstance(issuer, str) or len(issuer) > 512
-                or issuer != issuer.strip()
-                or urlsplit(issuer).scheme != "https"
-                or not urlsplit(issuer).hostname
-                or urlsplit(issuer).username is not None
-                or urlsplit(issuer).password is not None
-                or urlsplit(issuer).query or urlsplit(issuer).fragment
-                or any(ord(char) < 33 for char in issuer)
-                for issuer in trusted_issuers
-            )
+            or any(not _is_https_issuer(issuer) for issuer in trusted_issuers)
         ):
             raise ValueError("trusted_issuers must be a non-empty HTTPS issuer allowlist.")
         if not isinstance(role_capabilities, Mapping):
