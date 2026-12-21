@@ -48,12 +48,16 @@ complete SBOM or license-compliance conclusion.
 - [x] Strict OIDC ID-token verifier with issuer/audience/nonce/signature/time/ACR/AMR checks and deployment-supplied JWKS callback.
 - [x] OIDC authorization-code transaction coordinator with PKCE S256, state/nonce binding, one-time state consumption, TTL, bounded pending transactions and exact HTTPS redirect allowlisting.
 - [x] SQLCipher-only OIDC session metadata store with hashed session/CSRF tokens, expiry, revocation and Secure/HttpOnly/SameSite cookie helpers.
-- [ ] Implement the deployment HTTPS token-exchange callback and shared transaction storage; wire cookie/CSRF helpers into HTTP middleware with Origin checks, logout/revocation routes, authenticated HTTP APIs and provider-failure integration tests.
+- [x] Bounded HTTPS OIDC authorization-code token exchange with redirect refusal, timeout and response-size limits.
+- [x] SQLCipher-backed shared OIDC transaction storage with atomic one-time consumption and browser-binding cookie.
+- [x] SQLCipher-backed browser sessions, hashed tokens, key-provider support, CSRF cookie/header verification, exact Origin/Host checks, logout and revocation.
+- [x] Authenticated TLS HTTP handler for engagement create/list/read, membership/status management, policy-bound job submit/read/list/events and role-checked cancellation.
+- [ ] Live issuer/JWKS rotation, production reverse-proxy, key-vault ACL and browser-flow integration tests.
 - [ ] SAML support if required by the deployment.
-- [ ] Expose authenticated engagement/job APIs and connect dashboard.
+- [x] Expose authenticated engagement/job HTTP API handler; frontend dashboard integration remains open.
 - [ ] Prove end-to-end idempotency, cancellation, lease expiry and restart recovery.
 
-AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. OIDC ID-token verification and a process-local PKCE/state/nonce transaction coordinator are implemented. The coordinator delegates HTTPS token exchange to deployment code and its pending transaction state is process-local. A SQLCipher-only session store now persists hashed session/CSRF tokens and revocation metadata, but browser cookie parsing, Origin/CSRF enforcement, logout routes, shared transaction storage, JWKS refresh and authenticated HTTP routes remain deployment/API work. The service must not be exposed directly to untrusted clients.
+AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. The HTTP integration now provides an explicit HTTPS token-exchange client, SQLCipher-backed cross-process OIDC transaction storage, browser-binding cookie, encrypted session metadata, Secure/HttpOnly session cookies, double-submit CSRF, exact Origin/Host checks, logout/revocation and authenticated engagement/job routes. The handler is a composition factory and must be deployed behind its TLS listener or a correctly configured TLS reverse proxy. Live issuer/JWKS, reverse-proxy and production key-vault verification remain open. The service must not be exposed directly to untrusted clients.
 
 ### 4. Isolation and evidence
 - [x] Concrete rootless Podman supervisor for network-disabled workers.
@@ -68,7 +72,8 @@ AuthenticatedPrincipal instances created directly by callers are rejected; only 
 - [ ] Live Podman host and kernel/cgroup verification.
 - [ ] Host-enforced IP/port egress allowlist, redirect/DNS-rebinding controls.
       Current supervisor denies all network egress.
-- [ ] Deployment key-vault wiring, ACL validation and restore/rotation drills.
+- [x] Deployment key-provider interfaces and vault-backed encrypted backup/restore/offline key-rotation helper.
+- [ ] Validate real key-vault ACLs, multi-database recovery and restore/rotation drills in the deployment environment.
 - [ ] Fault-injection tests against real supervisor crashes and orphan workers.
 
 Python protocols and mocked runtime tests do not prove live host isolation.
@@ -76,8 +81,8 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 ### 5. Interface and reporting
 - [x] Offline JSON and standalone HTML report export.
 - [x] Loopback-only catalogue and offline report-import dashboard with token gate.
-- [ ] Authenticated engagement API and dashboard for roles, scope, approvals,
-      job controls, progress and bounded logs.
+- [x] Authenticated engagement/job API for membership, scope creation, status, job submission/read/cancel and bounded audit events.
+- [ ] Browser dashboard integration for roles, scope, approvals, progress and bounded worker logs.
 - [ ] Asset, finding, evidence and scan-history views.
 - [ ] Report export and access-control validation.
 
@@ -91,6 +96,7 @@ Python protocols and mocked runtime tests do not prove live host isolation.
       argv injection, secret leakage, mount escape, output overflow, orphan
       processes and audit failure.
 - [ ] Complete dependency, SBOM, secret and license compliance review.
+- [ ] Review newly added HTTP integration with independent security review and production configuration tests.
 - [ ] Authorized lab validation and performance profiling.
 - [ ] Installation, operations, backup, recovery and troubleshooting guides.
 - [ ] Reproducible release build and independent release-readiness review.
