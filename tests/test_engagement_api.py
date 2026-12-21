@@ -13,6 +13,7 @@ from nexusai.engagements.service import (
 from nexusai.engagements.session_store import OIDCSessionStore
 from nexusai.engagements.store import EngagementStore
 from nexusai.orchestrator.job_store import JobStore
+from nexusai.orchestrator.request_store import EncryptedJobRequestStore
 from nexusai.orchestrator.service import JobCoordinator
 from nexusai.policy.engine import PolicyEngine
 from nexusai.web.engagement_api import authenticated_api_handler
@@ -54,7 +55,10 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         audit_recorder=store.record_policy_event,
         role_capabilities=role_caps,
     )
-    coordinator = JobCoordinator(policy, jobs)
+    request_store = EncryptedJobRequestStore(
+        tmp_path / "encrypted-requests", encryption_key=b"r" * 32,
+    )
+    coordinator = JobCoordinator(policy, jobs, request_store=request_store)
     authorization = EngagementAuthorizationService(
         store, policy, coordinator, role_capabilities=role_caps,
         trusted_issuers=frozenset({issuer}),
