@@ -11,7 +11,8 @@ single job through a trusted, injected supervisor.
 - `dispatch_gate.py`: fail-closed dormant provisioning, one-time challenge
   verification, policy-lease rechecks, and explicit start gate. It also rejects
   any worker egress IP not present in the policy decision's persisted resolved-IP set.
-- `manifest.py`: administrator-supplied adapter manifests that pin image,
+- `manifest.py`: administrator-supplied adapter manifests (structurally
+  described by `nexusai/schemas/adapter-manifest.schema.json`) that pin image,
   executable, argv prefix, capability risk/version, allowed mounts and egress
   ports; a separate trusted egress validator is mandatory.
 - `dispatcher.py`: lifecycle coordination for prepare, attest, start, wait,
