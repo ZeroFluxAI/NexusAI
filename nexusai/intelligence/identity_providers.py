@@ -213,3 +213,80 @@ def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
             evidence_ids=(evidence_id,), attributes=tuple(attrs),
         ))
     return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS)
+
+
+
+def parse_entra_directory_audit_json(payload: str) -> tuple[DomainSignal, ...]:
+    """Parse Microsoft Graph directory audit JSON with explicit membership edges."""
+    if not isinstance(payload, str):
+        raise TypeError("Entra directory audit export must be text.")
+    raw = payload.encode("utf-8")
+    if len(raw) > MAX_EXPORT_BYTES:
+        raise ValueError("Entra directory audit export exceeds the 25 MiB limit.")
+    try:
+        document = json.loads(payload, object_pairs_hook=_pairs)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("Entra directory audit export is invalid JSON.") from exc
+    if isinstance(document, Mapping):
+        events = document.get("value")
+    else:
+        events = document
+    if not isinstance(events, list) or len(events) > MAX_EVENTS:
+        raise ValueError("Entra directory audit must contain at most 50000 events.")
+    evidence_id = f"entra-directory-audit:{hashlib.sha256(raw).hexdigest()}"
+    signals: list[DomainSignal] = []
+    seen: set[str] = set()
+    for index, event in enumerate(events, 1):
+        if not isinstance(event, Mapping):
+            raise ValueError(f"Entra audit event {index} must be an object.")
+        event_id = _text(event.get("id"), "Entra audit id", limit=128)
+        if event_id in seen:
+            raise ValueError("Duplicate Entra directory audit event ID.")
+        seen.add(event_id)
+        event_type = _text(event.get("activityDisplayName"), "Entra activityDisplayName", limit=256)
+        published = _timestamp(_text(event.get("activityDateTime"), "Entra activityDateTime", limit=64), "activityDateTime")
+        result = _text(event.get("result", "UNKNOWN"), "Entra result", limit=64)
+        initiated = event.get("initiatedBy")
+        if not isinstance(initiated, Mapping):
+            raise ValueError("Entra initiatedBy must be an object.")
+        user_actor = initiated.get("user")
+        app_actor = initiated.get("app")
+        if isinstance(user_actor, Mapping) and user_actor.get("id"):
+            actor_kind = "user"
+            actor_id = _text(user_actor.get("id"), "Entra initiator user ID", limit=256)
+        elif isinstance(app_actor, Mapping) and (app_actor.get("servicePrincipalId") or app_actor.get("appId")):
+            actor_kind = "app"
+            actor_id = _text(app_actor.get("servicePrincipalId") or app_actor.get("appId"), "Entra initiator app ID", limit=256)
+        else:
+            raise ValueError("Entra audit event must identify a user or application initiator.")
+        actor_asset = f"entra:{actor_kind}:{actor_id}"
+        signal_id = "entra-audit:" + hashlib.sha256(f"{event_id}:{evidence_id}".encode()).hexdigest()
+        signals.append(DomainSignal(
+            signal_id=signal_id, domain=SecurityDomain.IDENTITY, kind=SignalKind.DETECTION,
+            source="microsoft_entra_directory_audit", asset_key=actor_asset,
+            summary=f"Microsoft Entra directory event: {event_type}"[:500],
+            evidence_ids=(evidence_id,),
+            attributes=(("activity_type", event_type), ("result", result), ("published", published)),
+        ))
+        targets = event.get("targetResources", [])
+        if not isinstance(targets, list) or len(targets) > 64:
+            raise ValueError("Entra targetResources must be a list of at most 64 entries.")
+        normalized_event = event_type.casefold()
+        if "add member to group" in normalized_event:
+            users = [x for x in targets if isinstance(x, Mapping) and str(x.get("type", "")).casefold() == "user"]
+            groups = [x for x in targets if isinstance(x, Mapping) and str(x.get("type", "")).casefold() == "group"]
+            for user in users:
+                for group in groups:
+                    user_id = _text(user.get("id"), "Entra target user ID", limit=256)
+                    group_id = _text(group.get("id"), "Entra target group ID", limit=256)
+                    edge_id = hashlib.sha256(f"{event_id}:member:{user_id}:{group_id}".encode()).hexdigest()
+                    signals.append(DomainSignal(
+                        signal_id=f"entra-edge:{edge_id}", domain=SecurityDomain.IDENTITY,
+                        kind=SignalKind.IDENTITY_EDGE, source="microsoft_entra_directory_audit",
+                        asset_key=f"entra:user:{user_id}",
+                        summary="Explicit Microsoft Entra group membership audit event",
+                        evidence_ids=(evidence_id,),
+                        attributes=(("target_asset", f"entra:group:{group_id}"),
+                                    ("relationship_type", "member_of")),
+                    ))
+    return validate_domain_signal_batch(tuple(signals), max_signals=MAX_EVENTS * 2)
