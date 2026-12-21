@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Iterable
 from uuid import uuid4
 
+from nexusai.core.digests import sha256_digest
 from nexusai.core.models import JobStatus, ScopeRule
 from nexusai.orchestrator.job_store import JobRecord, JobStore
 from nexusai.orchestrator.request_store import EncryptedJobRequestStore
