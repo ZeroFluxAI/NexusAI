@@ -1,4 +1,3 @@
-import sqlite3
 import uuid
 
 from nexusai.core.encrypted_sqlite import connect_database
