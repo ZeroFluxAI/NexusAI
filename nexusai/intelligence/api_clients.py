@@ -53,7 +53,7 @@ def _validate_base_url(value: str) -> str:
     if (
         parsed.scheme not in {"https", "http"} or not parsed.hostname
         or parsed.username or parsed.password or parsed.query or parsed.fragment
-        or not parsed.path.startswith("/") or parsed.path.startswith("//")
+        or (parsed.path and not parsed.path.startswith("/")) or parsed.path.startswith("//")
         or "\\" in value or "\\" in unquote(parsed.path)
         or any(part in {".", ".."} for part in unquote(parsed.path).split("/"))
         or any(ord(char) < 33 for char in value)
