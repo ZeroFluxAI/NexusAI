@@ -445,3 +445,20 @@ def test_designated_approver_inbox_and_membership_revocation(tmp_path):
         service.bind(principal("operator-1"), request)
     jobs.close()
     store.close()
+
+
+def test_approval_request_summary_tampering_is_detected(tmp_path):
+    store, policy, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="Review required",
+    )
+    store._db.execute(
+        "UPDATE approvals SET request_summary_json=? WHERE approval_id=?",
+        ('{"targets":["attacker.example"]}', approval.approval_id),
+    )
+    with pytest.raises(EngagementConflict, match="integrity check failed"):
+        store.get_approval(approval.approval_id)
+    jobs.close()
+    store.close()
