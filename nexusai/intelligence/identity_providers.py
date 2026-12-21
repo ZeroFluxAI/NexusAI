@@ -2,7 +2,9 @@
 
 Supported offline formats:
 - Okta System Log JSON Lines export.
-- Microsoft Entra ID sign-in log CSV export.
+- Microsoft Entra ID sign-in CSV and directory-audit JSON exports.
+- Windows Security-Auditing event XML (SID-only group membership events).
+- AWS CloudTrail IAM/STS identity-event JSON exports.
 
 Raw user principal names and raw source IP addresses are never copied into
 normalized attributes. Stable provider object IDs remain for identity linking;
