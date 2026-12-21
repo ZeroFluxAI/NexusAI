@@ -70,6 +70,13 @@ score rather than increasing it.
 - Preserve provider/account/region/resource identity, check ID, status, severity, finding UID, and evidence provenance. Multi-resource findings expand to one signal per resource while retaining the original finding evidence ID.
 - Prowler Kubernetes provider records are mapped to the Kubernetes domain; other providers map to cloud. The parser imports exported JSON only and does not authenticate or call cloud APIs.
 
+### Kubernetes posture report importer
+- Parse kube-bench JSON exports using the upstream Controls → tests/groups → results/checks structure.
+- Require an explicit cluster ID to keep otherwise identical node-type results from different clusters separate.
+- Preserve benchmark version, control/group/check IDs, node type, status, scored flag, actual/expected values, remediation, reason, and report evidence provenance.
+- Accept only documented PASS/FAIL/WARN/INFO states; status values are not reinterpreted as exploitability or vulnerability severity.
+- Parse exported JSON only; no kube-bench execution, Kubernetes API access, or remediation is performed.
+
 ### ScoutSuite report importer
 - Parse exported ScoutSuite JSON or its documented `scoutsuite_results =` JavaScript-assignment wrapper without executing JavaScript.
 - Normalize finding rule items into configuration signals while retaining provider, account, service, rule key, severity level, resource path, and report-level evidence provenance.
@@ -92,6 +99,8 @@ score rather than increasing it.
 - OCSF Detection Finding class: https://github.com/ocsf/ocsf-schema/blob/main/events/findings/detection_finding.json
 - ScoutSuite report export format: https://github.com/nccgroup/ScoutSuite/wiki/Exporting-and-Programmatically-Accessing-the-Report
 - ScoutSuite rule processing and finding-item paths: https://github.com/nccgroup/ScoutSuite/blob/master/ScoutSuite/core/processingengine.py
+- kube-bench JSON output structs: https://github.com/aquasecurity/kube-bench/blob/main/check/controls.go
+- kube-bench check result fields and states: https://github.com/aquasecurity/kube-bench/blob/main/check/check.go
 
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
