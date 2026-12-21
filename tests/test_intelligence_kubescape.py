@@ -36,7 +36,7 @@ def test_imports_only_failed_controls_with_cluster_and_resource_provenance():
     signal = signals[0]
     assert signal.domain is SecurityDomain.KUBERNETES
     assert signal.kind is SignalKind.CONFIGURATION
-    assert signal.asset_key == "kubescape:test-cluster"
+    assert signal.asset_key == "kubescape:test-cluster:resource-1"
     assert "C-0002" in signal.summary
     assert dict(signal.attributes)["resource_id"] == "resource-1"
     assert dict(signal.attributes)["kubescape_version"] == "v3.0"
