@@ -45,9 +45,7 @@ network-enabled scanner runner.
 
 - Never switch to host networking or privileged mode to make a tool work.
 - Network-dependent adapters remain blocked while network is disabled.
-- Configure a separate 32-byte database key for supervisor inventory and a
-  separate 32-byte signing key. The evidence encryption key is domain-separated
-  from the signing key; production key management must still use a vault.
+- Configure three independent 32-byte keys: database encryption, worker-output/evidence encryption, and attestation signing. Production key management must use a vault.
 - The worker image must be preloaded and pinned by digest. No image pull occurs
   at job time.
 - Keep only one active worker by default. Do not raise host ceilings without
