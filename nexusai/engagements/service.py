@@ -43,10 +43,10 @@ _PRINCIPAL_VERIFICATION_PROOF = object()
 
 @dataclass(frozen=True, slots=True)
 class AuthenticatedPrincipal:
-    subject: str
-    issuer: str
-    authentication_context: str
-    authenticated: bool
+    subject: str = field(repr=False)
+    issuer: str = field(repr=False)
+    authentication_context: str = field(repr=False)
+    authenticated: bool = field(repr=False)
     _verification_proof: object = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
