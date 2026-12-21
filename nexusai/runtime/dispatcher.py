@@ -258,12 +258,6 @@ class WorkerDispatcher:
                         kind="scanner_report",
                         actor=self._actor,
                     )
-                    self._coordinator.record_runtime_event(
-                        spec.job_id,
-                        "worker.observation_linked",
-                        actor=self._actor,
-                        payload_digest=observation.payload_digest,
-                    )
                 except Exception as exc:
                     observation_error = type(exc).__name__
                     try:
@@ -278,6 +272,28 @@ class WorkerDispatcher:
                         )
                     except Exception:
                         observation_error = "ObservationLinkAndAuditFailed"
+                else:
+                    try:
+                        self._coordinator.record_runtime_event(
+                            spec.job_id,
+                            "worker.observation_linked",
+                            actor=self._actor,
+                            payload_digest=observation.payload_digest,
+                        )
+                    except Exception as exc:
+                        observation_error = "ObservationAuditEventFailed"
+                        try:
+                            self._coordinator.record_runtime_event(
+                                spec.job_id,
+                                "worker.observation_audit_failed",
+                                actor=self._actor,
+                                payload_digest=sha256_digest({
+                                    "error_type": type(exc).__name__,
+                                    "observation_id": observation.observation_id,
+                                }),
+                            )
+                        except Exception:
+                            observation_error = "ObservationAuditAndFailureEventFailed"
             return DispatchOutcome(
                 result=result,
                 job_status=final.status,
