@@ -171,6 +171,22 @@ class EngagementAuthorizationService:
         rules = self._store.scope_rules(request.engagement_id, actor=principal.subject)
         return AuthorizedRequest(trusted_request, engagement, membership.role, rules)
 
+    @staticmethod
+    def _safe_approval_target(target: str) -> str:
+        if target.startswith(("https://", "http://")):
+            try:
+                parsed = urlsplit(target)
+                if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+                    return "<redacted-url>"
+                host = parsed.hostname
+                if ":" in host and not host.startswith("["):
+                    host = f"[{host}]"
+                port = f":{parsed.port}" if parsed.port is not None else ""
+                return f"{parsed.scheme}://{host}{port}"
+            except ValueError:
+                return "<redacted-url>"
+        return target
+
     def request_approval(
         self,
         principal: AuthenticatedPrincipal,
@@ -191,9 +207,8 @@ class EngagementAuthorizationService:
         request_payload = bound.request.digest_payload()
         safe_parameter_names = {
             "ports", "protocols", "method", "depth", "severity", "format",
-            "include_subdomains", "rate_limit", "timeout", "paths", "extensions",
+            "include_subdomains", "rate_limit", "timeout", "extensions",
             "max_pages", "recursive", "follow_redirects", "max_depth",
-            "exclude_paths", "include_paths",
         }
         safe_parameters = {
             key: value for key, value in bound.request.parameters.items()
@@ -211,7 +226,9 @@ class EngagementAuthorizationService:
             "adapter_id": bound.request.capability.adapter_id,
             "adapter_version": bound.request.capability.adapter_version,
             "risk_level": bound.request.capability.risk_level.value,
-            "targets": list(bound.request.targets),
+            "targets": [
+                self._safe_approval_target(target) for target in bound.request.targets
+            ],
             "operations": list(bound.request.operations),
             "side_effects": list(bound.request.capability.side_effects),
             "budget": dict(request_payload["budget"]),
