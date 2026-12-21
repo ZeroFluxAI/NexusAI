@@ -50,7 +50,16 @@ def _target(value: object) -> str:
     if any(ord(ch) < 33 for ch in value) or any(ch in value for ch in "/\\@?#"):
         raise AdapterInputError("target contains URL syntax, whitespace or control characters.")
     try:
-        return ipaddress.ip_address(value).compressed
+        address = ipaddress.ip_address(value)
+        if address in {
+            ipaddress.ip_address("169.254.169.254"),
+            ipaddress.ip_address("169.254.170.2"),
+            ipaddress.ip_address("100.100.100.200"),
+            ipaddress.ip_address("168.63.129.16"),
+            ipaddress.ip_address("fd00:ec2::254"),
+        }:
+            raise AdapterInputError("Cloud metadata service addresses are never valid tool targets.")
+        return address.compressed
     except ValueError:
         host = value.rstrip(".").encode("idna").decode("ascii").lower()
         if len(host) > 253 or not host or any(
