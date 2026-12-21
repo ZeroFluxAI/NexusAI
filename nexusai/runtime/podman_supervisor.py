@@ -89,13 +89,18 @@ class PodmanWorkerSupervisor:
             state TEXT NOT NULL CHECK(state IN ('created','running','stopped','unknown')),
             created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
             output_ref TEXT, output_bytes INTEGER NOT NULL DEFAULT 0,
-            exit_code INTEGER
+            exit_code INTEGER, mounts_json TEXT NOT NULL DEFAULT '[]'
         )""")
+        columns = {row["name"] for row in self._db.execute("PRAGMA table_info(workers)")}
+        if "mounts_json" not in columns:
+            self._db.execute("ALTER TABLE workers ADD COLUMN mounts_json TEXT NOT NULL DEFAULT '[]'")
         output_root = Path(output_directory) if output_directory else state.parent / "worker-output"
         output_key = hmac.digest(signing_key, b"NexusAI worker output encryption key v1", "sha256")
         self._outputs = EncryptedFileBlobStore(output_root, output_key, max_bytes=1_073_741_824)
         self._processes: dict[str, subprocess.Popen] = {}
         self._specs: dict[str, WorkerLaunchSpec] = {}
+        if os.name != "posix":
+            raise PodmanSupervisorError("Rootless Podman worker execution requires a POSIX host.")
         self._verify_rootless_runtime()
 
     def _env(self) -> dict[str, str]:
@@ -129,8 +134,9 @@ class PodmanWorkerSupervisor:
     def _now() -> datetime:
         return datetime.now(timezone.utc)
 
-    def _mount_args(self, spec: WorkerLaunchSpec) -> list[str]:
+    def _mount_args(self, spec: WorkerLaunchSpec) -> tuple[list[str], list[dict[str, object]]]:
         args: list[str] = []
+        expected: list[dict[str, object]] = []
         for mount in spec.mounts:
             if self._mount_resolver is None:
                 raise PodmanSupervisorError("A trusted opaque-reference mount resolver is required.")
@@ -140,9 +146,18 @@ class PodmanWorkerSupervisor:
             resolved = source.resolve(strict=True)
             if not resolved.is_file() and not resolved.is_dir():
                 raise PodmanSupervisorError("Mount source must be a regular file or directory.")
+            if "," in str(resolved) or "," in mount.destination:
+                raise PodmanSupervisorError("Mount paths containing Podman mount separators are prohibited.")
             mode = "ro" if mount.access == "read_only" else "rw"
             args.extend(["--mount", f"type=bind,src={resolved},dst={mount.destination},{mode}=true"])
-        return args
+            expected.append({"source": str(resolved), "destination": mount.destination, "rw": mount.access == "read_write"})
+        return args, expected
+
+    def _record_by_container(self, container: str) -> sqlite3.Row:
+        row = self._db.execute("SELECT * FROM workers WHERE container_name=?", (container,)).fetchone()
+        if row is None:
+            raise KeyError(container)
+        return row
 
     def _record(self, job_id: str) -> sqlite3.Row:
         row = self._db.execute("SELECT * FROM workers WHERE job_id=?", (job_id,)).fetchone()
@@ -166,6 +181,7 @@ class PodmanWorkerSupervisor:
             worker_id = uuid.uuid4().hex
             container = f"nexusai-{spec.job_id}"
             created = self._now().isoformat()
+            mount_args, expected_mounts = self._mount_args(spec)
             args = [
                 "create", "--pull=never", "--name", container,
                 "--label", f"nexusai.managed=true",
@@ -173,22 +189,24 @@ class PodmanWorkerSupervisor:
                 "--label", f"nexusai.worker_id={worker_id}",
                 "--label", f"nexusai.spec_digest={spec.spec_digest}",
                 "--network=none", "--read-only", "--cap-drop=ALL",
-                "--security-opt=no-new-privileges",
+                "--security-opt=no-new-privileges", "--pid=private", "--ipc=private", "--uts=private",
                 "--pids-limit", str(spec.limits.process_count),
-                "--memory", str(spec.limits.memory_bytes),
+                "--memory", str(spec.limits.memory_bytes), "--memory-swap", str(spec.limits.memory_bytes),
                 "--cpus", f"{spec.limits.cpu_millicores / 1000:.3f}",
+                "--ulimit", f"fsize={spec.limits.file_size_bytes}:{spec.limits.file_size_bytes}",
+                "--ulimit", "nofile=256:256",
                 "--user", "65532:65532",
                 "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=67108864",
                 "--tmpfs", f"/output:rw,noexec,nosuid,nodev,size={spec.limits.output_bytes}",
-                *self._mount_args(spec),
+                *mount_args,
                 "--entrypoint", "/usr/bin/sleep",
                 spec.image_digest, "86400",
             ]
             self._command(*args)
             try:
                 self._db.execute(
-                    "INSERT INTO workers(job_id,worker_id,container_name,spec_digest,state,created_at) VALUES(?,?,?,?,?,?)",
-                    (spec.job_id, worker_id, container, spec.spec_digest, "created", created),
+                    "INSERT INTO workers(job_id,worker_id,container_name,spec_digest,state,created_at,mounts_json) VALUES(?,?,?,?,?,?,?)",
+                    (spec.job_id, worker_id, container, spec.spec_digest, "created", created, json.dumps(expected_mounts, sort_keys=True)),
                 )
             except Exception:
                 self._command("rm", "--force", container, check=False)
@@ -224,6 +242,16 @@ class PodmanWorkerSupervisor:
                 raise PodmanSupervisorError("Container image digest could not be verified.")
         security = host.get("SecurityOpt") or []
         cap_drop = host.get("CapDrop") or []
+        expected_mounts = json.loads(self._record_by_container(container)["mounts_json"])
+        actual_mounts = [
+            {"source": item.get("Source"), "destination": item.get("Destination"), "rw": item.get("RW") is True}
+            for item in (data.get("Mounts") or []) if item.get("Type") == "bind"
+        ]
+        if sorted(actual_mounts, key=lambda x: x["destination"]) != sorted(expected_mounts, key=lambda x: x["destination"]):
+            raise PodmanSupervisorError("Container bind mounts differ from the exact authorized mount list.")
+        tmpfs = host.get("Tmpfs") or {}
+        if set(tmpfs) != {"/tmp", "/output"}:
+            raise PodmanSupervisorError("Container tmpfs mounts do not match the restricted worker layout.")
         if (
             host.get("NetworkMode") != "none"
             or host.get("ReadonlyRootfs") is not True
@@ -233,6 +261,9 @@ class PodmanWorkerSupervisor:
             or int(host.get("Memory") or 0) < spec.limits.memory_bytes
             or int(host.get("NanoCpus") or 0) < spec.limits.cpu_millicores * 1_000_000
             or str(config.get("User", "")) not in {"65532:65532", "65532"}
+            or host.get("PidMode") == "host" or host.get("IpcMode") == "host"
+            or host.get("UTSMode") == "host" or host.get("Privileged") is True
+            or any("unconfined" in str(item).lower() for item in security)
         ):
             raise PodmanSupervisorError("Podman did not enforce every required isolation/resource control.")
         if state.get("Running") not in {False, True}:
