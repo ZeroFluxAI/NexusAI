@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerofluxai.github.io/NexusAI/schemas/worker-result.schema.json",
+  "title": "NexusAI Worker Result",
+  "description": "Bounded result envelope returned by a trusted isolated-worker supervisor. It contains only an opaque evidence reference, never raw output bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "worker_id",
+    "job_id",
+    "status",
+    "output_ref",
+    "output_bytes",
+    "exit_code",
+    "started_at",
+    "finished_at",
+    "error_code"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "worker_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "job_id": { "type": "string", "format": "uuid" },
+    "status": {
+      "enum": ["succeeded", "failed", "cancelled", "timed_out", "partial"]
+    },
+    "output_ref": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^/\\\\\\u0000-\\u0020]+$"
+    },
+    "output_bytes": { "type": "integer", "minimum": 0, "maximum": 1073741824 },
+    "exit_code": { "type": ["integer", "null"] },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "error_code": { "type": ["string", "null"], "maxLength": 128 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "output_bytes": { "minimum": 1 } } },
+      "then": { "properties": { "output_ref": { "type": "string" } } }
+    },
+    {
+      "if": { "properties": { "status": { "const": "succeeded" } } },
+      "then": { "properties": { "exit_code": { "const": 0 } } }
+    },
+    {
+      "if": { "properties": { "status": { "enum": ["failed", "timed_out"] } } },
+      "then": { "properties": { "error_code": { "type": "string", "minLength": 1 } } }
+    }
+  ]
+}
