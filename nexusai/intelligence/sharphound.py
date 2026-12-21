@@ -205,6 +205,8 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                 ))
         # Primary group membership is explicit on user/computer records.
         primary_group_sid = item.get("PrimaryGroupSID", item.get("primaryGroupSID"))
+        if primary_group_sid == "":
+            primary_group_sid = None
         if primary_group_sid is not None:
             primary_group_sid = _text(primary_group_sid, "PrimaryGroupSID", 512)
             if primary_group_sid in nodes:
