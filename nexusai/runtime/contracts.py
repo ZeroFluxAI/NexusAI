@@ -16,7 +16,7 @@ from pathlib import PurePosixPath
 from typing import Callable, Literal, Protocol
 
 from nexusai.core.digests import sha256_digest
-from nexusai.core.models import ResourceBudget
+from nexusai.core.models import ResourceBudget, RiskLevel
 
 
 class WorkerContractError(ValueError):
@@ -133,6 +133,7 @@ class WorkerLaunchSpec:
     adapter_id: str
     adapter_version: str
     capability_id: str
+    risk_level: RiskLevel
     executable: str
     argv: tuple[str, ...]
     image_digest: str
@@ -154,6 +155,8 @@ class WorkerLaunchSpec:
             raise WorkerContractError("job_id and engagement_id must be UUIDs.") from exc
         if not isinstance(self.budget, ResourceBudget):
             raise WorkerContractError("budget must be a validated ResourceBudget.")
+        if not isinstance(self.risk_level, RiskLevel):
+            raise WorkerContractError("risk_level must be a validated RiskLevel.")
         if not re.fullmatch(r"[0-9a-f]{64}", self.request_digest):
             raise WorkerContractError("request_digest must be a lowercase SHA-256 digest.")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image_digest):
@@ -191,6 +194,7 @@ class WorkerLaunchSpec:
             "job_id": self.job_id, "engagement_id": self.engagement_id,
             "request_digest": self.request_digest, "adapter_id": self.adapter_id,
             "adapter_version": self.adapter_version, "capability_id": self.capability_id,
+            "risk_level": self.risk_level.value,
             "executable": self.executable, "argv": list(self.argv),
             "image_digest": self.image_digest,
             "budget": {
