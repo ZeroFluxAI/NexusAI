@@ -161,6 +161,15 @@ class WorkerDispatcher:
                 or verifier(authorization) is not True
                 or guard() is not True
             ):
+                self._coordinator.record_runtime_event(
+                    spec.job_id,
+                    "worker.dispatch_denied",
+                    actor=self._actor,
+                    payload_digest=sha256_digest({
+                        "reason": "prestart_recheck_failed",
+                        "spec_digest": spec.spec_digest,
+                    }),
+                )
                 raise WorkerDispatchError(
                     "Manifest, durable authorization or execution guard changed before worker start."
                 )
