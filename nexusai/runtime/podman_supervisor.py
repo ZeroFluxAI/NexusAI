@@ -259,7 +259,7 @@ class PodmanWorkerSupervisor:
             or "ALL" not in cap_drop
             or not any("no-new-privileges" in str(item) for item in security)
             or int(host.get("PidsLimit") or 0) < spec.limits.process_count
-            or int(host.get("Memory") or 0) < spec.limits.memory_bytes
+            or int(host.get("Memory") or 0) < spec.limits.memory_bytes\n            or int(host.get("MemorySwap") or 0) < spec.limits.memory_bytes
             or int(host.get("NanoCpus") or 0) < spec.limits.cpu_millicores * 1_000_000
             or str(config.get("User", "")) not in {"65532:65532", "65532"}
             or host.get("PidMode") == "host" or host.get("IpcMode") == "host"
