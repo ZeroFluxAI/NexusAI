@@ -81,18 +81,19 @@ control has been installed or verified.
 - [x] Unit tests for correlation, duplicate rejection, scoring, and input bounds.
 
 ### Remaining Phase 2 work
-- [ ] Network telemetry and detection (Zeek, Suricata, Wireshark).
+- [x] Offline network telemetry report ingestion: Zeek conn.log and Suricata EVE flow/alert.
 - [x] Cloud posture report ingestion: Prowler OCSF and ScoutSuite exported reports.
 - [ ] Live cloud posture collection, additional provider/version compatibility fixtures, and richer normalized resource details.
 - [ ] Kubernetes and runtime security (Kubescape, kube-bench, Falco, Tetragon).
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
-- [ ] Asset identity resolution and relationship confidence/collision handling.
+- [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
 - [ ] Live domain-specific adapters and relationship extraction with evidence-backed attack-path candidates and uncertainty.
 - [ ] Risk model calibration and evidence-quality integration.
-- [ ] Remediation previews and vulnerability lifecycle tracking.
-- [ ] Domain-specific adapters, security tests, and authorized lab validation.
+- [x] Append-only finding lifecycle transition validation and event replay.
+- [ ] Persistent finding storage, workflow approvals, remediation previews, and vulnerability lifecycle service.
+- [ ] Additional network formats (including Wireshark/tshark exports), Kubernetes/runtime and identity-provider report ingestion, security tests, and authorized lab validation.
 
 See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 
@@ -113,7 +114,7 @@ integrations/. They are not activated by this catalogue. Each requires its
 documented source/security/licence gates. Pentest-AI's AUP has not been accepted.
 
 ## Validation status
-The existing Phase 1 CI passed for the earlier PR #6 code head. New parser and
-dashboard tests on PR #7 have not yet been observed passing in CI. The remote
-editing workflow has not executed the Python test suite locally. No external
-scanner has been launched, and no end-to-end scan is claimed complete.
+Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
+3.13. Phase 2 CI is run on the PR head across the same Python versions; the
+latest result must be checked before treating this branch snapshot as passed.
+No external scanner has been launched, and no end-to-end scan is claimed complete.
