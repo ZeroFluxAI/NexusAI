@@ -214,7 +214,6 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                 inherited = ace.get("IsInherited", ace.get("isInherited", False))
                 if type(inherited) is not bool:
                     raise ValueError("ACE IsInherited must be a boolean.")
-                edge_counter += 1
                 edge_hash = hashlib.sha256(
                     f"{report_digest}:ace:{owner_id}:{principal_id}:{right_name}:{ace_index}".encode()
                 ).hexdigest()
