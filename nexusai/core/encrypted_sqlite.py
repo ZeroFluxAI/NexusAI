@@ -1,7 +1,9 @@
 """SQLCipher-backed metadata connections, encrypted backup and key rotation.
 
-Keys are caller-managed 32-byte random values. This module never writes keys
-or passphrases to disk, environment variables, database pragmas, logs or argv.
+Keys are caller-managed 32-byte random values. They are passed only to
+SQLCipher's in-process keying/export statements; they are never persisted in
+database files, environment variables, logs or process arguments. Callers must
+not enable SQL tracing that records keying/export statements.
 """
 from __future__ import annotations
 
