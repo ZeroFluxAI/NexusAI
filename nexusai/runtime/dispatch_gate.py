@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Callable
 from uuid import UUID, uuid4
 
+from nexusai.core.models import RiskLevel
 from nexusai.runtime.contracts import (
     IsolationAttestation,
     WorkerContractError,
@@ -68,6 +69,10 @@ def _authorization_is_fresh(
         and authorization.request_digest == spec.request_digest
         and authorization.policy_version == current_policy_version
         and authorization.policy_expires_at > now
+        and (
+            spec.risk_level not in {RiskLevel.HIGH, RiskLevel.CRITICAL}
+            or authorization.approval_id is not None
+        )
     )
 
 
