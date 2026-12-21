@@ -94,7 +94,8 @@ control has been installed or verified.
 - [x] Offline Falco JSON alert ingestion (bounded JSONL import; no live collection).
 - [x] Offline Tetragon process-event JSONL ingestion (bounded import; no live collection).
 - [ ] Kubescape report formats and live Kubernetes/runtime collection.
-- [x] Offline BloodHound OpenGraph identity-node and explicit relationship importer.\n- [ ] Native BloodHound/SharpHound export variants, live API integration, and evidence-backed attack-path analysis.
+- [x] Offline BloodHound OpenGraph identity-node and explicit relationship importer.
+- [ ] Native BloodHound/SharpHound export variants, live API integration, and evidence-backed attack-path analysis.
 - [x] Offline OWASP Threat Dragon v1/v2 threat-model JSON importer.
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
 - [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
