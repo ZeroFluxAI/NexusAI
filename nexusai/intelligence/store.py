@@ -241,7 +241,9 @@ class SQLiteFindingStore:
                 raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
         if any(ord(char) < 32 for value in (approval_id, event_id, finding_id, requester, approver, reason) for char in value):
             raise ValueError("Approval text fields must not contain control characters.")
-        if requester == approver:
+        requester = requester.strip()
+        approver = approver.strip()
+        if requester.casefold() == approver.casefold():
             raise ValueError("Requester and approver must be different people (four-eyes rule).")
         self._validate_timestamp(requested_at, "requested_at")
         with self._lock:
@@ -317,7 +319,7 @@ class SQLiteFindingStore:
                     raise ValueError("Approval request does not exist.")
                 if row["status"] != ApprovalStatus.PENDING.value:
                     raise ValueError("Only pending approval requests can be decided.")
-                if row["approver"] != actor:
+                if row["approver"].casefold() != actor.strip().casefold():
                     raise ValueError("Only the designated approver may decide this request.")
                 requested_time = self._validate_timestamp(row["requested_at"], "requested_at")
                 if decision_time < requested_time:
@@ -369,7 +371,7 @@ class SQLiteFindingStore:
                     raise ValueError("Approval request does not exist.")
                 if row["status"] != ApprovalStatus.PENDING.value:
                     raise ValueError("Only pending approval requests can be cancelled.")
-                if row["requester"] != actor:
+                if row["requester"].casefold() != actor.strip().casefold():
                     raise ValueError("Only the requester may cancel this approval request.")
                 requested_time = self._validate_timestamp(row["requested_at"], "requested_at")
                 if self._validate_timestamp(occurred_at, "occurred_at") < requested_time:
