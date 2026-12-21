@@ -138,8 +138,8 @@ def parse_suricata_eve_record(record: Mapping[str, Any]) -> DomainSignal:
 
 def iter_jsonl_records(lines: Iterable[str], *, max_records: int = 100_000) -> Iterator[dict[str, Any]]:
     """Yield bounded JSON objects from caller-supplied JSONL lines."""
-    if type(max_records) is not int or not 1 <= max_records <= 1_000_000:
-        raise ValueError("max_records must be an integer from 1 to 1000000.")
+    if type(max_records) is not int or not 1 <= max_records <= 100_000:
+        raise ValueError("max_records must be an integer from 1 to 100000.")
     count = 0
     for line_number, line in enumerate(lines, start=1):
         if not isinstance(line, str):
