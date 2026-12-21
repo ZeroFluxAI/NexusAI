@@ -1,0 +1,28 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/finding.schema.json",
+  "title":"NexusAI Finding","type":"object","additionalProperties":false,
+  "required":["id","schema_version","engagement_id","title","status","severity","confidence","observations","created_at","updated_at"],
+  "properties":{
+    "id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
+    "engagement_id":{"type":"string","format":"uuid"},
+    "title":{"type":"string","minLength":1,"maxLength":300},
+    "status":{"enum":["candidate","observed","validated","rejected"]},
+    "severity":{"enum":["unknown","informational","low","medium","high","critical"]},
+    "confidence":{"enum":["unknown","low","medium","high"]},
+    "observations":{"type":"array","items":{"type":"string","format":"uuid"},"uniqueItems":true},
+    "evidence":{"type":"array","items":{"type":"string","format":"uuid"},"uniqueItems":true},
+    "validation":{"type":["object","null"],"additionalProperties":false,
+      "required":["method","validator","validated_at","result"],
+      "properties":{
+        "method":{"type":"string","minLength":1,"maxLength":200},
+        "validator":{"type":"string","minLength":1,"maxLength":128},
+        "validated_at":{"type":"string","format":"date-time"},
+        "result":{"enum":["confirmed","not_reproduced","false_positive","out_of_scope"]},
+        "notes":{"type":"string","maxLength":4000}
+      }
+    },
+    "created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"}
+  },
+  "allOf":[{"if":{"properties":{"status":{"const":"validated"}},"required":["status"]},"then":{"properties":{"validation":{"type":"object"}}}}]
+}
