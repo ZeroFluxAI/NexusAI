@@ -206,18 +206,19 @@ class EngagementStore:
         )
 
     def verify_audit_chain(self) -> bool:
-        previous = None
-        for row in self._db.execute("SELECT * FROM engagement_events ORDER BY sequence"):
-            fields = {
-                "event_id": row["event_id"], "engagement_id": row["engagement_id"],
-                "actor": row["actor"], "event_type": row["event_type"],
-                "payload_digest": row["payload_digest"], "occurred_at": row["occurred_at"],
-                "previous_digest": previous,
-            }
-            if row["previous_digest"] != previous or sha256_digest(fields) != row["event_digest"]:
-                return False
-            previous = row["event_digest"]
-        return True
+        with self._lock:
+            previous = None
+            for row in self._db.execute("SELECT * FROM engagement_events ORDER BY sequence"):
+                fields = {
+                    "event_id": row["event_id"], "engagement_id": row["engagement_id"],
+                    "actor": row["actor"], "event_type": row["event_type"],
+                    "payload_digest": row["payload_digest"], "occurred_at": row["occurred_at"],
+                    "previous_digest": previous,
+                }
+                if row["previous_digest"] != previous or sha256_digest(fields) != row["event_digest"]:
+                    return False
+                previous = row["event_digest"]
+            return True
 
     def _member(self, engagement_id: str, subject: str) -> Membership:
         row = self._db.execute(
