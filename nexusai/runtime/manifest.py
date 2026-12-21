@@ -43,7 +43,10 @@ class AdapterManifest:
             raise ValueError("Manifest argv_prefix must be a non-empty immutable tuple.")
         if self.argv_prefix[0] != self.executable:
             raise ValueError("Manifest argv_prefix must begin with the declared executable.")
-        if any(not isinstance(arg, str) or not arg or "\x00" in arg for arg in self.argv_prefix):
+        if len(self.argv_prefix) > 256 or any(
+            not isinstance(arg, str) or not arg or "\x00" in arg or len(arg) > 4096
+            for arg in self.argv_prefix
+        ):
             raise ValueError("Manifest argv_prefix contains an invalid argument.")
         if not isinstance(self.allowed_environment_names, tuple) or any(
             not isinstance(name, str) or not name for name in self.allowed_environment_names
@@ -55,6 +58,7 @@ class AdapterManifest:
             not isinstance(item, tuple) or len(item) != 3
             or not isinstance(item[0], str) or not item[0].strip()
             or len(item[0]) > 512 or "/" in item[0] or "\\" in item[0]
+            or any(ord(char) < 33 for char in item[0])
             or not isinstance(item[1], str) or not item[1].startswith("/")
             or item[2] not in {"read_only", "read_write"}
             for item in self.allowed_mounts
@@ -64,6 +68,8 @@ class AdapterManifest:
             raise ValueError("Allowed mounts must be unique.")
         if not isinstance(self.allowed_egress_ports, tuple):
             raise TypeError("allowed_egress_ports must be a tuple.")
+        if len(self.allowed_egress_ports) > 32:
+            raise ValueError("At most 32 egress ports may be allowlisted.")
         if len(set(self.allowed_egress_ports)) != len(self.allowed_egress_ports):
             raise ValueError("Allowed egress ports must be unique.")
         if any(type(port) is not int or not 1 <= port <= 65535 for port in self.allowed_egress_ports):
