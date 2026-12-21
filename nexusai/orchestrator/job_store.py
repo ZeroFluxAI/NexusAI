@@ -372,6 +372,15 @@ class JobStore:
             row = self._connection.execute(
                 "SELECT * FROM jobs WHERE job_id=?", (job_id,)
             ).fetchone()
+            approved_addresses = (
+                tuple(
+                    item["address"] for item in self._connection.execute(
+                        "SELECT address FROM job_egress_addresses WHERE job_id=? ORDER BY address",
+                        (job_id,),
+                    ).fetchall()
+                )
+                if row is not None else ()
+            )
         if row is None:
             raise JobNotFound(job_id)
         return self._record(row)
@@ -417,12 +426,7 @@ class JobStore:
             adapter_version=row["adapter_version"],
             capability_version=row["capability_version"],
             risk_level=RiskLevel(row["capability_risk_level"]),
-            approved_addresses=tuple(
-                item["address"] for item in self._connection.execute(
-                    "SELECT address FROM job_egress_addresses WHERE job_id=? ORDER BY address",
-                    (job_id,),
-                ).fetchall()
-            ),
+            approved_addresses=approved_addresses,
             request_digest=row["request_digest"],
             budget=ResourceBudget(
                 timeout_seconds=row["timeout_seconds"],
