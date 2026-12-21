@@ -25,6 +25,7 @@ Core platform contracts:
 - [Evidence and Finding Lifecycle](documentation/EVIDENCE_AND_FINDINGS.md)
 - [JSON Schemas](nexusai/schemas/)
 - [Audit Ledger](nexusai/audit/README.md)
+- [Orchestrator](nexusai/orchestrator/README.md)
 - [Policy Package](nexusai/policy/README.md)
 
 ## Source integrations
@@ -34,4 +35,4 @@ Their original licences and notices remain applicable.
 
 ## Development status
 
-Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. The initial default-deny policy evaluator and an in-memory hash-chained audit ledger are implemented but not yet wired to dispatch or durable storage. Nine JSON Schemas are provided; policy and audit schemas still require formal meta-validation. No integrations have been executed, and production readiness is not established.
+Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. The initial default-deny policy evaluator, in-memory audit ledger, and SQLite-backed job store are implemented as core primitives. Jobs cannot enter authorized/running states through generic transitions; authorization is bound to a fresh policy decision and execution lease. These components are not yet wired to a worker or adapter dispatcher. Ten JSON Schemas are provided; formal schema meta-validation and all runtime tests remain outstanding. No integrations have been executed, and production readiness is not established.
