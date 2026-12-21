@@ -59,7 +59,7 @@ class AdapterManifest:
             or item[2] not in {"read_only", "read_write"}
             for item in self.allowed_mounts
         ):
-            raise TypeError("allowed_mounts must contain (absolute_destination, access) tuples.")
+            raise TypeError("allowed_mounts must contain (source_ref, absolute_destination, access) tuples.")
         if len(set(self.allowed_mounts)) != len(self.allowed_mounts):
             raise ValueError("Allowed mounts must be unique.")
         if not isinstance(self.allowed_egress_ports, tuple):
