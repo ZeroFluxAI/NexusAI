@@ -213,3 +213,13 @@ def test_policy_audit_events_require_real_engagement_membership(tmp_path):
         store.record_policy_event(engagement_id, "spoofed-actor", "policy.allowed", "a" * 64)
     assert store.verify_audit_chain()
     store.close()
+
+
+def test_caller_constructed_authenticated_principal_is_not_trusted(tmp_path):
+    _, _, _, service, engagement_id = setup_services(tmp_path)
+    forged = AuthenticatedPrincipal(
+        subject="owner-1", issuer="https://identity.example.test",
+        authentication_context="mfa", authenticated=True,
+    )
+    with pytest.raises(EngagementAccessDenied, match="verified authenticated principal"):
+        service.bind(forged, make_request(engagement_id))
