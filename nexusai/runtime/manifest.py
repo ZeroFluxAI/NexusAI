@@ -45,12 +45,19 @@ class AdapterManifest:
             raise ValueError("Manifest argv_prefix must begin with the declared executable.")
         if any(not isinstance(arg, str) or not arg or "\x00" in arg for arg in self.argv_prefix):
             raise ValueError("Manifest argv_prefix contains an invalid argument.")
-        if not isinstance(self.allowed_environment_names, tuple):
-            raise TypeError("allowed_environment_names must be a tuple.")
+        if not isinstance(self.allowed_environment_names, tuple) or any(
+            not isinstance(name, str) or not name for name in self.allowed_environment_names
+        ):
+            raise TypeError("allowed_environment_names must be a tuple of non-empty strings.")
         if len(set(self.allowed_environment_names)) != len(self.allowed_environment_names):
             raise ValueError("Allowed environment names must be unique.")
-        if not isinstance(self.allowed_mounts, tuple):
-            raise TypeError("allowed_mounts must be a tuple.")
+        if not isinstance(self.allowed_mounts, tuple) or any(
+            not isinstance(item, tuple) or len(item) != 2
+            or not isinstance(item[0], str) or not item[0].startswith("/")
+            or item[1] not in {"read_only", "read_write"}
+            for item in self.allowed_mounts
+        ):
+            raise TypeError("allowed_mounts must contain (absolute_destination, access) tuples.")
         if len(set(self.allowed_mounts)) != len(self.allowed_mounts):
             raise ValueError("Allowed mounts must be unique.")
         if not isinstance(self.allowed_egress_ports, tuple):
