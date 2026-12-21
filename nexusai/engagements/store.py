@@ -41,7 +41,7 @@ class EngagementConflict(ValueError):
 @dataclass(frozen=True, slots=True)
 class EngagementRecord:
     engagement_id: str = field(repr=False)
-    name: str
+    name: str = field(repr=False)
     owner: str = field(repr=False)
     status: str
     policy_profile: str
