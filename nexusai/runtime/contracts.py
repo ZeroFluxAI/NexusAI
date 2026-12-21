@@ -396,8 +396,70 @@ class WorkerResult:
             raise WorkerContractError("error_code must be a bounded string or null.")
 
 
+@dataclass(frozen=True, slots=True)
+class WorkerRecoverySnapshot:
+    """Signed supervisor inventory for one job after a control-plane restart.
+
+    A snapshot is evidence about supervisor-observed state, not permission to
+    resume or finalize a job. Unknown state must remain unresolved. A stopped
+    worker may be finalized only when a separately authenticated completion
+    record is available and validated by the recovery coordinator.
+    """
+
+    job_id: str
+    supervisor_id: str
+    state: Literal["running", "stopped", "unknown"]
+    inspected_at: datetime
+    worker_id: str | None
+    spec_digest: str | None
+    signature: str
+
+    def __post_init__(self) -> None:
+        try:
+            UUID(self.job_id)
+        except (TypeError, ValueError) as exc:
+            raise WorkerContractError("Recovery snapshot job_id must be a UUID.") from exc
+        if (
+            not isinstance(self.supervisor_id, str)
+            or not self.supervisor_id.strip()
+            or len(self.supervisor_id) > 256
+            or not isinstance(self.signature, str)
+            or not self.signature.strip()
+            or len(self.signature) > 4096
+        ):
+            raise WorkerContractError("Recovery snapshot supervisor identity and signature are required.")
+        if self.state not in {"running", "stopped", "unknown"}:
+            raise WorkerContractError("Recovery snapshot state is invalid.")
+        if not isinstance(self.inspected_at, datetime) or self.inspected_at.tzinfo is None:
+            raise WorkerContractError("Recovery snapshot inspection time must be timezone-aware.")
+        if self.state == "unknown":
+            if self.worker_id is not None or self.spec_digest is not None:
+                raise WorkerContractError("Unknown worker state cannot assert worker identity or specification.")
+        else:
+            if (
+                not isinstance(self.worker_id, str)
+                or not self.worker_id.strip()
+                or len(self.worker_id) > 256
+                or not isinstance(self.spec_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", self.spec_digest)
+            ):
+                raise WorkerContractError("Known worker state requires a worker ID and specification digest.")
+
+
 class WorkerSupervisor(Protocol):
     """Trusted deployment boundary; implementations must enforce, not merely report."""
+
+    def inspect_job(self, job_id: str) -> WorkerRecoverySnapshot:
+        """Return a signed inventory snapshot for a job after supervisor restart.
+
+        The lookup must use a durable supervisor-side job binding, not a
+        process-local handle cache. Return state='unknown' when identity or
+        liveness cannot be established; never infer 'stopped' from a missing
+        container/process record.
+        """
+
+    def verify_recovery_snapshot(self, snapshot: WorkerRecoverySnapshot) -> bool:
+        """Verify snapshot signature, supervisor trust, freshness and job binding."""
 
     def provision(self, spec: WorkerLaunchSpec) -> str:
         """Create a dormant sandbox atomically.
