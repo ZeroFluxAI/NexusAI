@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from nexusai.intelligence.lifecycle import (
@@ -243,6 +243,10 @@ class SQLiteFindingStore:
                 )
                 self._connection.execute("COMMIT")
                 return snapshot
+            except sqlite3.IntegrityError as exc:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise ValueError("Lifecycle event ID already exists or references an invalid finding.") from exc
             except Exception:
                 if self._connection.in_transaction:
                     self._connection.execute("ROLLBACK")
@@ -273,7 +277,7 @@ class SQLiteFindingStore:
                 raise ValueError("Finding does not exist.")
             events_rows = self._connection.execute(
                 """SELECT event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json
-                FROM lifecycle_events WHERE finding_id=? ORDER BY occurred_at,event_id""",
+                FROM lifecycle_events WHERE finding_id=? ORDER BY sequence""",
                 (finding_id,),
             ).fetchall()
         events = tuple(self._decode_event(item) for item in events_rows)
