@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from nexusai.core.digests import sha256_digest
 from nexusai.core.models import JobStatus
 from nexusai.evidence.service import EvidenceKind, EvidenceRef, EvidenceService, RedactionState
 from nexusai.orchestrator.service import JobCoordinator
@@ -111,6 +112,16 @@ class WorkerDispatcher:
                 execution_guard=guard,
                 authorization_verifier=verifier,
             )
+            self._coordinator.record_runtime_event(
+                spec.job_id,
+                "worker.attested",
+                actor=self._actor,
+                payload_digest=sha256_digest({
+                    "worker_id": verified.attestation.worker_id,
+                    "spec_digest": verified.spec_digest,
+                    "attestation_expires_at": verified.attestation.expires_at.isoformat(),
+                }),
+            )
             if (
                 self._manifests.validate(spec, authorization) is not True
                 or verifier(authorization) is not True
@@ -128,6 +139,15 @@ class WorkerDispatcher:
                 execution_guard=guard,
                 authorization_verifier=verifier,
             )
+            self._coordinator.record_runtime_event(
+                spec.job_id,
+                "worker.started",
+                actor=self._actor,
+                payload_digest=sha256_digest({
+                    "worker_id": verified.attestation.worker_id,
+                    "spec_digest": spec.spec_digest,
+                }),
+            )
             result = self._supervisor.wait(
                 verified.handle,
                 timeout_seconds=min(
@@ -138,7 +158,27 @@ class WorkerDispatcher:
             )
             worker_finished = True
             self._validate_result(result, spec, verified.attestation.worker_id)
+            self._coordinator.record_runtime_event(
+                spec.job_id,
+                "worker.completed",
+                actor=self._actor,
+                payload_digest=sha256_digest({
+                    "worker_id": result.worker_id,
+                    "job_id": result.job_id,
+                    "status": result.status,
+                    "output_bytes": result.output_bytes,
+                    "exit_code": result.exit_code,
+                    "finished_at": result.finished_at.isoformat(),
+                }),
+            )
             evidence = self._capture_output(result, spec, verified.handle)
+            if evidence is not None:
+                self._coordinator.record_runtime_event(
+                    spec.job_id,
+                    "worker.output_captured",
+                    actor=self._actor,
+                    payload_digest=evidence.sha256,
+                )
             if result.status == "succeeded" and guard() is not True:
                 raise WorkerDispatchError(
                     "Execution guard no longer permits successful completion."
@@ -168,6 +208,12 @@ class WorkerDispatcher:
                         kind="scanner_report",
                         actor=self._actor,
                     )
+                    self._coordinator.record_runtime_event(
+                        spec.job_id,
+                        "worker.observation_linked",
+                        actor=self._actor,
+                        payload_digest=observation.payload_digest,
+                    )
                 except Exception as exc:
                     observation_error = type(exc).__name__
             return DispatchOutcome(
@@ -180,6 +226,15 @@ class WorkerDispatcher:
         except Exception as exc:
             if not worker_finished and verified is not None:
                 self._stop_or_raise(verified.handle, exc)
+                self._coordinator.record_runtime_event(
+                    spec.job_id,
+                    "worker.termination_confirmed",
+                    actor=self._actor,
+                    payload_digest=sha256_digest({
+                        "worker_id": verified.attestation.worker_id,
+                        "reason": "worker_lifecycle_error",
+                    }),
+                )
             try:
                 current = self._coordinator.get_job(spec.job_id)
                 if current.status == JobStatus.RUNNING:
