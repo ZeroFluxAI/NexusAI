@@ -517,6 +517,10 @@ class JobStore:
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if not self.verify_audit_chain():
+                    raise InvalidTransition(
+                        "Job-event audit chain is invalid; refusing to append runtime events."
+                    )
                 row = self._connection.execute(
                     "SELECT * FROM jobs WHERE job_id=?", (job_id,)
                 ).fetchone()
