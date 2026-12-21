@@ -7,14 +7,14 @@ evidence provenance, normalized observations, and reporting.
 ## Phase 1 tool ecosystem
 The metadata catalog covers 27 tools across network discovery, attack-surface
 mapping, web and API testing, SAST, secrets, dependency security, SBOM, and IaC.
-It does not install, enable, or execute listed projects. Selected bounded parsers support Nuclei, ProjectDiscovery httpx, SARIF 2.1.0, Gitleaks, Trivy, Nmap XML, Bandit, OSV-Scanner, Checkov, Grype, and TruffleHog.
+It does not install, enable, or execute listed projects. Bounded importers cover selected native formats plus conservative generic JSON, JSONL, text-line, SBOM JSON, and hardened XML ingestion for additional tools. Imported records remain tool_reported.
 Imported output remains tool_reported, not independently validated.
 
 A read-only metadata CLI and offline report importer/exporter are available:
 
 - python -m nexusai tools list
 - python -m nexusai tools show nuclei
-- python -m nexusai import-output --tool nuclei --format nuclei-jsonl --input scan.jsonl --output report.json
+- python -m nexusai import-output --tool nuclei --format nuclei-jsonl --input scan.jsonl --output report.json\n- python -m nexusai import-output --tool subfinder --format projectdiscovery-jsonl --input subs.jsonl --output subs-report.json\n- python -m nexusai import-output --tool syft --format sbom-json --input sbom.json --output inventory.json\n- python -m nexusai import-output --tool owasp-zap --format generic-xml --input zap.xml --output zap-report.json
 - Add --report-format html to create a standalone HTML report.
 
 These commands inspect metadata or parse existing output; they do not run scanners.
