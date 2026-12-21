@@ -112,7 +112,8 @@ control has been installed or verified.
 - [ ] Evaluate on a representative labeled dataset and review thresholds before claiming calibration.
 - [x] Append-only finding lifecycle transition validation and event replay.
 - [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
-- [ ] Workflow approvals, remediation previews, multi-user service APIs, and deployment-grade storage.
+- [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
+- [ ] Remediation previews, authenticated multi-user service APIs, and deployment-grade storage.
 - [ ] Additional network formats (including Wireshark/tshark exports), native identity-provider formats, broader integration/security tests, and authorized lab validation.
 
 See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
