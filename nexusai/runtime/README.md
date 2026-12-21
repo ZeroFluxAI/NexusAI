@@ -78,8 +78,9 @@ is enabled by default.
 A non-empty worker result must conform to
 `nexusai/schemas/worker-result.schema.json` and carry an opaque output
 reference and declared byte count. The supervisor's `read_output` method receives the authorized
-maximum; the dispatcher independently checks the returned byte length before
-passing bytes to the injected EvidenceService. Captured reports are registered
+maximum; the dispatcher rejects launch specifications whose output ceiling
+exceeds the configured EvidenceService maximum and independently checks the
+returned byte length before passing bytes to the injected EvidenceService. Captured reports are registered
 as `SCANNER_REPORT` evidence with `NOT_REVIEWED` redaction state, bound to the
 same engagement and source job. The EvidenceService enforces its encrypted,
 access-controlled blob-backend requirement and audit callback. The dispatcher
