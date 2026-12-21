@@ -8,6 +8,8 @@ from __future__ import annotations
 import base64
 import hmac
 import json
+import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -66,6 +68,8 @@ class OIDCAuthenticator:
         required_amr: frozenset[str] = frozenset(),
         max_token_age_seconds: int = 3600,
         clock_skew_seconds: int = 30,
+        jwks_cache_ttl_seconds: int = 300,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         for name, value in (("issuer", issuer), ("client_id", client_id)):
             if not isinstance(value, str) or not value or len(value) > 512 or value != value.strip():
@@ -97,6 +101,10 @@ class OIDCAuthenticator:
             raise ValueError("max_token_age_seconds must be between 60 and 86400.")
         if type(clock_skew_seconds) is not int or not 0 <= clock_skew_seconds <= 60:
             raise ValueError("clock_skew_seconds must be between 0 and 60.")
+        if type(jwks_cache_ttl_seconds) is not int or not 1 <= jwks_cache_ttl_seconds <= 3600:
+            raise ValueError("jwks_cache_ttl_seconds must be between 1 and 3600.")
+        if not callable(clock):
+            raise TypeError("clock must be callable.")
         self._issuer = issuer
         self._client_id = client_id
         self._jwks_provider = jwks_provider
@@ -104,6 +112,69 @@ class OIDCAuthenticator:
         self._required_amr = required_amr
         self._max_age = max_token_age_seconds
         self._leeway = clock_skew_seconds
+        self._jwks_cache_ttl = jwks_cache_ttl_seconds
+        self._clock = clock
+        self._jwks_lock = threading.RLock()
+        self._jwks_cache = None
+        self._jwks_cached_at = 0.0
+        self._jwks_last_forced_refresh = float("-inf")
+
+    def _get_jwks(self, *, force_refresh: bool = False) -> Mapping[str, Any]:
+        now = self._clock()
+        with self._jwks_lock:
+            cache_fresh = (
+                self._jwks_cache is not None
+                and now - self._jwks_cached_at < self._jwks_cache_ttl
+            )
+            if cache_fresh and not force_refresh:
+                return self._jwks_cache
+            if (
+                force_refresh and cache_fresh
+                and now - self._jwks_last_forced_refresh < 30
+            ):
+                return self._jwks_cache
+            try:
+                response = self._jwks_provider()
+            except Exception:
+                raise OIDCAuthenticationError("Issuer signing keys are temporarily unavailable.") from None
+            if not isinstance(response, Mapping) or not isinstance(response.get("keys"), list):
+                raise OIDCAuthenticationError("Issuer JWKS response is invalid.")
+            keys = response["keys"]
+            if not 1 <= len(keys) <= 50 or any(not isinstance(item, Mapping) for item in keys):
+                raise OIDCAuthenticationError("Issuer JWKS key count or shape is invalid.")
+            snapshot = {"keys": [dict(item) for item in keys]}
+            self._jwks_cache = snapshot
+            self._jwks_cached_at = now
+            if force_refresh:
+                self._jwks_last_forced_refresh = now
+            return snapshot
+
+    @staticmethod
+    def _select_jwks_key(
+        jwks: Mapping[str, Any], *, kid: str, algorithm: str,
+    ) -> Mapping[str, Any] | None:
+        keys = jwks["keys"]
+        seen: set[str] = set()
+        selected = None
+        for item in keys:
+            key_id = item.get("kid")
+            if not isinstance(key_id, str) or not key_id or len(key_id) > 256 or key_id in seen:
+                raise OIDCAuthenticationError("Issuer JWKS contains missing or duplicate key IDs.")
+            seen.add(key_id)
+            if any(name in item for name in ("d", "p", "q", "dp", "dq", "qi", "oth", "k")):
+                raise OIDCAuthenticationError("Issuer JWKS must contain public verification keys only.")
+            if item.get("use") not in (None, "sig"):
+                continue
+            operations = item.get("key_ops")
+            if operations is not None and (
+                not isinstance(operations, list) or set(operations) != {"verify"}
+            ):
+                continue
+            if item.get("alg") not in (None, algorithm):
+                continue
+            if key_id == kid:
+                selected = item
+        return selected
 
     def authenticate(self, token: str, *, expected_nonce: str) -> AuthenticatedPrincipal:
         if not isinstance(token, str) or not token or len(token) > 16_384:
@@ -129,34 +200,11 @@ class OIDCAuthenticator:
             ):
                 raise OIDCAuthenticationError("OIDC token header is not permitted.")
 
-            jwks = self._jwks_provider()
-            if not isinstance(jwks, Mapping) or not isinstance(jwks.get("keys"), list):
-                raise OIDCAuthenticationError("Issuer JWKS response is invalid.")
-            keys = jwks["keys"]
-            if not 1 <= len(keys) <= 50:
-                raise OIDCAuthenticationError("Issuer JWKS key count is outside the allowed bounds.")
-            seen: set[str] = set()
-            selected = None
-            for item in keys:
-                if not isinstance(item, Mapping):
-                    raise OIDCAuthenticationError("Issuer JWKS contains a malformed key.")
-                key_id = item.get("kid")
-                if not isinstance(key_id, str) or not key_id or len(key_id) > 256 or key_id in seen:
-                    raise OIDCAuthenticationError("Issuer JWKS contains missing or duplicate key IDs.")
-                seen.add(key_id)
-                if any(name in item for name in ("d", "p", "q", "dp", "dq", "qi", "oth", "k")):
-                    raise OIDCAuthenticationError("Issuer JWKS must contain public verification keys only.")
-                if item.get("use") not in (None, "sig"):
-                    continue
-                operations = item.get("key_ops")
-                if operations is not None and (
-                    not isinstance(operations, list) or set(operations) != {"verify"}
-                ):
-                    continue
-                if item.get("alg") not in (None, algorithm):
-                    continue
-                if key_id == kid:
-                    selected = item
+            jwks = self._get_jwks()
+            selected = self._select_jwks_key(jwks, kid=kid, algorithm=algorithm)
+            if selected is None:
+                jwks = self._get_jwks(force_refresh=True)
+                selected = self._select_jwks_key(jwks, kid=kid, algorithm=algorithm)
             if selected is None:
                 raise OIDCAuthenticationError("OIDC signing key ID is not present in the trusted JWKS.")
             expected_key = {
