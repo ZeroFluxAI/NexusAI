@@ -9,6 +9,10 @@ from nexusai.adapters.normalizers import (
     normalize_gitleaks_json, normalize_httpx_jsonl, normalize_nuclei_jsonl,
     normalize_sarif, normalize_trivy_json,
 )
+from nexusai.adapters.normalizers_extended import (
+    normalize_bandit_json, normalize_checkov_json, normalize_grype_json,
+    normalize_nmap_xml, normalize_osv_json, normalize_trufflehog_jsonl,
+)
 from nexusai.reporting import render_html_report, render_json_report
 
 MAX_INPUT_BYTES=10*1024*1024
@@ -18,6 +22,12 @@ PARSERS={
     "sarif": normalize_sarif,
     "gitleaks-json": normalize_gitleaks_json,
     "trivy-json": normalize_trivy_json,
+    "bandit-json": normalize_bandit_json,
+    "osv-json": normalize_osv_json,
+    "checkov-json": normalize_checkov_json,
+    "grype-json": normalize_grype_json,
+    "trufflehog-jsonl": normalize_trufflehog_jsonl,
+    "nmap-xml": normalize_nmap_xml,
 }
 
 def _parser() -> argparse.ArgumentParser:
@@ -63,8 +73,14 @@ def main(argv: list[str] | None=None) -> int:
                 raise ValueError("httpx-jsonl format requires --tool httpx.")
             if args.format=="gitleaks-json" and definition.tool_id!="gitleaks":
                 raise ValueError("gitleaks-json format requires --tool gitleaks.")
-            if args.format=="trivy-json" and definition.tool_id!="trivy":
-                raise ValueError("trivy-json format requires --tool trivy.")
+            expected_tool = {
+                "trivy-json": "trivy", "bandit-json": "bandit",
+                "osv-json": "osv-scanner", "checkov-json": "checkov",
+                "grype-json": "grype", "trufflehog-jsonl": "trufflehog",
+                "nmap-xml": "nmap",
+            }.get(args.format)
+            if expected_tool is not None and definition.tool_id != expected_tool:
+                raise ValueError(f"{args.format} format requires --tool {expected_tool}.")
             raw=args.input.read_bytes()
             if len(raw)>MAX_INPUT_BYTES:
                 raise ValueError("Input report exceeds the 10 MiB CLI limit.")
