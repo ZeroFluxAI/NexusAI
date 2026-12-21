@@ -531,3 +531,8 @@ responses require exactly one JSON Content-Type and strict JSON parsing.
 Confidential OIDC clients can use HTTP Basic client authentication so secrets
 are not sent in the form body; the deployment must source those secrets from
 its vault.
+
+- Job authorization now binds the canonical engagement scope-rule digest into
+  durable job metadata and the dispatch audit record. Scope replacement causes
+  the live worker authorization guard to fail closed, alongside membership
+  revocation and engagement closure.
