@@ -84,10 +84,10 @@ def _is_verified_principal(principal: object) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class AuthorizedRequest:
-    request: PolicyRequest
-    engagement: EngagementRecord
+    request: PolicyRequest = field(repr=False)
+    engagement: EngagementRecord = field(repr=False)
     role: str
-    scope_rules: tuple
+    scope_rules: tuple = field(repr=False)
 
 
 class EngagementAuthorizationService:
