@@ -12,6 +12,7 @@ from typing import Callable
 from nexusai.core.models import JobStatus
 from nexusai.evidence.service import EvidenceKind, EvidenceRef, EvidenceService, RedactionState
 from nexusai.orchestrator.service import JobCoordinator
+from nexusai.observations.service import ObservationRecord, ObservationService
 from nexusai.runtime.contracts import (
     WorkerLaunchSpec,
     WorkerResult,
@@ -34,6 +35,8 @@ class DispatchOutcome:
     result: WorkerResult
     job_status: JobStatus
     evidence: EvidenceRef | None = None
+    observation: ObservationRecord | None = None
+    observation_error: str | None = None
 
 
 class WorkerDispatcher:
@@ -45,6 +48,7 @@ class WorkerDispatcher:
         supervisor: WorkerSupervisor,
         manifest_registry: AdapterManifestRegistry,
         evidence_service: EvidenceService,
+        observation_service: ObservationService,
         *,
         actor: str = "nexusai-runtime",
     ) -> None:
@@ -54,10 +58,13 @@ class WorkerDispatcher:
             raise TypeError("An administrator-controlled AdapterManifestRegistry is required.")
         if not isinstance(evidence_service, EvidenceService):
             raise TypeError("An encrypted, access-controlled EvidenceService is required.")
+        if not isinstance(observation_service, ObservationService):
+            raise TypeError("An ObservationService is required for tool-reported result linkage.")
         self._coordinator = coordinator
         self._supervisor = supervisor
         self._manifests = manifest_registry
         self._evidence = evidence_service
+        self._observations = observation_service
         self._actor = actor
 
     def dispatch(self, spec: WorkerLaunchSpec) -> DispatchOutcome:
@@ -140,7 +147,27 @@ class WorkerDispatcher:
                 actor=self._actor,
                 reason=f"worker_{result.status}",
             )
-            return DispatchOutcome(result=result, job_status=final.status, evidence=evidence)
+            observation = None
+            observation_error = None
+            if evidence is not None:
+                try:
+                    observation = self._observations.ingest_evidence(
+                        evidence_id=evidence.evidence_id,
+                        job_id=spec.job_id,
+                        adapter_id=spec.adapter_id,
+                        adapter_version=spec.adapter_version,
+                        kind="scanner_report",
+                        actor=self._actor,
+                    )
+                except Exception as exc:
+                    observation_error = type(exc).__name__
+            return DispatchOutcome(
+                result=result,
+                job_status=final.status,
+                evidence=evidence,
+                observation=observation,
+                observation_error=observation_error,
+            )
         except Exception as exc:
             if not worker_finished and verified is not None:
                 self._stop_or_raise(verified.handle, exc)
