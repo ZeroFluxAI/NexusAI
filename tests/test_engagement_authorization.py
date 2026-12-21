@@ -307,6 +307,13 @@ def test_engagement_service_scoped_job_listing_cancellation_and_forgery_rejectio
         service.get_job(forged, job_id)
     assert service.get_job(owner, job_id).job_id == job_id
 
+    outsider = principal("outsider-1")
+    with pytest.raises(EngagementAccessDenied) as existing_error:
+        service.get_job(outsider, job_id)
+    with pytest.raises(EngagementAccessDenied) as missing_error:
+        service.get_job(outsider, str(uuid.uuid4()))
+    assert str(existing_error.value) == str(missing_error.value)
+
     cancelled = service.cancel_job(operator, job_id)
     assert cancelled.status == JobStatus.CANCELLED
     assert service.get_job(owner, job_id).status == JobStatus.CANCELLED
