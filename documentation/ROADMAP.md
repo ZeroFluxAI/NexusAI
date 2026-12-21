@@ -77,6 +77,7 @@ control has been installed or verified.
 - [x] Deterministic, explainable 0-100 triage heuristic with explicit confidence reduction and versioned factors.
 - [x] Bounded graph traversal over explicitly supplied evidence-backed asset relationships; paths retain edge provenance.
 - [x] Typed network/cloud/Kubernetes/identity domain signal contracts with bounded attributes and evidence provenance.
+- [x] Explicit identity/network edge signal conversion into graph edges without inferred relationships.
 - [x] Unit tests for correlation, duplicate rejection, scoring, and input bounds.
 
 ### Remaining Phase 2 work
