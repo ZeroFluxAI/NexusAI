@@ -1,0 +1,219 @@
+"""SQLCipher-backed metadata connections, encrypted backup and key rotation.
+
+Keys are caller-managed 32-byte random values. This module never writes keys
+or passphrases to disk, environment variables, database pragmas, logs or argv.
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
+from typing import Callable, Protocol
+
+
+class EncryptedDatabaseError(RuntimeError):
+    """Raised when encrypted metadata cannot be opened or verified."""
+
+
+class DatabaseKeyProvider(Protocol):
+    def get_key(self, key_id: str) -> bytes:
+        """Retrieve a 32-byte key from an OS vault or external secret manager."""
+
+
+class CallbackKeyProvider:
+    """Thin adapter for a deployment-owned key-vault callback."""
+
+    def __init__(self, callback: Callable[[str], bytes]) -> None:
+        if not callable(callback):
+            raise TypeError("Key provider callback must be callable.")
+        self._callback = callback
+
+    def get_key(self, key_id: str) -> bytes:
+        if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
+            raise ValueError("key_id must be a bounded non-empty string.")
+        key = self._callback(key_id)
+        if not isinstance(key, bytes) or len(key) != 32:
+            raise EncryptedDatabaseError("Key provider did not return exactly 32 bytes.")
+        return key
+
+
+def _sqlcipher():
+    try:
+        import sqlcipher3
+    except ImportError as exc:
+        raise EncryptedDatabaseError(
+            "Encrypted metadata requires the 'encrypted-db' optional dependency."
+        ) from exc
+    return sqlcipher3
+
+
+def _validate_key(key: bytes) -> bytes:
+    if not isinstance(key, bytes) or len(key) != 32:
+        raise ValueError("SQLCipher key must contain exactly 32 bytes.")
+    return key
+
+
+def connect_database(
+    database_path: str | Path,
+    *,
+    encryption_key: bytes | None = None,
+    timeout: float = 5.0,
+    check_same_thread: bool = False,
+):
+    """Open SQLite or SQLCipher. Production can require encryption by env gate."""
+    if encryption_key is None:
+        if os.environ.get("NEXUSAI_REQUIRE_ENCRYPTED_DB") == "1" and str(database_path) != ":memory:":
+            raise EncryptedDatabaseError("Persistent metadata encryption is mandatory in this deployment.")
+        return sqlite3.connect(
+            str(database_path), timeout=timeout, isolation_level=None,
+            check_same_thread=check_same_thread,
+        )
+    key = _validate_key(encryption_key)
+    driver = _sqlcipher()
+    path = str(database_path)
+    if path != ":memory:":
+        expanded = Path(path).expanduser()
+        expanded.parent.mkdir(parents=True, exist_ok=True)
+        if expanded.is_symlink():
+            raise ValueError("Encrypted database path must not be a symbolic link.")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
+        if os.name == "posix":
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(expanded, flags, 0o600)
+        try:
+            if not os.path.isfile(expanded):
+                raise ValueError("Encrypted database path must be a regular file.")
+            if os.name == "posix":
+                os.fchmod(descriptor, 0o600)
+        finally:
+            os.close(descriptor)
+        path = str(expanded)
+    connection = driver.connect(
+        path, timeout=timeout, isolation_level=None,
+        check_same_thread=check_same_thread,
+    )
+    try:
+        connection.execute(f"PRAGMA key = \"x'{key.hex()}'\"")
+        connection.execute("PRAGMA cipher_memory_security = ON")
+        version = connection.execute("PRAGMA cipher_version").fetchone()
+        if version is None or not version[0]:
+            raise EncryptedDatabaseError("SQLCipher encryption support is unavailable.")
+        # Force page authentication now; a wrong key or plaintext database
+        # must fail before the application creates or mutates any schema.
+        connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        connection.row_factory = driver.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA trusted_schema = OFF")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute("PRAGMA synchronous = FULL")
+        if path != ":memory:":
+            connection.execute("PRAGMA journal_mode = WAL")
+        return connection
+    except Exception as exc:
+        connection.close()
+        if isinstance(exc, EncryptedDatabaseError):
+            raise
+        raise EncryptedDatabaseError(
+            "Encrypted metadata could not be authenticated; key mismatch or plaintext database detected."
+        ) from exc
+
+
+def _integrity_check(connection) -> None:
+    result = connection.execute("PRAGMA integrity_check").fetchone()
+    if result is None or result[0] != "ok":
+        raise EncryptedDatabaseError("Encrypted database failed SQLite integrity_check.")
+    cipher = connection.execute("PRAGMA cipher_integrity_check").fetchall()
+    if cipher and any(str(row[0]).lower() != "ok" for row in cipher):
+        raise EncryptedDatabaseError("Encrypted database failed SQLCipher page authentication checks.")
+
+
+def backup_encrypted_database(
+    source_path: str | Path,
+    destination_path: str | Path,
+    *,
+    source_key: bytes,
+    destination_key: bytes | None = None,
+) -> str:
+    """Create an atomic encrypted SQLCipher backup; no plaintext temp copy."""
+    source_key = _validate_key(source_key)
+    destination_key = _validate_key(destination_key if destination_key is not None else source_key)
+    source = Path(source_path).expanduser()
+    target = Path(destination_path).expanduser()
+    if source.resolve() == target.resolve():
+        raise ValueError("Encrypted backup destination must differ from source.")
+    if target.is_symlink() or target.exists():
+        raise ValueError("Encrypted backup destination must be new and must not be a symlink.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=".nexusai-encrypted-", suffix=".db", dir=target.parent)
+    os.close(descriptor)
+    temporary = Path(temporary_name)
+    source_connection = connect_database(source, encryption_key=source_key)
+    target_connection = None
+    try:
+        target_connection = connect_database(temporary, encryption_key=destination_key)
+        source_connection.backup(target_connection)
+        _integrity_check(target_connection)
+        target_connection.close()
+        target_connection = None
+        os.replace(temporary, target)
+        if os.name == "posix":
+            os.chmod(target, 0o600)
+        return str(target)
+    except Exception:
+        if target_connection is not None:
+            target_connection.close()
+        raise
+    finally:
+        source_connection.close()
+        temporary.unlink(missing_ok=True)
+
+
+def rotate_encrypted_database_key(
+    database_path: str | Path,
+    *,
+    old_key: bytes,
+    new_key: bytes,
+    encrypted_backup_path: str | Path,
+) -> str:
+    """Re-encrypt a database under a new key after creating a verified old-key backup."""
+    old_key, new_key = _validate_key(old_key), _validate_key(new_key)
+    if old_key == new_key:
+        raise ValueError("New SQLCipher key must differ from the current key.")
+    source_path = Path(database_path).expanduser()
+    backup_path = Path(encrypted_backup_path).expanduser()
+    if source_path.resolve() == backup_path.resolve():
+        raise ValueError("Backup path must differ from the live database.")
+    backup_encrypted_database(source_path, backup_path, source_key=old_key)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{source_path.name}.rotation-", suffix=".db", dir=source_path.parent
+    )
+    os.close(descriptor)
+    temporary = Path(temporary_name)
+    source_connection = connect_database(source_path, encryption_key=old_key)
+    target_connection = None
+    try:
+        source_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        target_connection = connect_database(temporary, encryption_key=new_key)
+        source_connection.backup(target_connection)
+        _integrity_check(target_connection)
+        target_connection.close()
+        target_connection = None
+        # Reopen with the new key before replacing the only live copy.
+        verified = connect_database(temporary, encryption_key=new_key)
+        _integrity_check(verified)
+        verified.close()
+        source_connection.close()
+        source_connection = None
+        os.replace(temporary, source_path)
+        if os.name == "posix":
+            os.chmod(source_path, 0o600)
+        return str(source_path)
+    except Exception:
+        if target_connection is not None:
+            target_connection.close()
+        raise
+    finally:
+        if source_connection is not None:
+            source_connection.close()
+        temporary.unlink(missing_ok=True)
