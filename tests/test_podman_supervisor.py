@@ -7,7 +7,7 @@ from subprocess import CompletedProcess
 import pytest
 
 from nexusai.core.models import ResourceBudget, RiskLevel
-from nexusai.runtime.contracts import NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits
+from nexusai.runtime.contracts import FilesystemMount, NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits
 from nexusai.runtime.podman_supervisor import PodmanSupervisorError, PodmanWorkerSupervisor
 
 
@@ -96,12 +96,13 @@ def make_spec(*, network=None):
     )
 
 
-def make_supervisor(tmp_path: Path, *, rootless=True):
+def make_supervisor(tmp_path: Path, *, rootless=True, database_key=None):
     runner = FakePodman(rootless=rootless)
     supervisor = PodmanWorkerSupervisor(
         tmp_path / "state.sqlite",
         supervisor_id="test-supervisor",
         signing_key=b"K" * 32,
+        database_key=database_key,
         podman_binary="/usr/bin/podman",
         run_factory=runner,
         popen_factory=FakeProcess,
@@ -214,3 +215,39 @@ def test_supervisor_enforces_its_own_output_ceiling(tmp_path):
     )
         supervisor.provision(oversized)
     supervisor.close()
+
+
+
+def test_supervisor_refuses_writable_host_bind_mounts(tmp_path):
+    from dataclasses import replace
+
+    supervisor, _ = make_supervisor(tmp_path)
+    spec = replace(
+        make_spec(),
+        mounts=(FilesystemMount("opaque-source-ref", "/workspace", "read_write"),),
+    )
+    with pytest.raises(PodmanSupervisorError, match="must be read-only"):
+        supervisor.provision(spec)
+    supervisor.close()
+
+
+def test_supervisor_shutdown_removes_unstarted_containers(tmp_path):
+    supervisor, runner = make_supervisor(tmp_path)
+    spec = make_spec()
+    handle = supervisor.provision(spec)
+    assert handle in runner.containers
+    supervisor.close()
+    assert handle not in runner.containers
+
+
+def test_supervisor_inventory_database_can_be_sqlcipher_encrypted(tmp_path):
+    from nexusai.core.encrypted_sqlite import connect_database
+
+    key = b"Q" * 32
+    supervisor, _ = make_supervisor(tmp_path, database_key=key)
+    supervisor.close()
+    database = tmp_path / "state.sqlite"
+    assert not database.read_bytes().startswith(b"SQLite format 3")
+    connection = connect_database(database, encryption_key=key)
+    assert connection.execute("SELECT count(*) FROM workers").fetchone()[0] == 0
+    connection.close()
