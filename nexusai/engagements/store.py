@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
 
-from nexusai.core.digests import sha256_digest
+from nexusai.core.digests import canonical_json_bytes, sha256_digest
 from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
 from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.core.models import ScopeRule
@@ -73,6 +74,7 @@ class ApprovalRequest:
     expires_at: str
     decided_at: str | None
     decision_reason_digest: str
+    request_summary: dict[str, object] = field(default_factory=dict, repr=False)
 
 
 class EngagementStore:
@@ -142,6 +144,8 @@ class EngagementStore:
                     expires_at TEXT NOT NULL,
                     decided_at TEXT,
                     decision_reason_digest TEXT NOT NULL DEFAULT '',
+                    request_summary_json TEXT NOT NULL DEFAULT '{}',
+                    request_summary_digest TEXT NOT NULL DEFAULT '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a',
                     FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
                 );
                 CREATE TABLE IF NOT EXISTS engagement_events (
@@ -156,8 +160,20 @@ class EngagementStore:
                     event_digest TEXT NOT NULL CHECK(length(event_digest)=64),
                     FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
                 );
-                PRAGMA user_version=1;
+                PRAGMA user_version=2;
             """)
+            approval_columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(approvals)")
+            }
+            if "request_summary_json" not in approval_columns:
+                self._db.execute(
+                    "ALTER TABLE approvals ADD COLUMN request_summary_json TEXT NOT NULL DEFAULT '{}'"
+                )
+            if "request_summary_digest" not in approval_columns:
+                self._db.execute(
+                    "ALTER TABLE approvals ADD COLUMN request_summary_digest TEXT NOT NULL DEFAULT '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'"
+                )
+            self._db.execute("PRAGMA user_version=2")
 
     @staticmethod
     def _uuid(value: str, field: str) -> str:
