@@ -516,6 +516,7 @@ class JobStore:
             "policy_version": authorization.policy_version,
             "expires_at": authorization.policy_expires_at.astimezone(timezone.utc).isoformat(),
             "resolved_addresses": list(authorization.approved_addresses),
+            "request_ref": authorization.request_ref,
         })
         if authorized_event is None or authorized_event["payload_digest"] != expected_digest:
             raise InvalidTransition(
@@ -679,6 +680,7 @@ class JobStore:
                     "policy_version": decision.policy_version,
                     "expires_at": expires_text,
                     "resolved_addresses": list(addresses),
+                    "request_ref": row["request_ref"],
                 })
                 self._connection.execute(
                     """UPDATE jobs SET status=?, policy_decision_id=?, approval_id=?,
