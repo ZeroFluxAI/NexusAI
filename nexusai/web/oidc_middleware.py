@@ -99,10 +99,13 @@ class OIDCBrowserSessionMiddleware:
         if not self._store.verify_csrf(session, csrf_header):
             raise OIDCSessionError("CSRF token is invalid or the session is inactive.")
 
-    def issue_cookie_headers(self, credentials: OIDCSessionCredentials) -> tuple[str, str]:
+    def issue_cookie_headers(
+        self, credentials: OIDCSessionCredentials, *, max_age: int = 3600,
+    ) -> tuple[str, str]:
         if not isinstance(credentials, OIDCSessionCredentials):
             raise TypeError("credentials must be OIDCSessionCredentials.")
-        max_age = max(60, min(86_400, credentials.expires_at))
+        if type(max_age) is not int or not 60 <= max_age <= 86_400:
+            raise ValueError("max_age must be between 60 and 86400.")
         return (
             self._store.session_cookie_header(credentials, max_age=max_age),
             self._store.csrf_cookie_header(credentials, max_age=max_age),
