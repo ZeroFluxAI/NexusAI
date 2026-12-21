@@ -81,3 +81,10 @@ def test_requires_tuple_and_bounded_claim_count():
         resolve_asset_identities((claim("c"),), max_claims=0)
     with pytest.raises(ValueError, match="exceeds"):
         resolve_asset_identities((claim("a"), claim("b")), max_claims=1)
+
+
+def test_rejects_mutable_or_untyped_evidence_collections():
+    with pytest.raises(TypeError, match="immutable tuple"):
+        AssetIdentityClaim("c", "src", "ns", "observed", "canonical", SignalConfidence.HIGH, ["ev"])
+    with pytest.raises(ValueError, match="Evidence references"):
+        AssetIdentityClaim("c", "src", "ns", "observed", "canonical", SignalConfidence.HIGH, (None,))
