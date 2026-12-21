@@ -19,7 +19,7 @@ network-enabled scanner runner.
 - [x] Runtime inspect verification rejects weaker limits, unexpected mounts,
       host namespaces, privileged mode and unconfined security options.
 - [x] Executable path bound to the curated 27-tool registry.
-- [x] Bounded stdout and explicit /output report-file retrieval.
+- [x] Bounded stdout drain with timeout and explicit /output report-file retrieval from a paused/frozen container via in-memory tar streams; symlink/hardlink entries are rejected.
 - [x] AES-256-GCM encrypted worker output.
 - [x] HMAC-signed short-lived attestations and recovery snapshots.
 - [x] Durable worker inventory; missing runtime records become unknown.
