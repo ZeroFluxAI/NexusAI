@@ -136,3 +136,31 @@ def test_dashboard_rejects_ambiguous_framing_and_non_json_content_type():
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+def test_dashboard_rejects_non_decimal_content_length():
+    import http.client
+    import json
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        body = b'{"tool_id":"subfinder","format":"projectdiscovery-jsonl","content":"{}"}'
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        connection.putrequest("POST", "/api/import")
+        connection.putheader("Content-Type", "application/json")
+        connection.putheader("Authorization", "Bearer test-token")
+        connection.putheader("Content-Length", f"+{len(body)}")
+        connection.endheaders(body)
+        response = connection.getresponse()
+        assert response.status == 411
+        assert json.loads(response.read())["error"] == "content_length_must_be_decimal"
+        connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
