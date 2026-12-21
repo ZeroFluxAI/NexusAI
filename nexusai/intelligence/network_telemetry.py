@@ -96,7 +96,7 @@ def parse_zeek_conn_record(record: Mapping[str, Any]) -> DomainSignal:
         extra.append(("service", _text(service, "service", limit=128)))
     ts = record.get("ts")
     if ts is not None:
-        if type(ts) not in (int, float) or not math.isfinite(ts) or ts < 0:
+        if type(ts) not in (int, float) or ts < 0 or (isinstance(ts, float) and not math.isfinite(ts)):
             raise ValueError("ts must be a non-negative number when present.")
         extra.append(("timestamp_unix", str(ts)))
     return _edge_signal(
