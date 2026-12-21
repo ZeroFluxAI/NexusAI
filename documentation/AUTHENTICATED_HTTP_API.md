@@ -171,3 +171,23 @@ session revocation and policy-bound job lifecycle. They do not replace a
 live identity-provider test, real TLS reverse-proxy validation, host key-vault
 ACL review, Podman/kernel isolation tests, upstream tool-version conformance,
 or authorized lab testing.
+
+## Approval and membership administration
+
+- `GET /api/approvals` returns only unexpired pending approvals assigned to
+  the authenticated reviewer/admin. It does not expose other engagements'
+  approval queues.
+- `POST /api/approvals` accepts the same policy request fields as job
+  submission plus `designated_approver`, `reason`, and optional `ttl_seconds`.
+  The approval record stores the request digest and reason digest, not raw
+  targets or parameters.
+- `POST /api/approvals/{approval_id}/decision` accepts an explicit boolean
+  `approve` and optional reason. The store enforces the designated independent
+  approver, current reviewer membership, expiry and one-time decision.
+- `POST /api/engagements/{engagement_id}/members/remove` accepts a subject and
+  is restricted to owners/admins by the engagement store. Removing a member
+  immediately causes the execution-time membership guard to fail on its next
+  worker poll.
+
+All these mutation routes require the same authenticated session, exact Origin
+and Host, and double-submit CSRF checks as job submission and cancellation.
