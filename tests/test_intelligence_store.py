@@ -73,7 +73,7 @@ def test_invalid_transition_duplicate_and_wrong_finding_do_not_mutate(tmp_path: 
             "same", FindingStatus.TRIAGED, FindingStatus.VALIDATED,
             "2026-01-01T02:00:00Z",
         )
-        with pytest.raises(ValueError, match="Lifecycle event ID"):
+        with pytest.raises(ValueError, match="Duplicate lifecycle event_id"):
             store.append_lifecycle_event(duplicate_id)
         assert store.get_finding("finding-1").status is FindingStatus.TRIAGED
 
