@@ -174,3 +174,18 @@ def test_windows_security_xml_rejects_entities_duplicate_records_and_bad_sids():
     invalid = event.replace("S-1-5-21-2", "not-a-sid")
     with pytest.raises(ValueError, match="valid Windows SID"):
         parse_windows_security_event_xml(invalid)
+
+
+
+def test_okta_membership_removal_is_not_emitted_as_active_relationship():
+    event = {
+        "uuid": "event-remove-1",
+        "eventType": "group.user_membership.remove",
+        "published": "2026-12-21T12:00:00Z",
+        "actor": {"id": "admin-1"},
+        "outcome": {"result": "SUCCESS"},
+        "target": [{"type": "User", "id": "user-1"}, {"type": "Group", "id": "group-1"}],
+    }
+    signals = parse_okta_system_log_jsonl(json.dumps(event))
+    assert len(signals) == 1
+    assert signals[0].kind.value == "detection"
