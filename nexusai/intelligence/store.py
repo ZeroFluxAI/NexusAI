@@ -119,6 +119,47 @@ class SQLiteFindingStore:
                     occurred_at TEXT NOT NULL,
                     evidence_json TEXT NOT NULL
                 );
+            """)
+            rows = self._connection.execute("SELECT version FROM schema_meta").fetchall()
+            if len(rows) > 1:
+                raise RuntimeError("Unsupported NexusAI finding-store schema version.")
+            version = rows[0]["version"] if rows else self.SCHEMA_VERSION
+            if version not in {1, self.SCHEMA_VERSION}:
+                raise RuntimeError("Unsupported NexusAI finding-store schema version.")
+
+            event_columns = {
+                row["name"] for row in self._connection.execute(
+                    "PRAGMA table_info(lifecycle_events)"
+                ).fetchall()
+            }
+            if "sequence" not in event_columns:
+                # v1 used event_id as the primary key and had no stable append order.
+                # Preserve the existing row insertion order while upgrading.
+                self._connection.execute(
+                    "ALTER TABLE lifecycle_events RENAME TO lifecycle_events_legacy_v1"
+                )
+                self._connection.executescript("""
+                    CREATE TABLE lifecycle_events (
+                        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                        event_id TEXT NOT NULL UNIQUE,
+                        finding_id TEXT NOT NULL REFERENCES findings(finding_id),
+                        from_status TEXT NOT NULL,
+                        to_status TEXT NOT NULL,
+                        actor TEXT NOT NULL,
+                        reason TEXT NOT NULL,
+                        occurred_at TEXT NOT NULL,
+                        evidence_json TEXT NOT NULL
+                    );
+                """)
+                self._connection.execute(
+                    """INSERT INTO lifecycle_events
+                    (event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json)
+                    SELECT event_id,finding_id,from_status,to_status,actor,reason,occurred_at,evidence_json
+                    FROM lifecycle_events_legacy_v1 ORDER BY rowid"""
+                )
+                self._connection.execute("DROP TABLE lifecycle_events_legacy_v1")
+
+            self._connection.executescript("""
                 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status);
                 CREATE INDEX IF NOT EXISTS idx_findings_asset ON findings(asset_key);
                 CREATE INDEX IF NOT EXISTS idx_events_finding_time
@@ -148,19 +189,14 @@ class SQLiteFindingStore:
                 CREATE INDEX IF NOT EXISTS idx_approval_events
                     ON approval_events(approval_id, sequence);
             """)
-            rows = self._connection.execute("SELECT version FROM schema_meta").fetchall()
             if not rows:
                 self._connection.execute(
                     "INSERT INTO schema_meta(version) VALUES (?)", (self.SCHEMA_VERSION,)
                 )
-            elif len(rows) != 1:
-                raise RuntimeError("Unsupported NexusAI finding-store schema version.")
-            elif rows[0]["version"] == 1:
+            elif version == 1:
                 self._connection.execute(
                     "UPDATE schema_meta SET version = ?", (self.SCHEMA_VERSION,)
                 )
-            elif rows[0]["version"] != self.SCHEMA_VERSION:
-                raise RuntimeError("Unsupported NexusAI finding-store schema version.")
 
     @staticmethod
     def _validate_timestamp(value: str, field: str) -> datetime:
