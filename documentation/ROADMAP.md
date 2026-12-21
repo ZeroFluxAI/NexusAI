@@ -91,7 +91,8 @@ control has been installed or verified.
 - [x] Cloud posture report ingestion: Prowler OCSF and ScoutSuite exported reports.
 - [ ] Live cloud posture collection, additional provider/version compatibility fixtures, and richer normalized resource details.
 - [x] Offline Kubernetes posture report ingestion: kube-bench JSON exports.
-- [ ] Additional Kubernetes/runtime formats and live collection (Kubescape, Falco, Tetragon).
+- [x] Offline Falco JSON alert ingestion (bounded JSONL import; no live collection).
+- [ ] Kubescape/Tetragon report formats and live Kubernetes/runtime collection.
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
@@ -100,7 +101,7 @@ control has been installed or verified.
 - [ ] Risk model calibration and evidence-quality integration.
 - [x] Append-only finding lifecycle transition validation and event replay.
 - [ ] Persistent finding storage, workflow approvals, remediation previews, and vulnerability lifecycle service.
-- [ ] Additional network formats (including Wireshark/tshark exports), Kubernetes/runtime and identity-provider report ingestion, security tests, and authorized lab validation.
+- [ ] Additional network formats (including Wireshark/tshark exports), Kubescape/Tetragon and identity-provider report ingestion, security tests, and authorized lab validation.
 
 See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 
@@ -122,7 +123,7 @@ documented source/security/licence gates. Pentest-AI's AUP has not been accepted
 
 ## Validation status
 Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
-3.13. Phase 2 head `9af0fff390ee2cd4dca51511f4fc58196df175bf` passed 148 tests
+3.13. Phase 2 head `651e5e522a4cbe852139f6c2101525f58cb342d8` passed 160 tests
 on Python 3.11, 3.12, and 3.13, plus the intelligence Ruff lint job:
-https://github.com/ZeroFluxAI/NexusAI/actions/runs/50785707502.
+https://github.com/ZeroFluxAI/NexusAI/actions/runs/50786428635.
 No external scanner has been launched, and no end-to-end scan is claimed complete.
