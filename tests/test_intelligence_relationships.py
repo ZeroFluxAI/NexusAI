@@ -66,3 +66,45 @@ def test_relationship_requires_evidence_and_no_self_loop():
         edge("a", "b", evidence=())
     with pytest.raises(ValueError, match="Self-referential"):
         edge("a", "a")
+
+
+def test_relationship_rejects_unbounded_or_malformed_evidence_metadata():
+    with pytest.raises(TypeError, match="immutable tuple"):
+        AssetRelationship("a", "b", "connects", "obs", ["ev-1"])
+    with pytest.raises(ValueError, match="1 to 64"):
+        AssetRelationship("a", "b", "connects", "obs", tuple(f"ev-{i}" for i in range(65)))
+    with pytest.raises(ValueError, match="Evidence IDs"):
+        AssetRelationship("a", "b", "connects", "obs", ("bad\nvalue",))
+    with pytest.raises(ValueError, match="observation_id"):
+        AssetRelationship("a", "b", "connects", "x" * 129, ("ev-1",))
+
+
+def test_relationship_graph_bounds_edges_and_asset_iterables():
+    from nexusai.intelligence.relationships import MAX_ASSET_IDENTIFIERS, MAX_RELATIONSHIPS
+
+    too_many_edges = (
+        edge("root", f"asset-{index}", obs=f"obs-{index}")
+        for index in range(MAX_RELATIONSHIPS + 1)
+    )
+    with pytest.raises(ValueError, match="edge limit"):
+        enumerate_explicit_paths(
+            too_many_edges, start_assets=["root"], target_assets=["missing"],
+        )
+
+    too_many_starts = (f"asset-{index}" for index in range(MAX_ASSET_IDENTIFIERS + 1))
+    with pytest.raises(ValueError, match="start_assets"):
+        enumerate_explicit_paths(
+            [], start_assets=too_many_starts, target_assets=["target"],
+        )
+
+    with pytest.raises(TypeError, match="not a string"):
+        enumerate_explicit_paths([], start_assets="root", target_assets=["target"])
+
+
+def test_relationship_graph_caps_traversal_work_even_when_no_path_is_found():
+    graph = [edge("root", f"branch-{index}", obs=f"edge-{index}") for index in range(20)]
+    with pytest.raises(ValueError, match="expansion limit"):
+        enumerate_explicit_paths(
+            graph, start_assets=["root"], target_assets=["missing"],
+            max_expansions=5,
+        )
