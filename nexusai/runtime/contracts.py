@@ -10,8 +10,8 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass
-from uuid import UUID
 from datetime import datetime, timezone
+from uuid import UUID
 from pathlib import PurePosixPath
 from typing import Callable, Literal, Protocol
 
@@ -54,6 +54,8 @@ class FilesystemMount:
     access: Literal["read_only", "read_write"]
 
     def __post_init__(self) -> None:
+        if not isinstance(self.destination, str):
+            raise WorkerContractError("Mount destination must be a string.")
         path = PurePosixPath(self.destination)
         if not isinstance(self.source_ref, str) or not self.source_ref.strip() or len(self.source_ref) > 512:
             raise WorkerContractError("Mount source_ref must be a bounded opaque reference.")
@@ -81,8 +83,6 @@ class NetworkEgressPolicy:
         if len(self.allowed_destinations) > 128 or len(set(self.allowed_destinations)) != len(self.allowed_destinations):
             raise WorkerContractError("Egress destinations must be unique and limited to 128.")
         for item in self.allowed_destinations:
-            if not isinstance(item, str):
-                raise WorkerContractError("Egress destinations must be IP address literals.")
             try:
                 address = ipaddress.ip_address(item)
             except ValueError as exc:
