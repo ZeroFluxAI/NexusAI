@@ -561,8 +561,13 @@ class EngagementStore:
             raise ValueError("Approval request summary contains unsupported fields.")
         if (
             not isinstance(summary.get("capability_id", ""), str)
+            or not 1 <= len(summary.get("capability_id", "")) <= 128
             or not isinstance(summary.get("adapter_id", ""), str)
+            or not 1 <= len(summary.get("adapter_id", "")) <= 128
+            or not isinstance(summary.get("adapter_version", ""), str)
+            or not 1 <= len(summary.get("adapter_version", "")) <= 128
             or not isinstance(summary.get("risk_level", ""), str)
+            or not 1 <= len(summary.get("risk_level", "")) <= 32
             or not isinstance(summary.get("targets", []), list)
             or len(summary.get("targets", [])) > 256
             or not isinstance(summary.get("operations", []), list)
@@ -572,6 +577,11 @@ class EngagementStore:
             or not isinstance(summary.get("budget", {}), dict)
             or not isinstance(summary.get("parameters", {}), dict)
             or len(summary.get("parameters", {})) > 32
+            or any(
+                not isinstance(key, str) or not 1 <= len(key) <= 128
+                or not isinstance(value, (str, int, float, bool, list, tuple))
+                for key, value in summary.get("parameters", {}).items()
+            )
             or any(
                 not isinstance(value, str) or not value or len(value) > 256
                 or any(ord(char) < 32 or ord(char) == 127 for char in value)
