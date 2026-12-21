@@ -538,6 +538,7 @@ class EngagementStore:
         self, engagement_id: str, request_digest: str, *,
         requester: str, designated_approver: str, reason: str,
         ttl_seconds: int = 900,
+        request_summary: Mapping[str, object] | None = None,
     ) -> ApprovalRequest:
         self._uuid(engagement_id, "engagement_id")
         request_digest = self._digest(request_digest)
@@ -549,6 +550,30 @@ class EngagementStore:
             raise ValueError("Approval reason must be 1..1000 characters.")
         if type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 86_400:
             raise ValueError("Approval TTL must be between 60 and 86400 seconds.")
+        summary = dict(request_summary or {})
+        allowed_summary_fields = {
+            "capability_id", "adapter_id", "adapter_version", "risk_level",
+            "targets", "operations", "side_effects", "budget",
+        }
+        if set(summary) - allowed_summary_fields:
+            raise ValueError("Approval request summary contains unsupported fields.")
+        if (
+            not isinstance(summary.get("capability_id", ""), str)
+            or not isinstance(summary.get("adapter_id", ""), str)
+            or not isinstance(summary.get("risk_level", ""), str)
+            or not isinstance(summary.get("targets", []), list)
+            or len(summary.get("targets", [])) > 256
+            or not isinstance(summary.get("operations", []), list)
+            or len(summary.get("operations", [])) > 64
+            or not isinstance(summary.get("side_effects", []), list)
+            or len(summary.get("side_effects", [])) > 64
+            or not isinstance(summary.get("budget", {}), dict)
+        ):
+            raise ValueError("Approval request summary is malformed or oversized.")
+        summary_json = canonical_json_bytes(summary)
+        if len(summary_json) > 32_768:
+            raise ValueError("Approval request summary exceeds 32 KiB.")
+        summary_digest = sha256_digest(summary)
         now = datetime.now(timezone.utc)
         expires = now + timedelta(seconds=ttl_seconds)
         approval_id = str(uuid.uuid4())
@@ -560,12 +585,18 @@ class EngagementStore:
                 if self._member(engagement_id, designated_approver).role not in _REVIEW_ROLES:
                     raise EngagementAccessDenied("Designated approver must be a reviewer or administrator.")
                 self._db.execute(
-                    "INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    """INSERT INTO approvals(
+                        approval_id,engagement_id,request_digest,requester,designated_approver,
+                        status,reason_digest,created_at,expires_at,decided_at,
+                        decision_reason_digest,request_summary_json,request_summary_digest
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (approval_id, engagement_id, request_digest, requester, designated_approver,
-                     "pending", sha256_digest(reason.strip()), now.isoformat(), expires.isoformat(), None, ""),
+                     "pending", sha256_digest(reason.strip()), now.isoformat(), expires.isoformat(),
+                     None, "", summary_json.decode("utf-8"), summary_digest),
                 )
                 self._event(engagement_id, requester, "approval.requested", {
                     "approval_id": approval_id, "request_digest": request_digest,
+                    "request_summary_digest": summary_digest,
                     "designated_approver": designated_approver,
                 })
                 self._db.commit()
