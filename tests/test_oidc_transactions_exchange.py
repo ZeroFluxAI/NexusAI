@@ -1,3 +1,4 @@
+import base64
 import json
 from email.message import Message
 from urllib.parse import parse_qs
@@ -194,3 +195,23 @@ def test_oidc_exchange_rejects_non_finite_json_constants():
     )
     with pytest.raises(OIDCTokenExchangeError):
         exchange("code", "v" * 64, "https://app.example/callback")
+
+
+def test_oidc_exchange_supports_confidential_client_basic_auth_without_body_secret():
+    opener = FakeOpener(FakeResponse(json.dumps({
+        "id_token": "signed-id-token",
+    }).encode()))
+    exchange = OIDCTokenExchange(
+        token_endpoint="https://issuer.example/token",
+        client_id="nexusai", client_secret="private-client-secret",
+        opener=opener,
+    )
+    assert exchange("auth-code", "v" * 64, "https://app.example/callback") == "signed-id-token"
+    authorization = opener.request.get_header("Authorization")
+    assert authorization.startswith("Basic ")
+    decoded = base64.b64decode(authorization.split(" ", 1)[1]).decode("ascii")
+    assert "client_id=nexusai" in decoded
+    assert "client_secret=private-client-secret" in decoded
+    form = parse_qs(opener.request.data.decode())
+    assert "client_id" not in form
+    assert "client_secret" not in form
