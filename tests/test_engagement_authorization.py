@@ -271,3 +271,46 @@ def test_job_read_and_cancel_reject_forged_principal_and_enforce_membership(tmp_
         service.get_job(principal("stranger"), job_id)
     jobs.close()
     store.close()
+
+
+def test_engagement_audit_append_uses_incremental_verification(tmp_path, monkeypatch):
+    store = EngagementStore(tmp_path / "audit-cache.db")
+    calls = {"count": 0}
+    original = store.verify_audit_chain
+
+    def counted_verify():
+        calls["count"] += 1
+        return original()
+
+    monkeypatch.setattr(store, "verify_audit_chain", counted_verify)
+    engagement_id = str(uuid.uuid4())
+    store.create(
+        engagement_id=engagement_id, name="Audit cache", owner="owner",
+        scope=(ScopeRule(engagement_id, "allow", "allow", "8.8.8.8", ("scan",)),),
+    )
+    for index in range(20):
+        store.add_member(engagement_id, f"member-{index}", "viewer", actor="owner")
+    assert calls["count"] == 1
+    assert store.verify_audit_chain()
+    store.close()
+
+
+def test_engagement_audit_external_tampering_invalidates_incremental_cache(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "audit-tamper.db"
+    store = EngagementStore(path)
+    engagement_id = str(uuid.uuid4())
+    store.create(
+        engagement_id=engagement_id, name="Audit tamper", owner="owner",
+        scope=(ScopeRule(engagement_id, "allow", "allow", "8.8.8.8", ("scan",)),),
+    )
+    assert store.verify_audit_chain()
+    external = sqlite3.connect(path)
+    external.execute("UPDATE engagement_events SET payload_digest=? WHERE sequence=1", ("f" * 64,))
+    external.commit()
+    external.close()
+    with pytest.raises(EngagementConflict, match="audit chain is invalid"):
+        store.set_status(engagement_id, "active", actor="owner")
+    assert store.get(engagement_id).status == "draft"
+    store.close()
