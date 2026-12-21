@@ -148,7 +148,7 @@ def normalize_sarif(content: str, *, tool_id: str, max_bytes: int=10*1024*1024) 
 def normalize_gitleaks_json(content: str, *, max_bytes: int=10*1024*1024) -> tuple[ToolObservation,...]:
     if not isinstance(content,str): raise TypeError("content must be text.")
     if len(content.encode("utf-8"))>max_bytes: raise OutputParseError("Gitleaks output exceeds the byte limit.")
-    try: records=json.loads(content)
+    try: records=_strict_json_loads(content)
     except (json.JSONDecodeError, ValueError, RecursionError) as exc: raise OutputParseError("Gitleaks output is malformed JSON.") from exc
     if not isinstance(records,list) or len(records)>100000: raise OutputParseError("Gitleaks output must be a bounded array.")
     out=[]
