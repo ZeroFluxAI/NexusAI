@@ -40,14 +40,14 @@ class ApprovalGrant:
 
 @dataclass(frozen=True, slots=True)
 class PolicyRequest:
-    engagement_id: str
-    actor: str
+    engagement_id: str = field(repr=False)
+    actor: str = field(repr=False)
     actor_role: str
     actor_authenticated: bool
     capability: CapabilityDescriptor
-    targets: tuple[str, ...]
+    targets: tuple[str, ...] = field(repr=False)
     operations: tuple[str, ...]
-    parameters: dict
+    parameters: dict = field(repr=False)
     budget: ResourceBudget
     engagement_active: bool = True
 
