@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from nexusai.core.sqlite_security import prepare_private_sqlite_path
+
 from nexusai.intelligence.approvals import ApprovalEvent, ApprovalRecord, ApprovalStatus
 from nexusai.intelligence.lifecycle import (
     FindingLifecycleEvent,
@@ -78,13 +80,18 @@ class SQLiteFindingStore:
             raise ValueError("database must be a non-empty path.")
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0.1 <= timeout <= 60:
             raise ValueError("timeout must be between 0.1 and 60 seconds.")
+        database_path = (
+            ":memory:" if str(database) == ":memory:"
+            else prepare_private_sqlite_path(database)
+        )
         self._lock = threading.RLock()
         self._connection = sqlite3.connect(
-            str(database), timeout=float(timeout), isolation_level=None,
+            database_path, timeout=float(timeout), isolation_level=None,
             check_same_thread=False,
         )
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute("PRAGMA trusted_schema = OFF")
         self._connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
         if str(database) != ":memory:":
             self._connection.execute("PRAGMA journal_mode = WAL")
