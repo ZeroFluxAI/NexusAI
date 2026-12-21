@@ -166,6 +166,12 @@ def _fsync_path(path: Path) -> None:
         os.close(directory)
 
 
+def _checkpoint(connection) -> None:
+    row = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    if row is not None and int(row[0]) != 0:
+        raise EncryptedDatabaseError("Database WAL checkpoint is busy; refusing an incomplete backup.")
+
+
 def _export_database(
     source_connection,
     destination: Path,
@@ -210,7 +216,7 @@ def backup_encrypted_database(
     temporary = Path(temporary_name)
     source_connection = connect_database(source, encryption_key=source_key)
     try:
-        source_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        _checkpoint(source_connection)
         _export_database(source_connection, temporary, destination_key=destination_key, alias="backup_copy")
         verified = connect_database(temporary, encryption_key=destination_key)
         _integrity_check(verified)
