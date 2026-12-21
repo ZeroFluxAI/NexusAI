@@ -108,6 +108,10 @@ def _canonical_host(value: str) -> str:
     if len(host) > 253 or not host:
         raise PolicyError("Target hostname length is invalid.")
     labels = host.split(".")
+    # Numeric final labels and shorthand numeric hosts can be interpreted as
+    # alternate IP forms by clients; reject them instead of resolving as DNS.
+    if labels[-1].isdigit() or all(label.isdigit() for label in labels):
+        raise PolicyError("Ambiguous numeric hostname forms are not permitted.")
     if any(
         not label or len(label) > 63 or label.startswith("-")
         or label.endswith("-")
@@ -402,6 +406,8 @@ class PolicyEngine:
                         for address in METADATA_ADDRESSES
                     ):
                         return deny("CLOUD_METADATA_NETWORK_BLOCKED", tuple(sorted(matched)))
+                    if network.is_multicast or network.is_unspecified or network.is_reserved:
+                        return deny("SPECIAL_USE_NETWORK_BLOCKED", tuple(sorted(matched)))
                     if not network.is_global and not any(
                         network.version == allowed.version and network.subnet_of(allowed)
                         for allowed in self._permitted_non_global
