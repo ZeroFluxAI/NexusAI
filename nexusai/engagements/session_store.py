@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
 
-from nexusai.core.encrypted_sqlite import connect_database
+from nexusai.core.encrypted_sqlite import (
+    DatabaseKeyProvider, connect_database, connect_database_with_provider,
+)
 from nexusai.core.sqlite_security import prepare_private_sqlite_path
 from nexusai.engagements.service import (
     AuthenticatedPrincipal,
@@ -43,11 +45,21 @@ class OIDCSessionStore:
         self,
         database_path: str | Path,
         *,
-        encryption_key: bytes,
+        encryption_key: bytes | None = None,
+        key_provider: DatabaseKeyProvider | None = None,
+        key_id: str | None = None,
         clock=time.time,
     ) -> None:
-        if not isinstance(encryption_key, bytes) or len(encryption_key) != 32:
-            raise ValueError("OIDC session metadata requires an exact 32-byte SQLCipher key.")
+        if key_provider is None:
+            if key_id is not None:
+                raise ValueError("key_id requires a configured key_provider.")
+            if not isinstance(encryption_key, bytes) or len(encryption_key) != 32:
+                raise ValueError("OIDC session metadata requires an exact 32-byte SQLCipher key.")
+        else:
+            if encryption_key is not None:
+                raise ValueError("Specify either encryption_key or key_provider, not both.")
+            if not isinstance(key_id, str) or not key_id.strip():
+                raise ValueError("key_id is required with key_provider.")
         if not callable(clock):
             raise TypeError("clock must be callable.")
         path = str(database_path)
@@ -57,9 +69,15 @@ class OIDCSessionStore:
             expanded = Path(path).expanduser()
             expanded.parent.mkdir(parents=True, exist_ok=True)
             path = prepare_private_sqlite_path(expanded, encrypted=True)
-        self._db = connect_database(
-            path, encryption_key=encryption_key, timeout=5, check_same_thread=False,
-        )
+        if key_provider is None:
+            self._db = connect_database(
+                path, encryption_key=encryption_key, timeout=5, check_same_thread=False,
+            )
+        else:
+            self._db = connect_database_with_provider(
+                path, key_provider=key_provider, key_id=key_id,
+                timeout=5, check_same_thread=False,
+            )
         self._clock = clock
         self._lock = RLock()
         with self._lock:
