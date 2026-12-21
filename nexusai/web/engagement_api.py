@@ -250,6 +250,9 @@ def authenticated_api_handler(
                     })
                     return
                 parts = [part for part in parsed.path.split("/") if part]
+                if len(parts) == 3 and parts[:2] == ["api", "approvals"]:
+                    self._send(200, authorization.get_approval(principal, parts[2]))
+                    return
                 if parsed.path == "/api/approvals":
                     params = parse_qs(parsed.query)
                     limits = params.get("limit", ["100"])
