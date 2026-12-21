@@ -5,9 +5,9 @@ validate vulnerabilities, infer exploit paths, or authorize security activity.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
 
 
 class SignalSeverity(StrEnum):
