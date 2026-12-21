@@ -314,3 +314,33 @@ def test_engagement_audit_external_tampering_invalidates_incremental_cache(tmp_p
         store.set_status(engagement_id, "active", actor="owner")
     assert store.get(engagement_id).status == "draft"
     store.close()
+
+
+def test_worker_execution_guard_rechecks_membership_role_and_engagement_state(tmp_path):
+    store, policy, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    submission = service.submit(principal("operator-1"), request)
+    coordinator = service._jobs
+    coordinator.start(submission.job.job_id, actor="worker-service")
+    snapshot = coordinator.dispatch_authorization(submission.job.job_id)
+    assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is True
+
+    store.add_member(engagement_id, "operator-1", "viewer", actor="owner-1")
+    assert coordinator.verify_dispatch_authorization(snapshot) is False
+    assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is False
+    jobs.close()
+    store.close()
+
+
+def test_worker_execution_guard_stops_when_engagement_is_no_longer_active(tmp_path):
+    store, policy, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    submission = service.submit(principal("operator-1"), request)
+    coordinator = service._jobs
+    coordinator.start(submission.job.job_id, actor="worker-service")
+    assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is True
+
+    store.set_status(engagement_id, "closed", actor="owner-1")
+    assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is False
+    jobs.close()
+    store.close()
