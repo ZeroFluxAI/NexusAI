@@ -21,7 +21,9 @@ Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEG
 - [x] Specify policy engine decision flow, target handling, risk tiers, approval binding, and budgets.
 - [x] Specify evidence provenance and finding lifecycle.
 - [x] Specify adapter lifecycle, request/response envelopes, and isolation requirements.
-- [ ] Implement policy and authorization layer.
+- [x] Add initial default-deny policy evaluator with engagement-bound scope, role/capability allowlists, approvals, target checks, and hard budget ceilings (in-memory; not yet wired to dispatch).
+- [x] Add hash-chained in-memory audit ledger and require an audit recorder for allow decisions.
+- [ ] Integrate trusted authentication, durable policy/approval/audit storage, and concurrency-safe authorization leases.
 - [ ] Implement evidence storage and provenance services.
 - [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
 - [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
