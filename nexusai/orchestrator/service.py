@@ -137,6 +137,9 @@ class JobCoordinator:
             job_id, actor=actor, policy_version=self._policy.policy_version
         )
 
+    def list_job_events(self, job_id: str, *, limit: int = 100):
+        return self._jobs.list_events_for_job(job_id, limit=limit)
+
     def cancel(self, job_id: str, *, actor: str) -> JobRecord:
         """Request cancellation in durable state; workers must observe their guard."""
         return self._jobs.request_cancel(job_id, actor=actor)
