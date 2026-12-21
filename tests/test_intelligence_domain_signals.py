@@ -157,3 +157,12 @@ def test_domain_signals_reject_control_characters_in_evidence_and_attributes():
             summary="Finding", evidence_ids=("evidence-1",),
             attributes=(("note", "safe\r\nInjected: value"),),
         )
+
+
+def test_domain_signal_evidence_reference_count_is_bounded():
+    with pytest.raises(ValueError, match="at most 64"):
+        DomainSignal(
+            signal_id="signal-many", domain=SecurityDomain.NETWORK,
+            kind=SignalKind.DETECTION, source="sensor", asset_key="asset-1",
+            summary="Finding", evidence_ids=tuple(f"evidence-{i}" for i in range(65)),
+        )
