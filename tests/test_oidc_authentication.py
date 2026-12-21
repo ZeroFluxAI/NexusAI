@@ -139,3 +139,27 @@ def test_oidc_verifier_rejects_weak_rsa_signing_key(oidc_material):
     )
     with pytest.raises(OIDCAuthenticationError, match="2048 bits"):
         weak_authenticator.authenticate(valid_token, expected_nonce=nonce)
+
+
+@pytest.mark.parametrize("extra_header", [
+    {"jku": "https://attacker.example/jwks.json"},
+    {"jwk": {"kty": "RSA", "n": "abc", "e": "AQAB"}},
+    {"b64": True},
+    {"crit": ["b64"]},
+    {"zip": "DEF"},
+])
+def test_oidc_verifier_rejects_unexpected_jose_header_fields(oidc_material, extra_header):
+    _, private_key, _, nonce, claims, _ = oidc_material
+    token = jwt.encode(
+        claims, private_key, algorithm="RS256",
+        headers={"kid": "signing-key-1", "typ": "JWT", **extra_header},
+    )
+    authenticator = OIDCAuthenticator(
+        issuer="https://issuer.example",
+        client_id="nexusai-client",
+        jwks_provider=lambda: {"keys": [oidc_material[2]]},
+        allowed_acr=frozenset({"urn:example:loa:2"}),
+        required_amr=frozenset({"mfa"}),
+    )
+    with pytest.raises(OIDCAuthenticationError, match="token header"):
+        authenticator.authenticate(token, expected_nonce=nonce)
