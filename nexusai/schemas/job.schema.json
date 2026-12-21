@@ -28,7 +28,14 @@
   "allOf":[
     {
       "if":{"properties":{"status":{"enum":["authorized","running"]}},"required":["status"]},
-      "then":{"required":["policy_decision_id","policy_version","policy_expires_at"]}
+      "then":{
+        "required":["policy_decision_id","policy_version","policy_expires_at"],
+        "properties":{
+          "policy_decision_id":{"type":"string","format":"uuid"},
+          "policy_version":{"type":"string","minLength":1,"maxLength":64},
+          "policy_expires_at":{"type":"string","format":"date-time"}
+        }
+      }
     }
   ]
 }
