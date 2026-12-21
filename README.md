@@ -29,6 +29,7 @@ Core platform contracts:
 - [Evidence Service](nexusai/evidence/README.md)
 - [Finding Lifecycle](nexusai/core/FINDINGS.md)
 - [Observation Ingestion](nexusai/observations/README.md)
+- [Pentest-AI Integration Review](documentation/PENTEST_AI_INTEGRATION_REVIEW.md)
 - [Policy Package](nexusai/policy/README.md)
 
 ## Source integrations
