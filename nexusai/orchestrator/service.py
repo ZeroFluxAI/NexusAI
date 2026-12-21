@@ -89,6 +89,14 @@ class JobCoordinator:
         """Read the authoritative durable job record for runtime lifecycle decisions."""
         return self._jobs.get_job(job_id)
 
+    def list_jobs(self, engagement_id: str, *, limit: int = 100) -> tuple[JobRecord, ...]:
+        """List a bounded set of jobs for a single engagement."""
+        return self._jobs.list_jobs(engagement_id, limit=limit)
+
+    def cancel(self, job_id: str, *, actor: str) -> JobRecord:
+        """Request durable cancellation; runtime must still confirm termination."""
+        return self._jobs.request_cancel(job_id, actor=actor)
+
     def start(self, job_id: str, *, actor: str) -> JobRecord:
         """Move an authorized job to running only with a fresh policy lease."""
         return self._jobs.start_job(
