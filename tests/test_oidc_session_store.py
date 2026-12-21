@@ -74,3 +74,28 @@ def test_session_credentials_do_not_expose_tokens_in_repr():
     rendered = repr(credentials)
     assert "s" * 43 not in rendered
     assert "c" * 43 not in rendered
+
+
+def test_session_store_supports_deployment_key_provider():
+    from nexusai.core.encrypted_sqlite import CallbackKeyProvider
+
+    provider = CallbackKeyProvider(lambda key_id: b"p" * 32 if key_id == "oidc-sessions" else b"x")
+    store = OIDCSessionStore(
+        ":memory:", key_provider=provider, key_id="oidc-sessions",
+    )
+    try:
+        credentials = store.create_session(principal())
+        assert store.authenticate(credentials.session_token).subject == "user-123"
+    finally:
+        store.close()
+
+
+def test_session_store_rejects_ambiguous_key_configuration():
+    from nexusai.core.encrypted_sqlite import CallbackKeyProvider
+
+    provider = CallbackKeyProvider(lambda key_id: b"p" * 32)
+    with pytest.raises(ValueError, match="either encryption_key or key_provider"):
+        OIDCSessionStore(
+            ":memory:", encryption_key=b"k" * 32,
+            key_provider=provider, key_id="sessions",
+        )
