@@ -13,7 +13,7 @@ def test_evaluates_labeled_bands_and_confusion_matrix():
         RiskBenchmarkCase("d", 65, "high"),
         RiskBenchmarkCase("e", 90, "critical"),
     ))
-    assert report.sample_count == 4
+    assert report.sample_count == 5
     assert report.band_accuracy == 1.0
     assert report.mean_absolute_band_error == 0.0
     assert report.mean_signed_band_error == 0.0
