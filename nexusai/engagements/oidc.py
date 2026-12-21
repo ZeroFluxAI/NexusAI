@@ -37,6 +37,10 @@ class OIDCAuthenticator:
             if not isinstance(value, str) or not value or len(value) > 512 or value != value.strip():
                 raise ValueError(f"{name} must be a bounded non-empty string.")
         parsed_issuer = urlsplit(issuer)
+        try:
+            parsed_issuer.port
+        except ValueError as exc:
+            raise ValueError("OIDC issuer port is invalid.") from exc
         if (
             parsed_issuer.scheme != "https" or not parsed_issuer.hostname
             or parsed_issuer.username is not None or parsed_issuer.password is not None
