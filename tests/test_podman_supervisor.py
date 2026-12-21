@@ -13,8 +13,9 @@ from nexusai.runtime.podman_supervisor import PodmanSupervisorError, PodmanWorke
 
 
 class FakePodman:
-    def __init__(self, *, rootless=True):
+    def __init__(self, *, rootless=True, copy_as_symlink=False):
         self.rootless = rootless
+        self.copy_as_symlink = copy_as_symlink
         self.containers = {}
 
     def __call__(self, command, **kwargs):
@@ -53,8 +54,13 @@ class FakePodman:
             payload = b"file-report"
             with tarfile.open(fileobj=archive, mode="w") as bundle:
                 info = tarfile.TarInfo(name=args[-2].split(":", 1)[1].split("/")[-1])
-                info.size = len(payload)
-                bundle.addfile(info, io.BytesIO(payload))
+                if self.copy_as_symlink:
+                    info.type = tarfile.SYMTYPE
+                    info.linkname = "/etc/passwd"
+                    bundle.addfile(info)
+                else:
+                    info.size = len(payload)
+                    bundle.addfile(info, io.BytesIO(payload))
             return CompletedProcess(command, 0, archive.getvalue(), b"")
         if args and args[0] == "exec":
             return CompletedProcess(command, 0, "file-report", "")
@@ -108,8 +114,8 @@ def make_spec(*, network=None):
     )
 
 
-def make_supervisor(tmp_path: Path, *, rootless=True, database_key=None):
-    runner = FakePodman(rootless=rootless)
+def make_supervisor(tmp_path: Path, *, rootless=True, database_key=None, copy_as_symlink=False):
+    runner = FakePodman(rootless=rootless, copy_as_symlink=copy_as_symlink)
     supervisor = PodmanWorkerSupervisor(
         tmp_path / "state.sqlite",
         supervisor_id="test-supervisor",
@@ -277,4 +283,28 @@ def test_recovery_snapshot_is_unknown_when_container_identity_changes(tmp_path):
     assert snapshot.state == "unknown"
     assert snapshot.worker_id is None
     assert supervisor.verify_recovery_snapshot(snapshot)
+    supervisor.close()
+
+
+
+def test_supervisor_rejects_symlinked_report_artifacts(tmp_path):
+    from dataclasses import replace
+
+    supervisor, _ = make_supervisor(tmp_path, copy_as_symlink=True)
+    spec = replace(
+        make_spec(),
+        argv=("/usr/local/bin/bandit", "-r", "/workspace", "-o", "/output/report.json"),
+    )
+    handle = supervisor.provision(spec)
+    attestation = supervisor.attest(handle, challenge="symlink-test")
+    assert supervisor.verify_attestation(
+        attestation, worker_handle=handle, challenge="symlink-test"
+    )
+    supervisor.start(handle, spec)
+    result = supervisor.wait(handle, timeout_seconds=30, execution_guard=lambda: True)
+    assert result.status == "partial"
+    assert result.error_code == "output_collection_failed"
+    if result.output_ref:
+        output = supervisor.read_output(handle, result.output_ref, max_bytes=1024)
+        assert b"/etc/passwd" not in output
     supervisor.close()
