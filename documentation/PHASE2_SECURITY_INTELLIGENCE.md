@@ -206,6 +206,34 @@ score rather than increasing it.
   database, multi-user authorization layer, workflow approval UI, or automatic
   remediation executor in this milestone.
 
+### Example imports and offline analysis
+
+```python
+from nexusai.intelligence import (
+    analyze_evidence_backed_attack_paths,
+    parse_bloodhound_opengraph_json,
+    parse_defectdojo_findings_json,
+    parse_faraday_vulnerabilities_json,
+    parse_kubescape_json,
+    parse_threat_dragon_json,
+)
+
+kubescape_signals = parse_kubescape_json(kubescape_report_json)
+bloodhound_signals = parse_bloodhound_opengraph_json(bloodhound_export_json)
+defectdojo_signals = parse_defectdojo_findings_json(defectdojo_findings_json)
+faraday_signals = parse_faraday_vulnerabilities_json(faraday_vulnerabilities_json)
+threat_model = parse_threat_dragon_json(threat_dragon_export_json)
+
+# Convert only explicit BloodHound edge signals to relationships, then pass
+# those relationships and an exact observation-ID -> source map to the
+# evidence-backed path analyzer. Never infer missing graph edges.
+```
+
+The importers consume saved exports. DefectDojo and Faraday live API access,
+write-back, and automatic synchronization are not included. The read-only
+SQLite store and event workflow are local-library primitives, not a deployed
+multi-user case-management service.
+
 ### Finding lifecycle foundation
 - Generate a deterministic exact-key finding fingerprint from normalized asset and weakness identifiers; this does not perform fuzzy matching.
 - Validate append-only lifecycle events across observed, triaged, validated, accepted-risk, remediation-planned, remediated, dismissed, closed, and reopened states.
