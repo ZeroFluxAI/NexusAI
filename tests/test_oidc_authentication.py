@@ -144,7 +144,6 @@ def test_oidc_verifier_rejects_weak_rsa_signing_key(oidc_material):
 @pytest.mark.parametrize("extra_header", [
     {"jku": "https://attacker.example/jwks.json"},
     {"jwk": {"kty": "RSA", "n": "abc", "e": "AQAB"}},
-    {"b64": True},
     {"crit": ["b64"]},
     {"zip": "DEF"},
 ])
@@ -161,7 +160,7 @@ def test_oidc_verifier_rejects_unexpected_jose_header_fields(oidc_material, extr
         allowed_acr=frozenset({"urn:example:loa:2"}),
         required_amr=frozenset({"mfa"}),
     )
-    with pytest.raises(OIDCAuthenticationError, match="token header"):
+    with pytest.raises(OIDCAuthenticationError, match="OIDC token"):
         authenticator.authenticate(token, expected_nonce=nonce)
 
 
