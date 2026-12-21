@@ -6,7 +6,7 @@ from nexusai.core.encrypted_sqlite import (
     CallbackKeyProvider,
     EncryptedDatabaseError,
     backup_encrypted_database,
-    connect_database,
+    connect_database,\n    connect_database_with_provider,
     connect_database_with_provider,
     encrypt_plaintext_sqlite_database,
     restore_encrypted_database,
@@ -112,3 +112,22 @@ def test_production_environment_requires_encrypted_metadata_and_vault_provider(t
     db.execute("INSERT INTO marker VALUES('encrypted')")
     db.close()
     assert not (tmp_path / "vault.db").read_bytes().startswith(b"SQLite format 3")
+
+
+
+def test_vault_callback_provider_opens_encrypted_database_without_persisting_key(tmp_path):
+    key = b"V" * 32
+    provider = CallbackKeyProvider(lambda key_id: key if key_id == "metadata-prod-v1" else b"")
+    path = tmp_path / "vault.db"
+    db = connect_database_with_provider(
+        path, key_provider=provider, key_id="metadata-prod-v1"
+    )
+    db.execute("CREATE TABLE private_data(value TEXT)")
+    db.execute("INSERT INTO private_data VALUES('vault-backed')")
+    db.close()
+    assert not path.read_bytes().startswith(b"SQLite format 3")
+    assert b"vault-backed" not in path.read_bytes()
+    with pytest.raises(EncryptedDatabaseError):
+        connect_database_with_provider(
+            path, key_provider=provider, key_id="unknown"
+        )
