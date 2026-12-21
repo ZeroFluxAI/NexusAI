@@ -3,6 +3,7 @@ import json
 import pytest
 
 from nexusai.intelligence.identity_providers import (
+    parse_aws_cloudtrail_json,
     parse_entra_directory_audit_json,
     parse_entra_signin_csv,
     parse_okta_system_log_jsonl,
@@ -197,3 +198,70 @@ def test_entra_signin_csv_handles_bom_and_unknown_ip_without_raw_address():
     signals = parse_entra_signin_csv(payload)
     assert len(signals) == 1
     assert "source_ip_sha256" not in dict(signals[0].attributes)
+
+
+
+def test_aws_cloudtrail_iam_membership_is_hashed_and_success_only():
+    event = {
+        "eventVersion": "1.08",
+        "eventSource": "iam.amazonaws.com",
+        "eventName": "AddUserToGroup",
+        "awsRegion": "us-east-1",
+        "eventTime": "2026-12-21T12:00:00Z",
+        "eventID": "cloudtrail-event-1",
+        "recipientAccountId": "123456789012",
+        "sourceIPAddress": "203.0.113.77",
+        "userIdentity": {
+            "type": "IAMUser", "principalId": "AIDAEXAMPLE",
+            "arn": "arn:aws:iam::123456789012:user/private.admin",
+            "userName": "private.admin",
+        },
+        "requestParameters": {"groupName": "SensitiveAdmins", "userName": "private.user"},
+    }
+    signals = parse_aws_cloudtrail_json(json.dumps({"Records": [event]}))
+    assert len(signals) == 2
+    detection = next(item for item in signals if item.kind.value == "detection")
+    edge = next(item for item in signals if item.kind.value == "identity_edge")
+    assert detection.asset_key.startswith("aws:principal:")
+    assert edge.asset_key.startswith("aws:user:")
+    attrs = dict(edge.attributes)
+    assert attrs["target_asset"].startswith("aws:group:")
+    assert attrs["relationship_action"] == "added"
+    rendered = str(signals)
+    for private in ("private.admin", "private.user", "SensitiveAdmins", "203.0.113.77"):
+        assert private not in rendered
+
+
+def test_aws_cloudtrail_rejects_bad_account_duplicate_event_and_failed_membership():
+    event = {
+        "eventSource": "iam.amazonaws.com", "eventName": "AddUserToGroup",
+        "eventTime": "2026-12-21T12:00:00Z", "eventID": "ct-1",
+        "recipientAccountId": "123456789012", "userIdentity": {"principalId": "p1"},
+        "requestParameters": {"groupName": "g1", "userName": "u1"},
+    }
+    failed = dict(event, errorCode="AccessDenied")
+    signals = parse_aws_cloudtrail_json(json.dumps({"Records": [failed]}))
+    assert len(signals) == 1
+    assert signals[0].kind.value == "detection"
+    with pytest.raises(ValueError, match="12-digit"):
+        parse_aws_cloudtrail_json(json.dumps({"Records": [dict(event, recipientAccountId="1234")]}))
+    with pytest.raises(ValueError, match="Duplicate AWS"):
+        parse_aws_cloudtrail_json(json.dumps({"Records": [event, event]}))
+
+
+def test_identity_membership_edges_require_successful_provider_outcomes():
+    okta = {
+        "uuid": "event-failed", "eventType": "group.user_membership.add",
+        "published": "2026-12-21T12:00:00Z", "actor": {"id": "admin"},
+        "outcome": {"result": "FAILURE"},
+        "target": [{"type": "User", "id": "u1"}, {"type": "Group", "id": "g1"}],
+    }
+    assert len(parse_okta_system_log_jsonl(json.dumps(okta))) == 1
+
+    entra = {
+        "id": "audit-failed", "activityDisplayName": "Add member to group",
+        "activityDateTime": "2026-12-21T12:00:00Z", "result": "failure",
+        "initiatedBy": {"user": {"id": "admin"}},
+        "targetResources": [{"id": "u1", "type": "User"}, {"id": "g1", "type": "Group"}],
+    }
+    assert len(parse_entra_directory_audit_json(json.dumps({"value": [entra]}))) == 1
