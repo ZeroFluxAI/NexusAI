@@ -131,6 +131,41 @@ def _integrity_check(connection) -> None:
         raise EncryptedDatabaseError("Encrypted database failed SQLCipher page authentication checks.")
 
 
+def _fsync_path(path: Path) -> None:
+    if os.name != "posix":
+        return
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    directory = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _export_database(
+    source_connection,
+    destination: Path,
+    *,
+    destination_key: bytes,
+    alias: str = "encrypted_copy",
+) -> None:
+    """Use SQLCipher's own export extension; never cross SQLite C-library handles."""
+    if alias not in {"encrypted_copy", "backup_copy"}:
+        raise ValueError("Internal SQLCipher export alias is invalid.")
+    escaped_path = str(destination.resolve()).replace("'", "''")
+    source_connection.execute(
+        f'ATTACH DATABASE \'{escaped_path}\' AS {alias} KEY "x\'{destination_key.hex()}\'"'
+    )
+    try:
+        source_connection.execute(f"SELECT sqlcipher_export('{alias}')")
+    finally:
+        source_connection.execute(f"DETACH DATABASE {alias}")
+
+
 def backup_encrypted_database(
     source_path: str | Path,
     destination_path: str | Path,
@@ -138,7 +173,7 @@ def backup_encrypted_database(
     source_key: bytes,
     destination_key: bytes | None = None,
 ) -> str:
-    """Create an atomic encrypted SQLCipher backup; no plaintext temp copy."""
+    """Create an atomic SQLCipher-encrypted backup without a plaintext copy."""
     source_key = _validate_key(source_key)
     destination_key = _validate_key(destination_key if destination_key is not None else source_key)
     source = Path(source_path).expanduser()
@@ -148,27 +183,25 @@ def backup_encrypted_database(
     if target.is_symlink() or target.exists():
         raise ValueError("Encrypted backup destination must be new and must not be a symlink.")
     target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(prefix=".nexusai-encrypted-", suffix=".db", dir=target.parent)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=".nexusai-encrypted-", suffix=".db", dir=target.parent
+    )
     os.close(descriptor)
     temporary = Path(temporary_name)
     source_connection = connect_database(source, encryption_key=source_key)
-    target_connection = None
     try:
-        target_connection = connect_database(temporary, encryption_key=destination_key)
-        source_connection.backup(target_connection)
-        _integrity_check(target_connection)
-        target_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        target_connection.execute("PRAGMA journal_mode=DELETE")
-        target_connection.close()
-        target_connection = None
+        source_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        _export_database(source_connection, temporary, destination_key=destination_key, alias="backup_copy")
+        verified = connect_database(temporary, encryption_key=destination_key)
+        _integrity_check(verified)
+        verified.close()
+        if temporary.read_bytes().startswith(b"SQLite format 3"):
+            raise EncryptedDatabaseError("Encrypted backup unexpectedly has a plaintext SQLite header.")
         os.replace(temporary, target)
         if os.name == "posix":
             os.chmod(target, 0o600)
+        _fsync_path(target)
         return str(target)
-    except Exception:
-        if target_connection is not None:
-            target_connection.close()
-        raise
     finally:
         source_connection.close()
         temporary.unlink(missing_ok=True)
@@ -181,7 +214,7 @@ def rotate_encrypted_database_key(
     new_key: bytes,
     encrypted_backup_path: str | Path,
 ) -> str:
-    """Re-encrypt a database under a new key after creating a verified old-key backup."""
+    """Rotate a database key after creating a separately encrypted old-key backup."""
     old_key, new_key = _validate_key(old_key), _validate_key(new_key)
     if old_key == new_key:
         raise ValueError("New SQLCipher key must differ from the current key.")
@@ -195,36 +228,21 @@ def rotate_encrypted_database_key(
     )
     os.close(descriptor)
     temporary = Path(temporary_name)
-    source_connection = connect_database(source_path, encryption_key=old_key)
-    target_connection = None
+    temporary.unlink(missing_ok=True)
     try:
-        source_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        target_connection = connect_database(temporary, encryption_key=new_key)
-        source_connection.backup(target_connection)
-        _integrity_check(target_connection)
-        target_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        target_connection.execute("PRAGMA journal_mode=DELETE")
-        target_connection.close()
-        target_connection = None
-        # Reopen with the new key before replacing the only live copy.
+        backup_encrypted_database(
+            source_path, temporary, source_key=old_key, destination_key=new_key
+        )
         verified = connect_database(temporary, encryption_key=new_key)
         _integrity_check(verified)
         verified.close()
-        source_connection.close()
-        source_connection = None
         os.replace(temporary, source_path)
         if os.name == "posix":
             os.chmod(source_path, 0o600)
+        _fsync_path(source_path)
         return str(source_path)
-    except Exception:
-        if target_connection is not None:
-            target_connection.close()
-        raise
     finally:
-        if source_connection is not None:
-            source_connection.close()
         temporary.unlink(missing_ok=True)
-
 
 
 def encrypt_plaintext_sqlite_database(
@@ -233,11 +251,10 @@ def encrypt_plaintext_sqlite_database(
     *,
     encryption_key: bytes,
 ) -> str:
-    """Migrate a plaintext SQLite file to a new encrypted database atomically.
+    """Migrate a plaintext SQLite file into a new encrypted copy.
 
-    The plaintext source is never modified or deleted. The destination must
-    not already exist; callers can verify the encrypted result before switching
-    application configuration.
+    The original file is never changed or deleted. Migration uses SQLCipher's
+    native export extension and does not create a plaintext intermediate file.
     """
     key = _validate_key(encryption_key)
     source = Path(source_path).expanduser()
@@ -261,32 +278,23 @@ def encrypt_plaintext_sqlite_database(
     )
     os.close(descriptor)
     temporary = Path(temporary_name)
-    encrypted = None
     try:
         integrity = plain.execute("PRAGMA integrity_check").fetchone()
         if integrity is None or integrity[0] != "ok":
             raise EncryptedDatabaseError("Plaintext source failed integrity_check.")
-        encrypted = connect_database(temporary, encryption_key=key)
-        plain.backup(encrypted)
-        _integrity_check(encrypted)
-        encrypted.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        encrypted.execute("PRAGMA journal_mode=DELETE")
-        encrypted.close()
-        encrypted = None
-        # Confirm the destination cannot be opened without its key.
-        if temporary.read_bytes()[:16] == b"SQLite format 3\\x00":
-            raise EncryptedDatabaseError("Migration produced a plaintext SQLite header.")
+        _export_database(plain, temporary, destination_key=key)
         verified = connect_database(temporary, encryption_key=key)
         _integrity_check(verified)
         verified.close()
+        if temporary.read_bytes().startswith(b"SQLite format 3"):
+            raise EncryptedDatabaseError("Migration produced a plaintext SQLite header.")
         os.replace(temporary, target)
         if os.name == "posix":
             os.chmod(target, 0o600)
+        _fsync_path(target)
         return str(target)
     finally:
         plain.close()
-        if encrypted is not None:
-            encrypted.close()
         temporary.unlink(missing_ok=True)
 
 
