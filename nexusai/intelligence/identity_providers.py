@@ -385,7 +385,7 @@ def parse_windows_security_event_xml(payload: str, *, pseudonymization_key: byte
             signal_id = "windows-event:" + hashlib.sha256(f"{record_id}:{digest}".encode()).hexdigest()
             attrs = [("event_id", str(event_id)), ("event_record_id", record_id), ("published", published)]
             if ip_hash:
-                attrs.append(("source_ip_sha256", ip_hash))
+                attrs.append(("source_ip_hmac", ip_hash))
             signals.append(DomainSignal(
                 signal_id=signal_id, domain=SecurityDomain.IDENTITY, kind=SignalKind.DETECTION,
                 source="windows_security_event_xml", asset_key=actor_asset,
