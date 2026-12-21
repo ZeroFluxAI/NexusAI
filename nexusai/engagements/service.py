@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Mapping
+from urllib.parse import urlsplit
 
 from nexusai.core.models import RiskLevel
 from nexusai.engagements.store import (
@@ -92,8 +93,14 @@ class EngagementAuthorizationService:
         if (
             not isinstance(trusted_issuers, frozenset) or not trusted_issuers
             or any(
-                not isinstance(issuer, str) or not issuer.startswith("https://")
-                or len(issuer) > 512 or issuer != issuer.strip()
+                not isinstance(issuer, str) or len(issuer) > 512
+                or issuer != issuer.strip()
+                or urlsplit(issuer).scheme != "https"
+                or not urlsplit(issuer).hostname
+                or urlsplit(issuer).username is not None
+                or urlsplit(issuer).password is not None
+                or urlsplit(issuer).query or urlsplit(issuer).fragment
+                or any(ord(char) < 33 for char in issuer)
                 for issuer in trusted_issuers
             )
         ):
