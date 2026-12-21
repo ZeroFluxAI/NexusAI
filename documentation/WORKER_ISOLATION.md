@@ -1,98 +1,90 @@
 # Isolated Worker Boundary
 
-Status: Proposed contract; no concrete worker launcher is included.
+Status: a concrete rootless Podman supervisor is implemented for strictly
+network-disabled local jobs. The implementation has mocked-runtime tests but
+has not yet been verified against a live Podman host or isolated lab.
 
-## Purpose
+## Current supervisor implementation
 
-Third-party security tools must never execute inside the NexusAI API, CLI,
-or orchestration process. Each dispatched job belongs to one isolated worker
-created by a trusted deployment supervisor. This document defines the
-minimum boundary; it is not evidence that a deployment has implemented it.
+The implementation is in nexusai/runtime/podman_supervisor.py.
+
+- Requires a POSIX host and verifies Podman reports rootless mode.
+- Uses digest-pinned, preloaded images and --pull=never.
+- Creates a dormant container with a sleep entrypoint; the tool executable is
+  started only after the dispatch gate verifies the signed attestation.
+- Applies --network=none. All egress, DNS and control-plane connectivity are
+  denied. This is deliberate fail-closed behavior, not an IP allowlist.
+- Uses a read-only root filesystem, read-only host bind mounts, a writable
+  bounded /output tmpfs, and a separate bounded /tmp tmpfs.
+- Drops all Linux capabilities, applies no-new-privileges, uses UID/GID
+  65532:65532, and requests private PID/IPC/UTS namespaces.
+- Applies CPU, memory, swap, PID, file-size, open-file, timeout, output and
+  concurrency ceilings. It inspects the resulting container configuration and
+  refuses to attest if actual limits are weaker than the authorized spec.
+- Rejects privileged mode, host namespaces, unconfined security options,
+  unexpected bind mounts, writable host mounts and output paths outside /output.
+- Starts the exact executable from the curated 27-tool registry. The trusted
+  adapter manifest and dispatch gate remain responsible for exact argv policy.
+- Captures bounded stdout and explicitly declared report files from /output.
+  Output is stored through AES-256-GCM EncryptedFileBlobStore.
+- Uses short-lived HMAC-SHA256 attestations and signed recovery snapshots.
+- Persists worker inventory. Missing container state is reported as unknown,
+  not as successful stop.
+- On shutdown, cancellation or failure, kills the process group/container and
+  refuses to close supervisor state unless container removal is confirmed.
+
+The worker image must be administrator-built, digest-pinned, preloaded, and
+contain /usr/bin/sleep and /usr/bin/cat. These paths are used for the dormant
+container and bounded report retrieval. Images must not contain credentials.
+
+## Network limitations
+
+No egress allowlist is implemented. The supervisor rejects any request that
+asks for destinations, DNS or control-plane egress. Consequently, network
+scanners cannot operate under this supervisor yet. Do not change --network=none
+to bridge/host networking as a workaround. A future egress implementation
+requires a separately verified host firewall/proxy that pins IP-and-port
+pairs, blocks metadata/loopback/link-local/reserved addresses, and revalidates
+redirects and DNS answers.
 
 ## Dispatch sequence
 
 1. The coordinator creates a job and obtains a fresh policy decision bound to
    the exact request digest, engagement, capability, adapter version and budget.
-2. A trusted launch-spec validator checks the immutable adapter manifest and
-   confirms the exact executable, semantic argv policy, image digest, exact
-   opaque mount source/destination/access tuples and network policy. Separate
-   trusted argument and egress validators are mandatory; an argv-prefix match
-   alone cannot authorize dynamic tool arguments. The runtime constructs an
-   immutable WorkerLaunchSpec bound to the durable
-   job's capability risk level, adapter ID/version, capability version and
-   approved budget. These values are compared against the job record;
-   launch-spec fields are not trusted as the source of authorization.
-   High/critical risk requires an approval ID from the authoritative job record.
-   The executable and arguments are explicit; shell command strings are not accepted.
-3. The supervisor provisions a dormant sandbox from a digest-pinned image and
-   applies filesystem, network, privilege, process and resource restrictions.
-   Provisioning must not start the tool executable.
-4. The supervisor returns a signed, short-lived IsolationAttestation.
-5. The runtime verifies the signature against a trusted supervisor key and
-   checks the attested spec and image digests plus every mandatory control.
-6. The runtime rechecks the job's policy lease and cancellation guard, then
-   explicitly starts the exact executable/argv. Only then may the adapter
-   receive bounded request material. Any failure prevents dispatch and causes
-   termination.
-7. The supervisor's wait operation must poll the durable execution guard while
-   the worker runs and enforce timeout/output limits. The runtime requires
-   confirmed process-tree cleanup before recording a terminal result. The complete process
-   tree is terminated on cancellation, lease expiry or a failed guard.
-8. Output is size-limited, retrieved through the supervisor and captured by
-   the encrypted/access-controlled EvidenceService as NOT_REVIEWED evidence.
-   After the job becomes terminal, ObservationService links that exact evidence
-   to a tool_reported observation. The observation is not a validated finding;
-   independent review and finding lifecycle controls remain mandatory.
+2. The trusted manifest/dispatch gate validates the executable, argv policy,
+   image digest, opaque mount references and policy lease.
+3. The supervisor provisions a dormant worker and applies isolation/resource
+   controls.
+4. The supervisor returns a signed, short-lived attestation.
+5. The runtime verifies the signature, challenge, spec digest, image digest and
+   all required controls.
+6. The runtime rechecks the durable execution guard and starts the adapter.
+7. Wait polls the execution guard and enforces timeout/output limits. The
+   complete process tree/container must be terminated before a terminal result.
+8. Output is captured as encrypted evidence; raw tool output is not itself a
+   validated finding.
 
-## Mandatory isolation controls
+## Trust and limitations
 
-- Separate worker process/container/VM from the control plane.
-- Network namespace or equivalent isolation; deny egress by default.
-- Explicit IP-and-port allowlist enforced outside the worker.
-- The policy decision's resolved IP addresses are persisted with the job.
-  The launch gate requires every worker egress IP to be in that approved set,
-  while the trusted adapter manifest restricts destination ports. The supervisor
-  independently enforces canonical IP-and-port pairs. Worker DNS and control-plane
-  egress are disabled; metadata, loopback, link-local, multicast and reserved IPs
-  are rejected. Destination pinning and redirect revalidation are mandatory.
-  CIDR-only requests do not produce resolved IPs and cannot authorize worker egress.
-- Read-only root filesystem and explicit, minimal mounts. Each mount's opaque
-  source reference, destination and access mode must be allowlisted by the
-  administrator-controlled adapter manifest.
-- No host Docker socket, host PID namespace, host network or unrestricted
-  host filesystem access.
-- Drop unnecessary Linux capabilities; block privilege escalation.
-- CPU, memory, process count, file size, wall-clock and output-byte limits.
-- Process-tree containment and confirmed termination.
-- Secrets supplied only through short-lived scoped handles; never logged,
-  placed in argv, or inherited from the host environment.
-- Immutable image reference pinned by digest, not a mutable tag.
+Attestation boolean fields are claims, not proof. A deployment must trust the
+supervisor signing key and independently verify actual Podman configuration.
+The code verifies inspect data, but a live host is required to confirm the
+runtime's behavior, cgroup enforcement, seccomp defaults, tmpfs sizing and
+namespace isolation.
 
-## Contract and trust rules
+The current Python supervisor is not a hypervisor and does not protect against
+a compromised host kernel, root user, Podman daemon or malicious image.
+Do not describe it as a production-ready microVM boundary. It is a concrete
+rootless container implementation awaiting live lab verification.
 
-Attestation boolean fields are claims, not proof. A trusted supervisor must
-cryptographically verify its signature, key identity, freshness and binding to
-the exact launch-spec and image digests. The supervisor must enforce controls
-at the operating-system or hypervisor boundary; a Python adapter or
-user-provided configuration flag cannot establish isolation.
+## Mandatory next verification
 
-No attestation, expired attestation, signature failure, missing control,
-digest mismatch, stale policy lease, or untrusted supervisor means no execution.
-A worker is provisioned dormant; tool execution starts only through the second
-runtime gate after the attestation and execution guard pass. The worker must
-be terminated if launch succeeded but attestation fails.
-
-## Explicitly out of scope
-
-- No Docker, Podman, Kubernetes, subprocess or remote-worker implementation.
-- No shell runner or generic command-execution API.
-- No automatic adapter activation.
-- No claim that a worker is secure merely because it returns an attestation.
-- No Pentest-AI activation until its AUP is explicitly accepted by the user and
-  the supervisor implementation passes security review.
-
-## Laptop deployment profile
-
-Support a single low-concurrency worker by default. Heavy container images and
-services remain opt-in. The supervisor must reject resource requests that
-exceed host policy rather than silently weakening limits.
+- Live rootless Podman host tests for every inspect field and resource limit.
+- Negative tests for mount substitution, host namespace, privileged mode,
+  seccomp/AppArmor weakening, process-tree escape, output overflow and cleanup.
+- Verify the exact pinned image digest, entrypoint and presence of sleep/cat.
+- Verify no environment credentials, host socket, host network or secret mount
+  reaches the container.
+- Implement a host-enforced IP/port egress allowlist before network adapters
+  can be enabled.
+- Independently review the supervisor and deployment configuration.
