@@ -92,6 +92,33 @@ specification's destination IPs and ports correspond to the policy-approved
 target set; the dispatcher does not infer target authorization from tool
 arguments. No concrete registry configuration or supervisor instance is enabled by default; deployment must explicitly configure and verify the rootless Podman backend.
 
+## Executable adapter handoff
+
+The curated command builders in nexusai/adapters/executable.py are now
+connected to the worker launch contract through adapter_factory.py.
+WorkerAdapterProfile is administrator-owned configuration that pins the
+adapter/capability identity and versions, image digest, resource limits,
+network-policy resolver, mount resolver and environment allowlist.
+build_worker_launch_spec loads the live DispatchAuthorization from the
+JobCoordinator, builds only the exact catalog command, verifies profile
+identity and ensures resolved egress is a subset of persisted policy-approved
+addresses. dispatch_tool_job hands the resulting immutable WorkerLaunchSpec
+to WorkerDispatcher; it does not invoke subprocess itself.
+
+Every tool still requires its own administrator-reviewed WorkerAdapterProfile,
+matching AdapterManifest, preloaded digest-pinned image and trusted mount/
+network resolvers before dispatch is enabled. No default profile or image is
+activated. The current Podman backend rejects all network egress, so network
+tools are intentionally offline-only until a separate host-enforced egress
+backend is implemented and independently verified.
+
+The Podman supervisor also accepts a deployment DatabaseKeyProvider with
+three distinct key IDs for worker signing, encrypted output blobs and
+encrypted supervisor metadata. It rejects key reuse and invalid key material.
+Raw key injection remains available for tests and tightly controlled local
+development. Production deployments should use the vault-backed configuration
+and verify key-vault ACLs/rotation procedures.
+
 ## Evidence handoff
 
 A non-empty worker result must conform to
