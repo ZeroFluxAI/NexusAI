@@ -64,6 +64,7 @@ from nexusai.intelligence.relationships import (
     RelationshipPath,
     enumerate_explicit_paths,
 )
+from nexusai.intelligence.sharphound import parse_sharphound_json
 from nexusai.intelligence.scoutsuite import parse_scoutsuite_report
 from nexusai.intelligence.store import FindingRecord, SQLiteFindingStore
 from nexusai.intelligence.tetragon import parse_tetragon_event, parse_tetragon_jsonl
@@ -116,6 +117,7 @@ __all__ = [
     "parse_kubescape_json",
     "parse_prowler_ocsf_json",
     "parse_scoutsuite_report",
+    "parse_sharphound_json",
     "parse_threat_dragon_json",
     "parse_tetragon_event",
     "parse_tetragon_jsonl",
