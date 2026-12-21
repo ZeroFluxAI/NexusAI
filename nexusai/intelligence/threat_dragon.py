@@ -15,8 +15,8 @@ MAX_REPORT_BYTES = 20 * 1024 * 1024
 MAX_DIAGRAMS = 500
 MAX_CELLS_PER_DIAGRAM = 20_000
 MAX_THREATS = 100_000
-_SEVERITIES = {"critical", "high", "medium", "low", "tbd", "info"}
-_STATUSES = {"open", "mitigated"}
+_SEVERITIES = {"critical", "high", "medium", "low", "tbd", "tba", "info"}
+_STATUSES = {"open", "mitigated", "accepted", "transferred", "avoided", "eliminated", "na", "n/a"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +39,7 @@ class ThreatDragonThreat:
     @property
     def active(self) -> bool:
         """Mitigated model threats remain represented but are inactive."""
-        return self.status.casefold() != "mitigated"
+        return self.status.casefold() == "open"
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -149,7 +149,7 @@ def parse_threat_dragon_json(payload: str) -> tuple[ThreatDragonThreat, ...]:
                     element_type=element_type,
                     title=title,
                     threat_type=threat_type,
-                    severity="info" if severity.casefold() == "tbd" else severity.casefold(),
+                    severity="info" if severity.casefold() in {"tbd", "tba"} else severity.casefold(),
                     status=status.casefold(),
                     description=_text(threat.get("description"), "threat.description", 4000),
                     mitigation=_text(threat.get("mitigation"), "threat.mitigation", 4000),
