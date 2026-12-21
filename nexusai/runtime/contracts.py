@@ -48,6 +48,37 @@ class WorkerLimits:
 
 
 @dataclass(frozen=True, slots=True)
+class HostResourceCeiling:
+    """Conservative per-worker host ceiling; aggregate concurrency remains supervisor-owned."""
+
+    timeout_seconds: int = 1800
+    memory_bytes: int = 2 * 1024**3
+    cpu_millicores: int = 2000
+    process_count: int = 32
+    file_size_bytes: int = 256 * 1024**2
+    output_bytes: int = 10 * 1024**2
+
+    def __post_init__(self) -> None:
+        values = (
+            self.timeout_seconds, self.memory_bytes, self.cpu_millicores,
+            self.process_count, self.file_size_bytes, self.output_bytes,
+        )
+        if any(type(value) is not int or value <= 0 for value in values):
+            raise WorkerContractError("Host resource ceilings must be positive integers.")
+
+    def permits(self, limits: WorkerLimits) -> bool:
+        return (
+            isinstance(limits, WorkerLimits)
+            and limits.timeout_seconds <= self.timeout_seconds
+            and limits.memory_bytes <= self.memory_bytes
+            and limits.cpu_millicores <= self.cpu_millicores
+            and limits.process_count <= self.process_count
+            and limits.file_size_bytes <= self.file_size_bytes
+            and limits.output_bytes <= self.output_bytes
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class FilesystemMount:
     source_ref: str
     destination: str
