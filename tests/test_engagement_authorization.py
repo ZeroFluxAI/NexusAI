@@ -186,7 +186,7 @@ def test_approval_is_invalidated_when_reviewer_membership_is_revoked(tmp_path):
     assert "valid reason" not in approval.reason_digest
     service.decide_approval(principal("reviewer-1"), approval.approval_id, approve=True)
     store.remove_member(engagement_id, "reviewer-1", actor="owner-1")
-    with pytest.raises(EngagementAccessDenied, match="approver no longer"):
+    with pytest.raises(EngagementAccessDenied, match="(?i)approver no longer"):
         service.submit(principal("operator-1"), request, approval_id=approval.approval_id)
     jobs.close()
     store.close()
