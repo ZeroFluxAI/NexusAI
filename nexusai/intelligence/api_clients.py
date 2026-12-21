@@ -132,27 +132,36 @@ class DefectDojoReadOnlyClient:
 class FaradayReadOnlyClient:
     """Pull one Faraday Server API v3 workspace vulnerability export.
 
-    Faraday's documented API uses cookie authentication. Supply a session
-    cookie obtained through the Faraday login flow; it is never logged.
+    Faraday supports session-cookie authentication and API tokens (v3.9+).
+    Supply exactly one credential; it is never logged or persisted.
     """
 
     def __init__(
-        self, base_url: str, workspace: str, session_cookie: str, *, timeout: float = 10.0,
+        self, base_url: str, workspace: str, session_cookie: str | None = None, *,
+        api_token: str | None = None, timeout: float = 10.0,
     ) -> None:
         self.base_url = _validate_base_url(base_url)
         if not isinstance(workspace, str) or not workspace.strip() or len(workspace) > 250:
             raise ValueError("workspace must be a non-empty string up to 250 characters.")
-        if not isinstance(session_cookie, str) or not session_cookie.strip() or len(session_cookie) > 4096:
-            raise ValueError("session_cookie must be a non-empty cookie value up to 4096 characters.")
-        if any(ord(c) < 32 for c in session_cookie) or ";" in session_cookie or "\n" in session_cookie:
-            raise ValueError("session_cookie contains invalid characters.")
+        if bool(session_cookie) == bool(api_token):
+            raise ValueError("Supply exactly one Faraday session_cookie or api_token.")
+        headers = {"Accept": "application/json"}
+        if session_cookie is not None:
+            if not isinstance(session_cookie, str) or not session_cookie.strip() or len(session_cookie) > 4096:
+                raise ValueError("session_cookie must be a non-empty cookie value up to 4096 characters.")
+            if any(ord(c) < 32 for c in session_cookie) or ";" in session_cookie:
+                raise ValueError("session_cookie contains invalid characters.")
+            headers["Cookie"] = session_cookie
+        if api_token is not None:
+            if not isinstance(api_token, str) or not api_token.strip() or len(api_token) > 4096:
+                raise ValueError("api_token must be a non-empty token up to 4096 characters.")
+            if any(ord(c) < 32 for c in api_token):
+                raise ValueError("api_token contains invalid characters.")
+            headers["Authorization"] = f"Token {api_token}"
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0.5 <= timeout <= 60:
             raise ValueError("timeout must be between 0.5 and 60 seconds.")
-        self.workspace = workspace
-        self._headers = {
-            "Accept": "application/json",
-            "Cookie": session_cookie,
-        }
+        self.workspace = workspace.strip()
+        self._headers = headers
         self.timeout = float(timeout)
 
     def fetch_vulnerabilities(self) -> tuple[DomainSignal, ...]:
