@@ -130,7 +130,12 @@ def calibrate_risk_thresholds(
     Requires at least 20 cases and representation of all five observed bands.
     The result is a proposal only; it never changes production scoring rules.
     """
-    dataset = tuple(cases)
+    bounded_cases: list[RiskBenchmarkCase] = []
+    for case in cases:
+        if len(bounded_cases) >= 100_000:
+            raise ValueError("Benchmark dataset exceeds 100000 cases.")
+        bounded_cases.append(case)
+    dataset = tuple(bounded_cases)
     baseline = evaluate_risk_calibration(dataset)
     if len(dataset) < 20:
         raise ValueError("At least 20 labeled cases are required for threshold calibration.")
