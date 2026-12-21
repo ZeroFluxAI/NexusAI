@@ -26,6 +26,10 @@ class JobCoordinator:
         self._policy = policy_engine
         self._jobs = job_store
 
+    @property
+    def policy_version(self) -> str:
+        return self._policy.policy_version
+
     def submit(
         self,
         request: PolicyRequest,
