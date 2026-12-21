@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Callable, Mapping
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from nexusai.adapters.catalog import TOOL_CATALOG, ToolDefinition
 
@@ -73,7 +73,7 @@ def _target(value: object) -> str:
         return host
 
 
-def _url(value: object) -> str:
+def _url(value: object, *, allow_path: bool = False) -> str:
     if not isinstance(value, str) or len(value) > 2048 or value != value.strip():
         raise AdapterInputError("url must be a bounded, trimmed HTTP(S) URL.")
     parsed = urlsplit(value)
@@ -83,8 +83,17 @@ def _url(value: object) -> str:
         or "@" in parsed.netloc or "\\" in value
     ):
         raise AdapterInputError("Only credential-free HTTP(S) URLs are accepted.")
-    if parsed.fragment or parsed.query or parsed.path not in {"", "/"} or any(ord(ch) < 33 for ch in value):
-        raise AdapterInputError("Only origin URLs without paths, queries, fragments or control characters are accepted.")
+    decoded_path = unquote(parsed.path)
+    if (
+        parsed.fragment or parsed.query or any(ord(ch) < 33 for ch in value)
+        or (not allow_path and parsed.path not in {"", "/"})
+        or (allow_path and (
+            not parsed.path.startswith("/") or parsed.path.startswith("//")
+            or "\\" in decoded_path
+            or any(part in {".", ".."} for part in decoded_path.split("/"))
+        ))
+    ):
+        raise AdapterInputError("URL path/query/fragment is outside the adapter's allowed origin/schema contract.")
     try:
         port = parsed.port
     except ValueError as exc:
