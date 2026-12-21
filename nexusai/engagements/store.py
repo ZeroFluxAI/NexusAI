@@ -469,7 +469,11 @@ class EngagementStore:
                     raise EngagementConflict("Only pending approvals may be decided.")
                 if row["designated_approver"] != approver or row["requester"] == approver:
                     raise EngagementAccessDenied("Only the designated independent approver may decide this request.")
-                if self._member(row["engagement_id"], approver).role not in _REVIEW_ROLES:
+                try:
+                    approver_membership = self._member(row["engagement_id"], approver)
+                except EngagementAccessDenied as exc:
+                    raise EngagementAccessDenied("Approver no longer has an authorized reviewer role.") from exc
+                if approver_membership.role not in _REVIEW_ROLES:
                     raise EngagementAccessDenied("Approver no longer has an authorized reviewer role.")
                 now = datetime.now(timezone.utc)
                 if datetime.fromisoformat(row["expires_at"]) <= now:
