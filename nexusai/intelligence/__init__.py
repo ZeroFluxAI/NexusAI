@@ -19,7 +19,8 @@ from nexusai.intelligence.domain_signals import (
     relationship_from_signal,
     validate_domain_signal_batch,
 )
-from nexusai.intelligence.falco import parse_falco_json_record, parse_falco_jsonl\nfrom nexusai.intelligence.identity import (
+from nexusai.intelligence.falco import parse_falco_json_record, parse_falco_jsonl
+from nexusai.intelligence.identity import (
     AssetIdentityClaim,
     AssetIdentityResolution,
     resolve_asset_identities,
@@ -68,7 +69,9 @@ __all__ = [
     "correlate_domain_signals",
     "correlate_observations",
     "enumerate_explicit_paths",
-    "finding_fingerprint",\n    "parse_falco_json_record",\n    "parse_falco_jsonl",
+    "finding_fingerprint",
+    "parse_falco_json_record",
+    "parse_falco_jsonl",
     "iter_jsonl_records",
     "parse_kube_bench_json",
     "parse_prowler_ocsf_json",
