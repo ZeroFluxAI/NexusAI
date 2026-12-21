@@ -45,7 +45,9 @@ complete SBOM or license-compliance conclusion.
 - [x] Two-person high/critical approvals bound to exact request digests.
 - [x] Self-approval rejection in both store and policy engine.
 - [x] Service boundary binds authenticated principal membership to policy request.
-- [ ] Implement and independently verify OIDC/SAML/session authentication.
+- [x] Strict OIDC ID-token verifier with issuer/audience/nonce/signature/time/ACR/AMR checks and deployment-supplied JWKS callback.
+- [ ] Wire OIDC into a live authorization-code/session middleware and test JWKS rotation, CSRF, logout/revocation and provider failures.
+- [ ] SAML support if required by the deployment.
 - [ ] Expose authenticated engagement/job APIs and connect dashboard.
 - [ ] Prove end-to-end idempotency, cancellation, lease expiry and restart recovery.
 
