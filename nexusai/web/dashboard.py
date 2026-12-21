@@ -147,7 +147,7 @@ def _handler(token: str | None):
                 return
             supplied = self.headers.get("Authorization", "")
             expected = "Bearer " + token
-            if not hmac.compare_digest(supplied, expected):
+            if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
                 self._json(401, {"error": "unauthorized"})
                 return
             if self.headers.get("Transfer-Encoding"):
