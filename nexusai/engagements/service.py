@@ -233,6 +233,11 @@ class EngagementAuthorizationService:
             approval_id=approval_id, idempotency_key=idempotency_key,
         )
 
+    def list_engagements(self, principal: AuthenticatedPrincipal, *, limit: int = 100):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.list_for_member(principal.subject, limit=limit)
+
     def get_job(self, principal: AuthenticatedPrincipal, job_id: str):
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
