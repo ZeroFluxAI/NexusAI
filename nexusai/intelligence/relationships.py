@@ -8,6 +8,7 @@ from dataclasses import dataclass
 MAX_RELATIONSHIPS = 10_000
 MAX_ASSET_IDENTIFIERS = 10_000
 MAX_EVIDENCE_IDS_PER_RELATIONSHIP = 64
+MAX_PATH_EXPANSIONS = 100_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,12 +64,15 @@ def enumerate_explicit_paths(
     target_assets: Iterable[str],
     max_depth: int = 4,
     max_paths: int = 50,
+    max_expansions: int = MAX_PATH_EXPANSIONS,
 ) -> tuple[RelationshipPath, ...]:
     """Enumerate simple directed paths; never infer a missing relationship."""
     if type(max_depth) is not int or not 1 <= max_depth <= 8:
         raise ValueError("max_depth must be an integer from 1 to 8.")
     if type(max_paths) is not int or not 1 <= max_paths <= 100:
         raise ValueError("max_paths must be an integer from 1 to 100.")
+    if type(max_expansions) is not int or not 1 <= max_expansions <= 1_000_000:
+        raise ValueError("max_expansions must be an integer from 1 to 1000000.")
     def bounded_asset_set(values: Iterable[str], field: str) -> tuple[str, ...]:
         if isinstance(values, (str, bytes)):
             raise TypeError(f"{field} must be an iterable of asset identifiers, not a string.")
@@ -110,6 +114,7 @@ def enumerate_explicit_paths(
         edges.sort(key=lambda e: (e.target_asset, e.relationship_type, e.observation_id))
 
     results: list[RelationshipPath] = []
+    expansions = 0
 
     def walk(
         current: str,
@@ -118,8 +123,12 @@ def enumerate_explicit_paths(
         observations: tuple[str, ...],
         evidence: tuple[str, ...],
     ) -> None:
+        nonlocal expansions
         if len(results) >= max_paths:
             return
+        expansions += 1
+        if expansions > max_expansions:
+            raise ValueError(f"Relationship traversal exceeds the {max_expansions} expansion limit.")
         if current in targets and len(assets) > 1:
             results.append(RelationshipPath(
                 assets=assets,
