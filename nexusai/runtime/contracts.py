@@ -140,6 +140,7 @@ class WorkerLaunchSpec:
     request_digest: str
     adapter_id: str
     adapter_version: str
+    capability_version: str
     capability_id: str
     risk_level: RiskLevel
     executable: str
@@ -152,7 +153,7 @@ class WorkerLaunchSpec:
     environment_names: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for name in ("job_id", "engagement_id", "adapter_id", "adapter_version", "capability_id", "executable"):
+        for name in ("job_id", "engagement_id", "adapter_id", "adapter_version", "capability_version", "capability_id", "executable"):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip() or len(value) > 512:
                 raise WorkerContractError(f"{name} is required and must be bounded.")
@@ -201,7 +202,7 @@ class WorkerLaunchSpec:
         return sha256_digest({
             "job_id": self.job_id, "engagement_id": self.engagement_id,
             "request_digest": self.request_digest, "adapter_id": self.adapter_id,
-            "adapter_version": self.adapter_version, "capability_id": self.capability_id,
+            "adapter_version": self.adapter_version, "capability_version": self.capability_version, "capability_id": self.capability_id,
             "risk_level": self.risk_level.value,
             "executable": self.executable, "argv": list(self.argv),
             "image_digest": self.image_digest,
