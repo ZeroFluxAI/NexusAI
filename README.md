@@ -11,6 +11,15 @@ It does not install, enable, or execute listed projects. Selected bounded
 parsers support Nuclei, ProjectDiscovery httpx, SARIF 2.1.0, Gitleaks, and Trivy.
 Imported output remains tool_reported, not independently validated.
 
+A read-only metadata CLI and offline report importer/exporter are available:
+
+- python -m nexusai tools list
+- python -m nexusai tools show nuclei
+- python -m nexusai import-output --tool nuclei --format nuclei-jsonl --input scan.jsonl --output report.json
+- Add --report-format html to create a standalone HTML report.
+
+These commands inspect metadata or parse existing output; they do not run scanners.
+
 See documentation/PHASE1_INTEGRATION_MATRIX.md, documentation/ROADMAP.md,
 and documentation/ADAPTER_CONTRACT.md.
 
