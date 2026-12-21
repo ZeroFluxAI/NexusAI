@@ -62,10 +62,21 @@
         "allowed_destinations": {
           "type": "array", "maxItems": 128, "uniqueItems": true,
           "items": {
-            "oneOf": [
-              { "type": "string", "format": "ipv4" },
-              { "type": "string", "format": "ipv6" }
-            ]
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["address", "ports"],
+            "properties": {
+              "address": {
+                "oneOf": [
+                  { "type": "string", "format": "ipv4" },
+                  { "type": "string", "format": "ipv6" }
+                ]
+              },
+              "ports": {
+                "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true,
+                "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+              }
+            }
           }
         },
         "allow_dns": { "const": false },
