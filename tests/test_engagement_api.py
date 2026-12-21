@@ -129,6 +129,13 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert result["job"]["engagement_id"] == engagement_id
         assert "request_ref" not in result["job"]
         assert "8.8.8.8" not in json.dumps(result)
+        durable_job = jobs.get_job(job_id)
+        stored_request = request_store.get(
+            job_id, durable_job.request_ref,
+            expected_digest=durable_job.request_digest,
+        )
+        assert stored_request["targets"] == ["8.8.8.8"]
+        assert stored_request["parameters"] == {}
 
         connection.request(
             "GET", f"/api/engagements/{engagement_id}/jobs",
