@@ -62,7 +62,8 @@ complete software bill of materials or license-compliance conclusion.
       redirect revalidation and DNS-rebinding protections.
 - [ ] Verify signed worker attestations and completion records against a
       deployment trust store.
-- [ ] Provide a concrete encrypted, access-controlled evidence blob backend.
+- [x] Provide an AES-256-GCM encrypted local evidence blob backend with caller-managed key material and authenticated reads.
+- [ ] Validate deployment key storage/rotation, encrypted backup handling, OS ACLs, retention, and recovery; SQLite finding/evidence metadata remains unencrypted.
 - [ ] Verify process-tree cleanup and restart recovery with fault-injection
       tests.
 
