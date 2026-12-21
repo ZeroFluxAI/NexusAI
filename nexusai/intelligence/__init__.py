@@ -10,7 +10,7 @@ from nexusai.intelligence.correlation import (
     assess_risk,
     correlate_observations,
 )
-from nexusai.intelligence.domain_signals import (
+from nexusai.intelligence.evidence_quality import (\n    EvidenceQualityAssessment,\n    EvidenceQualityInput,\n    assess_evidence_quality,\n)\nfrom nexusai.intelligence.domain_signals import (
     DomainSignal,
     SecurityDomain,
     SignalKind,
@@ -53,7 +53,7 @@ __all__ = [
     "AssetIdentityResolution",
     "AssetRelationship",
     "CorrelationGroup",
-    "DomainSignal",
+    "DomainSignal",\n    "EvidenceQualityAssessment",\n    "EvidenceQualityInput",
     "FindingLifecycleEvent",
     "FindingLifecycleSnapshot",
     "FindingStatus",
@@ -65,7 +65,7 @@ __all__ = [
     "SignalConfidence",
     "SignalKind",
     "SignalSeverity",
-    "assess_risk",
+    "assess_evidence_quality",\n    "assess_risk",
     "correlate_domain_signals",
     "correlate_observations",
     "enumerate_explicit_paths",
