@@ -6,6 +6,7 @@ both been verified.
 """
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
@@ -29,6 +30,7 @@ class DispatchAuthorization:
     adapter_version: str
     capability_version: str
     risk_level: RiskLevel
+    approved_addresses: tuple[str, ...]
     request_digest: str
     budget: ResourceBudget
     policy_decision_id: str
@@ -51,6 +53,17 @@ class DispatchAuthorization:
             raise WorkerContractError("Capability and adapter identity/version fields are required.")
         if not isinstance(self.risk_level, RiskLevel):
             raise WorkerContractError("Authorized risk level must be a RiskLevel.")
+        if not isinstance(self.approved_addresses, tuple) or len(self.approved_addresses) > 8192:
+            raise WorkerContractError("Approved egress addresses must be a bounded immutable tuple.")
+        for address in self.approved_addresses:
+            try:
+                parsed = ipaddress.ip_address(address)
+            except (ValueError, TypeError) as exc:
+                raise WorkerContractError("Approved egress address is not an IP literal.") from exc
+            if parsed.compressed != address:
+                raise WorkerContractError("Approved egress addresses must be canonical.")
+        if len(set(self.approved_addresses)) != len(self.approved_addresses):
+            raise WorkerContractError("Approved egress addresses must be unique.")
         if not isinstance(self.budget, ResourceBudget):
             raise WorkerContractError("Dispatch budget must come from the durable job record.")
         if not isinstance(self.request_digest, str) or len(self.request_digest) != 64:
@@ -88,6 +101,9 @@ def _authorization_is_fresh(
         and authorization.adapter_version == spec.adapter_version
         and authorization.capability_version == spec.capability_version
         and authorization.risk_level == spec.risk_level
+        and {
+            destination.address for destination in spec.network.allowed_destinations
+        }.issubset(set(authorization.approved_addresses))
         and authorization.request_digest == spec.request_digest
         and authorization.budget == spec.budget
         and authorization.policy_version == current_policy_version
