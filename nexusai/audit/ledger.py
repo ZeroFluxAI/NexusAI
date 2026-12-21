@@ -92,6 +92,21 @@ class AuditLedger:
             payload_digest=request_digest,
         )
 
+    def record_evidence_event(
+        self,
+        engagement_id: str,
+        actor: str,
+        event_type: str,
+        payload_digest: str,
+    ) -> AuditRecord:
+        return self.append(
+            engagement_id=engagement_id,
+            event_type=event_type,
+            actor=actor,
+            correlation_id=payload_digest,
+            payload_digest=payload_digest,
+        )
+
     def snapshot(self) -> tuple[AuditRecord, ...]:
         with self._lock:
             return tuple(self._records)
