@@ -79,3 +79,40 @@ def test_rejects_malformed_duplicate_and_unlabeled_benchmark_json():
         parse_risk_benchmark_json('{"cases":[]}')
     with pytest.raises(TypeError):
         parse_risk_benchmark_json(b"{}")
+
+
+def test_calibrates_thresholds_from_labeled_dataset_without_mutating_defaults():
+    from nexusai.intelligence.risk_calibration import calibrate_risk_thresholds
+
+    cases = []
+    bands = [
+        ("informational", [0, 0, 0, 0]),
+        ("low", [30, 38, 40, 42]),
+        ("moderate", [45, 50, 55, 58]),
+        ("high", [60, 65, 70, 75]),
+        ("critical", [80, 85, 90, 95]),
+    ]
+    for band, scores in bands:
+        for index, score in enumerate(scores):
+            cases.append(RiskBenchmarkCase(f"{band}-{index}", score, band))
+    result = calibrate_risk_thresholds(cases)
+    assert result.sample_count == 20
+    assert result.baseline_accuracy < result.proposed_accuracy
+    assert result.proposed_accuracy == 1.0
+    assert (result.low_to_moderate, result.moderate_to_high, result.high_to_critical) == (
+        43, 59, 76
+    )
+    assert score_to_band_index(40) == 2  # Production thresholds remain unchanged.
+
+
+def test_threshold_calibration_requires_representative_labeled_bands():
+    from nexusai.intelligence.risk_calibration import calibrate_risk_thresholds
+
+    too_small = [RiskBenchmarkCase(str(i), 10, "low") for i in range(10)]
+    with pytest.raises(ValueError, match="At least 20"):
+        calibrate_risk_thresholds(too_small)
+    incomplete = [
+        RiskBenchmarkCase(f"low-{i}", 10, "low") for i in range(20)
+    ]
+    with pytest.raises(ValueError, match="all five"):
+        calibrate_risk_thresholds(incomplete)
