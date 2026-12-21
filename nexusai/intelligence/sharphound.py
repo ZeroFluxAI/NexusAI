@@ -8,8 +8,11 @@ endpoints are present in the supplied collection set.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from collections.abc import Mapping, Sequence
+from pathlib import PurePosixPath
+import zipfile
 from typing import Any
 
 from nexusai.intelligence.domain_signals import (
@@ -240,3 +243,56 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
         if len(signals) > MAX_SIGNALS:
             raise ValueError("SharpHound normalized signal count exceeds 100000.")
     return validate_domain_signal_batch(tuple(signals), max_signals=MAX_SIGNALS)
+
+
+
+def parse_sharphound_zip(payload: bytes) -> tuple[DomainSignal, ...]:
+    """Safely read a bounded SharpHound ZIP archive without extracting files."""
+    if not isinstance(payload, bytes):
+        raise TypeError("SharpHound archive payload must be bytes.")
+    if not payload or len(payload) > MAX_FILE_BYTES:
+        raise ValueError("SharpHound ZIP archive must be between 1 byte and 50 MiB.")
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(payload))
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise ValueError("SharpHound archive must be a valid ZIP file.") from exc
+
+    payloads: list[str] = []
+    names: set[str] = set()
+    total_uncompressed = 0
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > MAX_FILES:
+            raise ValueError("SharpHound archive contains more than 100 entries.")
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = info.filename
+            path = PurePosixPath(name)
+            if path.is_absolute() or ".." in path.parts or "\\" in name:
+                raise ValueError("SharpHound archive contains an unsafe entry path.")
+            if name in names:
+                raise ValueError("SharpHound archive contains duplicate entry names.")
+            names.add(name)
+            if info.flag_bits & 0x1:
+                raise ValueError("Encrypted SharpHound ZIP entries are not supported.")
+            if name.casefold().endswith(".zip"):
+                raise ValueError("Nested ZIP archives are not supported.")
+            if not name.casefold().endswith(".json"):
+                continue
+            if info.file_size > MAX_FILE_BYTES:
+                raise ValueError("A SharpHound ZIP JSON entry exceeds 50 MiB.")
+            total_uncompressed += info.file_size
+            if total_uncompressed > MAX_TOTAL_BYTES:
+                raise ValueError("SharpHound ZIP uncompressed data exceeds 200 MiB.")
+            with archive.open(info, "r") as entry:
+                raw = entry.read(MAX_FILE_BYTES + 1)
+            if len(raw) > MAX_FILE_BYTES:
+                raise ValueError("A SharpHound ZIP JSON entry exceeds 50 MiB.")
+            try:
+                payloads.append(raw.decode("utf-8"))
+            except UnicodeDecodeError as exc:
+                raise ValueError("SharpHound ZIP JSON entries must use UTF-8.") from exc
+    if not payloads:
+        raise ValueError("SharpHound ZIP archive contains no JSON collection files.")
+    return parse_sharphound_json(tuple(payloads))
