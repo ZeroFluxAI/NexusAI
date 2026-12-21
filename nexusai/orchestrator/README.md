@@ -15,6 +15,9 @@ The job store:
 - Supports cooperative cancellation and periodic execution-guard checks for running jobs.
 - Records state changes in a hash-chained event table in the same SQLite transaction.
 - Exposes audit-chain verification for the stored event sequence.
+- Appends allowlisted worker lifecycle events (attestation, start, completion,
+  output capture, observation linkage and termination outcome) to the same
+  durable hash chain without storing raw output or secrets.
 - Creates a dispatch-authorization snapshot only from a persisted, non-cancelled running job with a matching policy version and live lease. Callers cannot substitute a model-generated decision or approval reference.
 
 The coordinator connects policy evaluation to job state. It creates jobs, evaluates scope and approvals, binds successful policy decisions to job records, and exposes durable job lookup, start/dispatch-authorization/guard/finish operations. It never launches an adapter or security tool. The separate runtime dispatcher coordinates an injected supervisor using these operations.
