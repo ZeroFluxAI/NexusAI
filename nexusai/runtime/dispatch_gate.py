@@ -136,13 +136,11 @@ def start_verified_worker(
     execution_guard: Callable[[], bool],
 ) -> None:
     """Start the tool only after rechecking policy and the verified dormant worker."""
-    if worker.spec_digest != spec.spec_digest or not worker.attestation.satisfies(spec):
-        _stop_untrusted_worker(supervisor, worker.handle)
-        raise WorkerContractError("Verified worker no longer matches the launch specification.")
-    if supervisor.verify_attestation(worker.attestation) is not True:
-        _stop_untrusted_worker(supervisor, worker.handle)
-        raise WorkerContractError("Worker attestation signature is no longer trusted.")
     try:
+        if worker.spec_digest != spec.spec_digest or not worker.attestation.satisfies(spec):
+            raise WorkerContractError("Verified worker no longer matches the launch specification.")
+        if supervisor.verify_attestation(worker.attestation) is not True:
+            raise WorkerContractError("Worker attestation signature is no longer trusted.")
         _require_authorization(
             authorization, spec, current_policy_version=current_policy_version,
             execution_guard=execution_guard,
