@@ -39,6 +39,25 @@ class CallbackKeyProvider:
         return key
 
 
+def connect_database_with_provider(
+    database_path: str | Path,
+    *,
+    key_provider: DatabaseKeyProvider,
+    key_id: str,
+    timeout: float = 5.0,
+    check_same_thread: bool = False,
+):
+    """Resolve a runtime key from a deployment vault and open SQLCipher."""
+    getter = getattr(key_provider, "get_key", None)
+    if not callable(getter):
+        raise TypeError("key_provider must implement get_key(key_id).")
+    key = getter(key_id)
+    return connect_database(
+        database_path, encryption_key=_validate_key(key),
+        timeout=timeout, check_same_thread=check_same_thread,
+    )
+
+
 def _sqlcipher():
     try:
         import sqlcipher3
@@ -192,6 +211,19 @@ def _export_database(
         source_connection.execute(f"DETACH DATABASE {alias}")
 
 
+def _publish_new_file(temporary: Path, target: Path) -> None:
+    """Atomically publish a new file without overwriting a raced destination."""
+    if target.is_symlink() or target.exists():
+        raise ValueError("Destination must remain new and must not be a symlink.")
+    try:
+        os.link(temporary, target, follow_symlinks=False)
+    except FileExistsError as exc:
+        raise ValueError("Destination appeared during atomic publication.") from exc
+    except OSError as exc:
+        raise EncryptedDatabaseError("Filesystem cannot safely publish a new encrypted file.") from exc
+    temporary.unlink()
+
+
 def backup_encrypted_database(
     source_path: str | Path,
     destination_path: str | Path,
@@ -223,7 +255,7 @@ def backup_encrypted_database(
         verified.close()
         if temporary.read_bytes().startswith(b"SQLite format 3"):
             raise EncryptedDatabaseError("Encrypted backup unexpectedly has a plaintext SQLite header.")
-        os.replace(temporary, target)
+        _publish_new_file(temporary, target)
         if os.name == "posix":
             os.chmod(target, 0o600)
         _fsync_path(target)
