@@ -81,6 +81,8 @@ class DispatchAuthorization:
         ):
             raise WorkerContractError("Dispatch scope digest must be lowercase SHA-256.")
         if self.request_ref is not None:
+            if not self.scope_digest:
+                raise WorkerContractError("Dispatch authorization is missing its scope digest.")
             try:
                 request_reference = UUID(hex=self.request_ref)
             except (ValueError, TypeError, AttributeError) as exc:
