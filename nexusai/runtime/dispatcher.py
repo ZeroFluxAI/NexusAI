@@ -76,7 +76,6 @@ class WorkerDispatcher:
         )
         verifier = self._coordinator.verify_dispatch_authorization
         verified: VerifiedWorker | None = None
-        started = False
         worker_finished = False
         try:
             authorization = self._coordinator.dispatch_authorization(spec.job_id)
@@ -109,8 +108,6 @@ class WorkerDispatcher:
                 execution_guard=guard,
                 authorization_verifier=verifier,
             )
-            started = True
-
             result = self._supervisor.wait(
                 verified.handle,
                 timeout_seconds=min(
