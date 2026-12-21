@@ -12,18 +12,20 @@ def prepare_private_sqlite_path(value: str | Path, *, encrypted: bool = False) -
 
     On POSIX systems the database is restricted to the current user (0600).
     Symlink database paths are rejected to avoid chmod/open side effects on an
-    unrelated target. Windows ACLs are managed by the operating system/user;
+    unrelated target. Production mode refuses plaintext path creation before
+    a file is created; encrypted callers must explicitly pass encrypted=True.
+    Windows ACLs are managed by the operating system/user;
     chmod alone is not treated as an ACL security boundary there.
     """
     path = Path(value).expanduser()
+    if type(encrypted) is not bool:
+        raise TypeError("encrypted must be a boolean.")
     encryption_required = (
         os.environ.get("NEXUSAI_REQUIRE_ENCRYPTED_DB") == "1"
         or os.environ.get("NEXUSAI_ENV", "").strip().lower() == "production"
     )
-    if str(path) != ":memory:" and encryption_required and encrypted is not True:
+    if str(path) != ":memory:" and encryption_required and not encrypted:
         raise ValueError("Persistent metadata encryption is mandatory; refusing to create a plaintext database file.")
-    if type(encrypted) is not bool:
-        raise TypeError("encrypted must be a boolean.")
     if path.is_symlink():
         raise ValueError("SQLite database path must not be a symbolic link.")
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
