@@ -78,6 +78,10 @@ class WorkerDispatcher:
         verified: VerifiedWorker | None = None
         worker_finished = False
         try:
+            if spec.limits.output_bytes > self._evidence.max_bytes:
+                raise WorkerDispatchError(
+                    "Worker output ceiling exceeds the configured evidence backend limit."
+                )
             authorization = self._coordinator.dispatch_authorization(spec.job_id)
             if self._manifests.validate(spec, authorization) is not True:
                 raise WorkerDispatchError(
@@ -173,7 +177,11 @@ class WorkerDispatcher:
             return None
         if not isinstance(result.output_ref, str) or not result.output_ref.strip():
             raise WorkerDispatchError("Non-empty worker output requires an opaque output reference.")
-        maximum = min(spec.limits.output_bytes, spec.budget.max_output_bytes)
+        maximum = min(
+            spec.limits.output_bytes,
+            spec.budget.max_output_bytes,
+            self._evidence.max_bytes,
+        )
         try:
             content = self._supervisor.read_output(
                 worker_handle, result.output_ref, max_bytes=maximum
