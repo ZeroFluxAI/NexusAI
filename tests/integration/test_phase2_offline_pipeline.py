@@ -1,5 +1,3 @@
-import json
-
 from nexusai.intelligence.attack_paths import analyze_evidence_backed_attack_paths
 from nexusai.intelligence.correlation import SignalConfidence
 from nexusai.intelligence.domain_signals import (
