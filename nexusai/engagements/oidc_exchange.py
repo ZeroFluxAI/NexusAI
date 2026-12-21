@@ -12,6 +12,19 @@ class OIDCTokenExchangeError(ValueError):
     """Generic token-exchange failure; never contains provider response data."""
 
 
+def _reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate token response JSON key.")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value):
+    raise ValueError("Non-standard token response JSON constant.")
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -89,10 +102,17 @@ class OIDCTokenExchange:
             with response:
                 if getattr(response, "status", 200) != 200:
                     raise OIDCTokenExchangeError("OIDC token exchange failed.")
+                headers = getattr(response, "headers", None)
+                content_types = headers.get_all("Content-Type", []) if headers is not None else []
+                if len(content_types) != 1:
+                    raise OIDCTokenExchangeError("OIDC token exchange failed.")
+                content_type = headers.get_content_type().lower()
+                if content_type != "application/json" and not content_type.endswith("+json"):
+                    raise OIDCTokenExchangeError("OIDC token exchange failed.")
                 raw = response.read(self._max_response + 1)
             if len(raw) > self._max_response:
                 raise OIDCTokenExchangeError("OIDC token exchange failed.")
-            payload = json.loads(raw)
+            payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_constant)
             if not isinstance(payload, dict):
                 raise OIDCTokenExchangeError("OIDC token exchange failed.")
             token = payload.get("id_token")
