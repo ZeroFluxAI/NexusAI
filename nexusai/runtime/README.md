@@ -38,3 +38,9 @@ and output limits, and confirm process-tree termination.
 The runtime does not enable any upstream security tool. Pentest-AI remains
 disabled until the user explicitly accepts its AUP and a concrete supervisor
 passes security review. No production readiness or runtime-test claim is made.
+
+The policy decision's resolved IP addresses are persisted with the job and
+must contain every worker egress destination. The manifest separately limits
+allowed ports, and its injected egress validator can apply deployment-specific
+checks. CIDR-only requests currently produce no resolved-address allowlist,
+so they cannot authorize worker network egress.
