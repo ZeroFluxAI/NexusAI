@@ -114,7 +114,8 @@ control has been installed or verified.
 - [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
 - [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
 - [ ] Remediation previews, authenticated multi-user service APIs, and deployment-grade storage.
-- [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).\n- [ ] Native identity-provider formats, broader integration/security tests, and authorized lab validation.
+- [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).
+- [ ] Native identity-provider formats, broader integration/security tests, and authorized lab validation.
 
 See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 
@@ -142,10 +143,10 @@ See [Phase 2 implementation notes](PHASE2_SECURITY_INTELLIGENCE.md) and the [aut
   jobs (Python 3.11, 3.12, 3.13, Ruff, and Bandit high-severity static checks);
   247 tests passed on each Python version:
   https://github.com/ZeroFluxAI/NexusAI/actions/runs/50798786925.
-- The current branch head is verified for automated CI. Live authorized lab
-  validation and representative labeled benchmark evaluation remain external
-  gates and are not claimed complete. Live authorized lab validation and representative
-  labeled risk-benchmark evaluation remain external gates and are not claimed complete.
+- Automated CI now includes whole-application high-severity static analysis
+  and an installed-dependency vulnerability audit. Live authorized lab
+  validation and representative independently reviewed labeled risk-benchmark
+  evaluation remain external gates and are not claimed complete.
 - Offline integration tests use synthetic fixtures and mocked HTTP. No live
   DefectDojo/Faraday credentials were supplied, no external scanner has been
   launched, and no authorized lab validation or end-to-end live scan is claimed.
