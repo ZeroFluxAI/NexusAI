@@ -68,6 +68,45 @@ def test_imports_primary_group_and_explicit_containment_relationships():
     assert any(x.relationship_type == "Contains" and x.source_asset == "bloodhound:OU:OU=Staff" for x in relationships)
 
 
+def test_imports_computer_sessions_and_local_administrator_membership():
+    users = file("users", [{
+        "ObjectIdentifier": "S-1-5-21-1-1001", "Properties": {"name": "alice"},
+    }])
+    computers = file("computers", [{
+        "ObjectIdentifier": "S-1-5-21-1-3001", "Properties": {"name": "server01"},
+        "Sessions": {"Results": [{
+            "UserSID": "S-1-5-21-1-1001", "ComputerSID": "S-1-5-21-1-3001"
+        }]},
+        "LocalGroups": [{
+            "Name": "Administrators", "ObjectIdentifier": "S-1-5-32-544",
+            "Results": [{
+                "ObjectIdentifier": "S-1-5-21-1-1001", "ObjectType": "User"
+            }],
+        }],
+    }])
+    signals = parse_sharphound_json((users, computers))
+    edges = [x for x in signals if x.kind is SignalKind.IDENTITY_EDGE]
+    assert len(edges) == 2
+    relations = [relationship_from_signal(x) for x in edges]
+    assert any(x.relationship_type == "HasSession" and
+               x.source_asset == "bloodhound:Computer:S-1-5-21-1-3001" and
+               x.target_asset == "bloodhound:User:S-1-5-21-1-1001" for x in relations)
+    assert any(x.relationship_type == "AdminTo" and
+               x.source_asset == "bloodhound:User:S-1-5-21-1-1001" and
+               x.target_asset == "bloodhound:Computer:S-1-5-21-1-3001" for x in relations)
+
+
+def test_rejects_session_with_mismatched_computer_identity():
+    computers = file("computers", [{
+        "ObjectIdentifier": "computer-1", "Properties": {"name": "server"},
+        "Sessions": {"Results": [{
+            "UserSID": "user-1", "ComputerSID": "different-computer"
+        }]},
+    }])
+    with pytest.raises(ValueError, match="does not match its owning computer"):
+        parse_sharphound_json((computers,))
+
+
 def test_supports_legacy_v3_meta_and_memberid_fields():
     users = file("users", [{
         "ObjectIdentifier": "S-1-5-21-1-1001",
