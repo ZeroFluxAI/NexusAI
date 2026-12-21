@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from nexusai.adapters.executable import (
     EXECUTABLE_ADAPTERS, AdapterCommand, ExecutableAdapterRegistry,
 )
-from nexusai.core.models import RiskLevel
 from nexusai.orchestrator.service import JobCoordinator
 from nexusai.runtime.contracts import (
     FilesystemMount, NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits,
@@ -130,6 +129,8 @@ def build_worker_launch_spec(
         raise TypeError("Network resolver must return a validated NetworkEgressPolicy.")
     if not isinstance(mounts, tuple) or any(not isinstance(item, FilesystemMount) for item in mounts):
         raise TypeError("Mount resolver must return a tuple of validated FilesystemMount values.")
+    if network.allow_dns:
+        raise ValueError("DNS egress is not represented by the durable authorization and is denied.")
     network_addresses = {item.address for item in network.allowed_destinations}
     if not network_addresses.issubset(set(authorization.approved_addresses)):
         raise ValueError("Resolved worker egress exceeds durable policy-approved addresses.")
