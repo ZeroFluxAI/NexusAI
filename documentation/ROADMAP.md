@@ -93,18 +93,18 @@ control has been installed or verified.
 - [x] Offline Kubernetes posture report ingestion: kube-bench JSON exports.
 - [x] Offline Falco JSON alert ingestion (bounded JSONL import; no live collection).
 - [x] Offline Tetragon process-event JSONL ingestion (bounded import; no live collection).
-- [ ] Kubescape report formats and live Kubernetes/runtime collection.
+- [x] Offline Kubescape posture JSON report importer (failed controls only).\n- [ ] Additional Kubescape versions/formats and live Kubernetes/runtime collection.
 - [x] Offline BloodHound OpenGraph identity-node and explicit relationship importer.
-- [ ] Native BloodHound/SharpHound export variants, live API integration, and evidence-backed attack-path analysis.
+- [ ] Native BloodHound/SharpHound export variants and live API integration.\n- [x] Evidence-backed attack-path candidates from explicit relationships with per-edge source/evidence provenance.
 - [x] Offline OWASP Threat Dragon v1/v2 threat-model JSON importer.
-- [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
+- [x] Offline DefectDojo API v2 findings-export importer.\n- [x] Offline Faraday Server API v3 vulnerability-export importer.\n- [ ] Live read-only API clients and optional write-back/workflow integration.
 - [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
-- [ ] Live domain-specific adapters and relationship extraction with evidence-backed attack-path candidates and uncertainty.
+- [ ] Live domain-specific adapters and relationship extraction with uncertainty; explicit-edge attack-path candidates are implemented offline.
 - [x] Deterministic evidence-quality scoring with explicit provenance factors and independent-source safeguards.
-- [ ] Risk model calibration against labeled benchmark data and evidence-quality integration into triage.
+- [x] Ordinal risk benchmark evaluator (accuracy, band error, bias, confusion matrix).\n- [x] Separate evidence-quality-aware triage routing.\n- [ ] Evaluate on a representative labeled dataset and review thresholds before claiming calibration.
 - [x] Append-only finding lifecycle transition validation and event replay.
-- [ ] Persistent finding storage, workflow approvals, remediation previews, and vulnerability lifecycle service.
-- [ ] Additional network formats (including Wireshark/tshark exports), Kubescape/Tetragon and identity-provider report ingestion, security tests, and authorized lab validation.
+- [x] Transactional local SQLite finding persistence and append-only lifecycle event workflows.\n- [ ] Workflow approvals, remediation previews, multi-user service APIs, and deployment-grade storage.
+- [ ] Additional network formats (including Wireshark/tshark exports), native identity-provider formats, broader integration/security tests, and authorized lab validation.
 
 See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 
