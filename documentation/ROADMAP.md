@@ -26,7 +26,9 @@ Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEG
 - [ ] Integrate trusted authentication, durable policy/approval/audit storage, and concurrency-safe authorization leases.
 - [x] Add evidence metadata catalog, immutable SHA-256/size verification, review gates, and protected blob-store interface (no concrete encrypted backend included).
 - [x] Add evidence-backed finding transition primitives, independent validator requirements, and transition history digests (in-memory only).
+- [x] Add bounded observation ingestion bound to completed job and adapter versions; imported output remains tool_reported and evidence-backed.
 - [ ] Implement a concrete encrypted blob backend, retention/export controls, and end-to-end evidence provenance.
+- [ ] Add observation parsing/normalization, durable finding storage, and end-to-end triage workflow.
 - [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
 - [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
 - [x] Add SQLite-backed job metadata, transactional state transitions, idempotency, policy-decision binding, policy-version leases, cooperative cancellation, and a hash-chained job-event table.
