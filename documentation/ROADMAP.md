@@ -1,63 +1,74 @@
 # NexusAI Roadmap
 
-## Phase 1 — Foundation
-- [x] Create workspace and source archive.
-- [x] Verify source repositories and licences (initial repository-level inventory; full audit remains open).
-- [x] Create ZeroFluxAI forks.
-- [x] Publish repository foundation and integration references.
+This roadmap distinguishes implemented contracts and metadata from operational
+integrations. A checked item means code or documentation exists; it does not
+mean a production supervisor, external binary, or deployment control exists.
 
-## Phase 2 — Source assessment
-- [x] Review project-level architecture and primary dependency manifests.
-- [x] Map overlapping capabilities and propose integration ownership.
-- [x] Identify documented execution/security boundaries requiring NexusAI enforcement.
-- [ ] Complete line-level execution-path and configuration review before activating adapters.
-- [ ] Complete licence, bundled asset, dataset, and transitive dependency audit.
-- [x] Select preliminary integration order and boundaries.
-- [x] Review the pinned Pentest-AI MCP entry points, scope checks, cancellation behavior, and consent boundary; document integration restrictions.
-- [x] Review the pinned Deep Eye scanner entry points, URL scope handling, redirects, injection surfaces, plugin loading, and provider configuration; document integration restrictions.
-- [x] Review the pinned HexStrike HTTP/MCP boundary, authentication, command execution, and host-management endpoints; document integration restrictions.
-- [x] Review the pinned ARTEX authentication, target gate, task egress, worker sandbox, BBOT ingestion trust boundary, and root licence; document integration restrictions.
+## Phase 1 — Core security-tool ecosystem
 
-Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEGRATION_PLAN.md). This is a preliminary documentation/source review, not a complete security audit or execution validation.
+### Foundation and adapter framework
+- [x] Curate a 27-tool inventory across network discovery, attack surface, DNS,
+      HTTP, crawling, TLS, web DAST, API testing, SAST, secrets, dependencies,
+      SBOM, and IaC.
+- [x] Add immutable metadata-only tool definitions and deterministic lookup/filtering.
+- [x] Preserve catalog_only state; unknown tools are not dynamically loaded.
+- [x] Define adapter lifecycle protocol and trusted-manifest execution boundary.
+- [x] Add strict bounded JSONL parsing.
+- [x] Normalize Nuclei JSONL and ProjectDiscovery httpx JSONL.
+- [x] Normalize SARIF 2.1.0, Gitleaks/Trivy/Bandit/OSV-Scanner/Checkov/Grype JSON, TruffleHog JSONL, and Nmap XML.
+- [x] Keep imported observations tool_reported and unvalidated.
+- [x] Add catalog and parser unit tests.
+- [x] Document tool coverage, integration status, and enablement gates.\n- [x] Add read-only CLI catalog inspection and offline report import/export (JSON and HTML).
+- [ ] Implement dedicated adapters for every catalog tool.
+- [ ] Complete source, licence, dependency, and configuration audits.
+- [ ] Deploy and validate a trusted isolated worker supervisor and egress enforcement.
+- [ ] Complete end-to-end scans in an explicitly authorized lab.
+- [x] Implement metadata CLI and offline JSON/HTML report import/export.\n- [ ] Implement engagement API, live dashboard, and scan orchestration UX.
 
-## Phase 3 — Core platform
-- [x] Define initial normalized domain model and JSON Schema contracts (proposed v1; not yet runtime-enforced).
-- [x] Specify policy engine decision flow, target handling, risk tiers, approval binding, and budgets.
-- [x] Specify evidence provenance and finding lifecycle.
-- [x] Specify adapter lifecycle, request/response envelopes, and isolation requirements.
-- [x] Add initial default-deny policy evaluator with engagement-bound scope, role/capability allowlists, approvals, target checks, and hard budget ceilings (in-memory; not yet wired to dispatch).
-- [x] Add hash-chained in-memory audit ledger and require an audit recorder for allow decisions.
-- [ ] Integrate trusted authentication, durable policy/approval/audit storage, and concurrency-safe authorization leases.
-- [x] Add evidence metadata catalog, immutable SHA-256/size verification, review gates, and protected blob-store interface (no concrete encrypted backend included).
-- [x] Add evidence-backed finding transition primitives, independent validator requirements, and transition history digests (in-memory only).
-- [x] Add bounded observation ingestion bound to completed job and adapter versions; imported output remains tool_reported and evidence-backed.
-- [ ] Implement a concrete encrypted blob backend, retention/export controls, and end-to-end evidence provenance.
-- [ ] Add observation parsing/normalization, durable finding storage, and end-to-end triage workflow.
-- [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
-- [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
-- [x] Add SQLite-backed job metadata, transactional state transitions, idempotency, policy-decision binding, policy-version leases, cooperative cancellation, and a hash-chained job-event table.
-- [x] Add a policy-to-job coordinator for submit, approval, authorization, start, execution-guard, and finish transitions (adapter dispatch remains unimplemented).
-- [ ] Implement worker claiming, cross-process scheduling semantics, secure request-payload storage, and isolated adapter dispatch.
-- [ ] Define and implement resource isolation and per-integration environments.
+### Tool coverage
+- [x] Network discovery: Nmap, Naabu.
+- [x] Attack-surface discovery: Amass, Subfinder.
+- [x] HTTP/DNS/TLS discovery: httpx, dnsx, tlsx.
+- [x] Web crawling and URL discovery: Katana, gau.
+- [x] Web fingerprinting: WhatWeb, WAFW00F.
+- [x] Vulnerability detection: Nuclei.
+- [x] Web DAST: OWASP ZAP, Nikto.
+- [x] TLS testing: testssl.sh.
+- [x] Web content discovery: ffuf, feroxbuster.
+- [x] API testing: Schemathesis.
+- [x] SAST: Semgrep, Bandit.
+- [x] Secret detection: Gitleaks, TruffleHog.
+- [x] Dependency / supply-chain security: OSV-Scanner, Trivy, Grype.
+- [x] SBOM: Syft.
+- [x] Infrastructure-as-code security: Checkov.
 
-Core contracts: [Domain Model](CORE_DOMAIN_MODEL.md), [Adapter Contract](ADAPTER_CONTRACT.md), [Policy Engine](POLICY_ENGINE_SPEC.md), [Evidence and Findings](EVIDENCE_AND_FINDINGS.md).
+## Phase 2 — Advanced security domains and intelligence
+- [ ] Network telemetry and detection (Zeek, Suricata, Wireshark).
+- [ ] Cloud posture (Prowler, ScoutSuite).
+- [ ] Kubernetes and runtime security (Kubescape, kube-bench, Falco, Tetragon).
+- [ ] Identity relationship and attack-path analysis (BloodHound).
+- [ ] Threat modeling (OWASP Threat Dragon).
+- [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
+- [ ] Cross-domain asset, dependency, cloud, identity, and vulnerability correlation.
+- [ ] Risk scoring based on exposure, asset criticality, confidence, and evidence quality.
+- [ ] Remediation previews and vulnerability lifecycle tracking.
 
-## Phase 4 — Integrations, AI and user interfaces
-- [ ] Pentest-AI adapter (first candidate; approval-gated).
-- [ ] Deep Eye adapter (isolated optional scanner).
-- [ ] HexStrike MCP capability broker (disabled by default).
-- [ ] ARTEX isolated service adapter (subject to resource and AGPL review).
-- [ ] Local model provider abstraction.
-- [ ] Optional external provider support.
-- [ ] CLI and API.
-- [ ] Dashboard and reporting.
+## Phase 3 — AI-assisted security operations
+- [ ] Local Ollama and optional compatible remote providers.
+- [ ] Model capability detection, routing, and safe fallback.
+- [ ] Evidence-grounded plans, explanations, triage assistance, and reports.
+- [ ] Human/independent validation gates for false-positive triage.
+- [ ] Workflow graph, scheduling, resumable jobs, authenticated worker recovery.
+- [ ] SIEM, threat-intelligence, incident, and case-management integrations.
+- [ ] AI application and model security assessment.
+- [ ] Dashboard, roles, notifications, API, and reporting.
+- [ ] Reproducible builds, SBOM, signed artifacts, and release review.
 
-## Phase 5 — Validation and release
-- [ ] Unit, adapter contract, integration, and security tests.
-- [ ] Dependency, SBOM, secret, and licence audits.
-- [ ] Authorized lab validation and performance profiling.
-- [ ] Documentation and installation guides.
-- [ ] Reproducible release builds.
-- [ ] Release readiness review.
+## Existing source repositories
+ARTEX, Pentest-AI, Deep Eye, and HexStrike AI remain pinned references under
+integrations/. They are not activated by this catalog. Each requires its
+documented source/security/licence gates. Pentest-AI's AUP has not been accepted.
 
-Testing is intentionally deferred until implementation and integration work is ready. Milestones are targets, not claims of completed functionality.
+## Validation status
+Tests are committed but have not been executed in this remote-only workflow.
+No operational tool integration or end-to-end scan is claimed complete.
