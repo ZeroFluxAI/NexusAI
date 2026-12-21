@@ -245,6 +245,8 @@ def authenticated_api_handler(
                 self._send(404, {"error": "not_found"})
             except (KeyError, ValueError):
                 self._send(404, {"error": "not_found"})
+            except Exception:
+                self._send(500, {"error": "internal_error"})
 
         def do_POST(self):
             parsed = urlsplit(self.path)
@@ -354,8 +356,10 @@ def authenticated_api_handler(
                 self._send(403, {"error": "csrf_or_session_rejected"})
             except EngagementAccessDenied:
                 self._send(403, {"error": "forbidden"})
-            except (KeyError, ValueError, TypeError) as exc:
+            except (KeyError, ValueError, TypeError):
                 self._send(400, {"error": "invalid_request"})
+            except Exception:
+                self._send(500, {"error": "internal_error"})
 
         def log_message(self, format, *args):
             # Never log callback codes, cookie headers, bearer tokens or payloads.
