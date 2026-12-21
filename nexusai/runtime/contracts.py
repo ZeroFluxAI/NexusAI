@@ -444,7 +444,13 @@ class WorkerSupervisor(Protocol):
         *,
         max_bytes: int,
     ) -> bytes:
-        """Retrieve bounded output bytes from this worker's opaque output reference."""
+        """Retrieve bounded output bytes from this worker's opaque output reference.
+
+        The reference must be bound to this exact worker handle, job and
+        completed result. Enforce max_bytes while streaming, before buffering
+        the complete payload, and reject expired or cross-worker references.
+        """
+
 
     def terminate(self, worker_handle: str, *, reason: str) -> bool:
         """Terminate the complete worker process tree and confirm termination."""
