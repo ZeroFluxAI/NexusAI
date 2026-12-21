@@ -5,7 +5,7 @@ single job through a trusted, injected supervisor.
 
 ## Current components
 
-- `contracts.py`: immutable worker launch specification, resource limits,
+- `contracts.py`: immutable worker launch specification bound to the authorized capability risk and adapter/capability versions, resource limits,
   filesystem mounts, resolved-IP egress policy, supervisor protocol,
   isolation attestation, and bounded result envelope.
 - `dispatch_gate.py`: fail-closed dormant provisioning, one-time challenge
