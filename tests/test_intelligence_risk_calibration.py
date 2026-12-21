@@ -142,3 +142,8 @@ def test_threshold_calibration_bounds_generator_before_materializing():
 
     with pytest.raises(ValueError, match="exceeds 100000"):
         calibrate_risk_thresholds(excessive())
+
+
+def test_risk_benchmark_case_id_rejects_control_characters():
+    with pytest.raises(ValueError, match="without controls"):
+        RiskBenchmarkCase("case\nforged", 10, "low")
