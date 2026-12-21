@@ -59,7 +59,7 @@ At minimum:
 - Invoke executables with argument arrays, never shell-concatenated strings.
 - Use dedicated access-controlled working directories.
 - Bound CPU, memory, process count, file size, runtime, and output.
-- Restrict worker egress to policy-approved, resolved IP literals only; worker DNS and control-plane egress are disabled. Use a separate trusted control channel.
+- Restrict worker egress to policy-approved, resolved IP-and-port pairs only; worker DNS and control-plane egress are disabled. Use a separate trusted control channel.
 - Pass secrets through a secret broker or short-lived scoped handles, never command-line arguments or logs.
 - Clean temporary files under a defined retention policy.
 
