@@ -73,6 +73,10 @@ class JobCoordinator:
             )
         return JobSubmission(job=job, decision=decision)
 
+    def get_job(self, job_id: str) -> JobRecord:
+        """Read the authoritative durable job record for runtime lifecycle decisions."""
+        return self._jobs.get_job(job_id)
+
     def start(self, job_id: str, *, actor: str) -> JobRecord:
         """Move an authorized job to running only with a fresh policy lease."""
         return self._jobs.start_job(
