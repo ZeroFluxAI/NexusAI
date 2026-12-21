@@ -56,6 +56,7 @@ from nexusai.intelligence.relationships import (
     enumerate_explicit_paths,
 )
 from nexusai.intelligence.scoutsuite import parse_scoutsuite_report
+from nexusai.intelligence.store import FindingRecord, SQLiteFindingStore
 from nexusai.intelligence.threat_dragon import ThreatDragonThreat, parse_threat_dragon_json
 
 __all__ = [
@@ -68,6 +69,7 @@ __all__ = [
     "EvidenceQualityInput",
     "FindingLifecycleEvent",
     "FindingLifecycleSnapshot",
+    "FindingRecord",
     "FindingStatus",
     "RelationshipPath",
     "RiskAssessment",
@@ -77,6 +79,7 @@ __all__ = [
     "SignalConfidence",
     "SignalKind",
     "SignalSeverity",
+    "SQLiteFindingStore",
     "ThreatDragonThreat",
     "assess_evidence_quality",
     "parse_bloodhound_opengraph_json",
