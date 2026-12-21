@@ -76,6 +76,8 @@ __all__ = [
     "parse_kube_bench_json",
     "parse_prowler_ocsf_json",
     "parse_scoutsuite_report",
+    "parse_tetragon_event",
+    "parse_tetragon_jsonl",
     "parse_suricata_eve_jsonl",
     "parse_suricata_eve_record",
     "parse_zeek_conn_jsonl",
