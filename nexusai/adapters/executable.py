@@ -61,7 +61,10 @@ def _target(value: object) -> str:
             ipaddress.ip_address("168.63.129.16"),
             ipaddress.ip_address("fd00:ec2::254"),
         }
-        if address in metadata_addresses:
+        if isinstance(address, ipaddress.IPv6Address) and address.scope_id is not None:
+            raise AdapterInputError("Scoped IPv6 addresses are not valid tool targets.")
+        mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+        if address in metadata_addresses or mapped in metadata_addresses:
             raise AdapterInputError("Cloud metadata service addresses are never valid tool targets.")
         return address.compressed
     try:
@@ -76,6 +79,8 @@ def _target(value: object) -> str:
         raise AdapterInputError("target is not a valid DNS hostname or IP literal.")
     if host.split(".")[-1].isdigit():
         raise AdapterInputError("ambiguous numeric hostname is not permitted.")
+    if host in {"metadata", "metadata.google.internal", "metadata.google", "instance-data"}:
+        raise AdapterInputError("Cloud metadata hostnames are never valid tool targets.")
     return host
 
 
