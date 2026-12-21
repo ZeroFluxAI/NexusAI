@@ -16,6 +16,7 @@ from nexusai.runtime.contracts import (
     WorkerSupervisor,
 )
 from nexusai.runtime.dispatch_gate import (
+    DispatchAuthorization,
     VerifiedWorker,
     prepare_verified_worker,
     start_verified_worker,
@@ -40,7 +41,7 @@ class WorkerDispatcher:
         coordinator: JobCoordinator,
         supervisor: WorkerSupervisor,
         *,
-        launch_spec_validator: Callable[[WorkerLaunchSpec, object], bool],
+        launch_spec_validator: Callable[[WorkerLaunchSpec, DispatchAuthorization], bool],
         actor: str = "nexusai-runtime",
     ) -> None:
         if not isinstance(actor, str) or not actor.strip():
