@@ -254,6 +254,16 @@ class EngagementAuthorizationService:
             raise EngagementAccessDenied("A verified authenticated principal is required.")
         return self._store.list_pending_approvals(principal.subject, limit=limit)
 
+    def change_member_role(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+        subject: str, role: str,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.change_member_role(
+            engagement_id, subject, role, actor=principal.subject,
+        )
+
     def remove_member(
         self, principal: AuthenticatedPrincipal, engagement_id: str, subject: str,
     ) -> None:
