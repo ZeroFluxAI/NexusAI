@@ -67,12 +67,15 @@ class ResourceBudget:
 
 @dataclass(frozen=True, slots=True)
 class ScopeRule:
+    engagement_id: str
     rule_id: str
     effect: str
     target_pattern: str
     operations: tuple[str, ...]
 
     def __post_init__(self) -> None:
+        if not self.engagement_id.strip():
+            raise ValueError("engagement_id must not be empty.")
         if not self.rule_id.strip():
             raise ValueError("rule_id must not be empty.")
         if self.effect not in {"allow", "deny"}:
