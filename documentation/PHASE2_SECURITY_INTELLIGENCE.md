@@ -73,6 +73,7 @@ score rather than increasing it.
 ### ScoutSuite report importer
 - Parse exported ScoutSuite JSON or its documented `scoutsuite_results =` JavaScript-assignment wrapper without executing JavaScript.
 - Normalize finding rule items into configuration signals while retaining provider, account, service, rule key, severity level, resource path, and report-level evidence provenance.
+- Prefer ScoutSuite `display_path` templates to produce stable resource locators across rules. These are report-path locators, not provider-native canonical IDs; cross-provider joins still require explicit identity claims.
 - Require provider identity from the caller because it is not reliably present in every report version. Kubernetes domain mapping occurs only when the caller explicitly supplies `provider='kubernetes'`.
 - Reject duplicate JSON keys, executable JavaScript, malformed paths, oversized reports, and unbounded finding batches.
 - Importer parses offline exports only; no credentials or cloud APIs are used.
@@ -89,6 +90,8 @@ score rather than increasing it.
 - Suricata EVE JSON: https://docs.suricata.io/en/latest/output/eve/eve-json-format.html
 - Prowler JSON-OCSF example: https://github.com/prowler-cloud/prowler/blob/master/examples/output/example_output_aws.ocsf.json
 - OCSF Detection Finding class: https://github.com/ocsf/ocsf-schema/blob/main/events/findings/detection_finding.json
+- ScoutSuite report export format: https://github.com/nccgroup/ScoutSuite/wiki/Exporting-and-Programmatically-Accessing-the-Report
+- ScoutSuite rule processing and finding-item paths: https://github.com/nccgroup/ScoutSuite/blob/master/ScoutSuite/core/processingengine.py
 
 ## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
