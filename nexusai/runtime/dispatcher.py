@@ -19,6 +19,7 @@ from nexusai.runtime.contracts import (
     WorkerLaunchSpec,
     WorkerResult,
     WorkerSupervisor,
+    WorkerTerminationUnconfirmed,
 )
 from nexusai.runtime.dispatch_gate import (
     VerifiedWorker,
@@ -244,6 +245,23 @@ class WorkerDispatcher:
                 observation_error=observation_error,
             )
         except Exception as exc:
+            if isinstance(exc, WorkerTerminationUnconfirmed):
+                try:
+                    self._coordinator.record_runtime_event(
+                        spec.job_id,
+                        "worker.termination_failed",
+                        actor=self._actor,
+                        payload_digest=sha256_digest({
+                            "spec_digest": spec.spec_digest,
+                            "reason": "supervisor_cleanup_unconfirmed",
+                        }),
+                    )
+                except Exception:
+                    pass
+                # Keep the job RUNNING: the worker may still be alive.
+                raise WorkerDispatchError(
+                    "CRITICAL: worker termination is unconfirmed; job remains RUNNING for reconciliation."
+                ) from exc
             cleanup_audit_error = None
             if (
                 not worker_finished
@@ -371,9 +389,9 @@ class WorkerDispatcher:
             if self._supervisor.kill(handle, reason="worker_lifecycle_error") is True:
                 return
         except Exception as kill_error:
-            raise WorkerDispatchError(
+            raise WorkerTerminationUnconfirmed(
                 "CRITICAL: worker termination and forced kill were not confirmed."
             ) from kill_error
-        raise WorkerDispatchError(
+        raise WorkerTerminationUnconfirmed(
             "CRITICAL: worker termination and forced kill were not confirmed."
         ) from cause
