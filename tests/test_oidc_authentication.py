@@ -157,3 +157,47 @@ def test_jwt_compact_segments_reject_duplicate_keys_and_nonstandard_constants():
     non_finite_claims = segment(b'{"sub":"user","iat":NaN}')
     with pytest.raises(ValueError, match="Non-standard JWT JSON constant"):
         _strict_jwt_json_segments(valid_header + "." + non_finite_claims + ".signature")
+
+
+def test_oidc_verifier_caches_jwks_until_ttl_expires(oidc_material):
+    _, private_key, jwk, nonce, claims, _ = oidc_material
+    calls = []
+    now = [100.0]
+
+    def provider():
+        calls.append(now[0])
+        return {"keys": [jwk]}
+
+    authenticator = OIDCAuthenticator(
+        issuer="https://issuer.example", client_id="nexusai-client",
+        jwks_provider=provider, jwks_cache_ttl_seconds=60,
+        clock=lambda: now[0],
+    )
+    token = jwt.encode(
+        claims, private_key, algorithm="RS256", headers={"kid": "signing-key-1"},
+    )
+    authenticator.authenticate(token, expected_nonce=nonce)
+    authenticator.authenticate(token, expected_nonce=nonce)
+    assert len(calls) == 1
+    now[0] += 61
+    authenticator.authenticate(token, expected_nonce=nonce)
+    assert len(calls) == 2
+
+
+def test_oidc_verifier_refreshes_cached_jwks_once_for_rotated_kid(oidc_material):
+    _, private_key, jwk, nonce, claims, _ = oidc_material
+    calls = []
+
+    def provider():
+        calls.append(len(calls))
+        return {"keys": []} if len(calls) == 1 else {"keys": [jwk]}
+
+    authenticator = OIDCAuthenticator(
+        issuer="https://issuer.example", client_id="nexusai-client",
+        jwks_provider=provider,
+    )
+    token = jwt.encode(
+        claims, private_key, algorithm="RS256", headers={"kid": "signing-key-1"},
+    )
+    authenticator.authenticate(token, expected_nonce=nonce)
+    assert len(calls) == 2
