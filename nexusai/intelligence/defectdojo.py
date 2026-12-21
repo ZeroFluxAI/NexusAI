@@ -89,8 +89,7 @@ def parse_defectdojo_findings_json(payload: str) -> tuple[DomainSignal, ...]:
         elif product_name:
             asset = "defectdojo:product-name:" + product_name
         else:
-            endpoint = _str(finding.get("endpoints"), "finding.endpoints", 512)
-            asset = "defectdojo:unscoped:" + (endpoint or "unknown-product")
+            asset = "defectdojo:unscoped"
         if len(asset) > 512:
             raise ValueError("DefectDojo normalized asset identity exceeds 512 characters.")
         active = finding.get("active", True)
