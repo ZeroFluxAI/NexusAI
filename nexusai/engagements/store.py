@@ -10,16 +10,15 @@ import hashlib
 import json
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
 
 from nexusai.core.digests import sha256_digest
 from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
-from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.core.models import ScopeRule
-from nexusai.core.sqlite_security import prepare_private_sqlite_path
+from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 
 
 ROLES = frozenset({"owner", "admin", "operator", "reviewer", "viewer"})
@@ -41,9 +40,9 @@ class EngagementConflict(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class EngagementRecord:
-    engagement_id: str
+    engagement_id: str = field(repr=False)
     name: str
-    owner: str
+    owner: str = field(repr=False)
     status: str
     policy_profile: str
     approval_policy: str
@@ -53,20 +52,20 @@ class EngagementRecord:
 
 @dataclass(frozen=True, slots=True)
 class Membership:
-    engagement_id: str
-    subject: str
+    engagement_id: str = field(repr=False)
+    subject: str = field(repr=False)
     role: str
-    added_by: str
+    added_by: str = field(repr=False)
     added_at: str
 
 
 @dataclass(frozen=True, slots=True)
 class ApprovalRequest:
     approval_id: str
-    engagement_id: str
-    request_digest: str
-    requester: str
-    designated_approver: str
+    engagement_id: str = field(repr=False)
+    request_digest: str = field(repr=False)
+    requester: str = field(repr=False)
+    designated_approver: str = field(repr=False)
     status: str
     reason_digest: str
     created_at: str
