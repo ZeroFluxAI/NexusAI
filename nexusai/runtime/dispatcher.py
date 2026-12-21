@@ -122,7 +122,10 @@ class WorkerDispatcher:
                 actor=self._actor,
                 payload_digest=sha256_digest({
                     "worker_id": verified.attestation.worker_id,
+                    "supervisor_id": verified.attestation.supervisor_id,
                     "spec_digest": verified.spec_digest,
+                    "image_digest": verified.attestation.image_digest,
+                    "challenge": verified.challenge,
                     "attestation_expires_at": verified.attestation.expires_at.isoformat(),
                 }),
             )
@@ -177,6 +180,8 @@ class WorkerDispatcher:
                     "status": result.status,
                     "output_bytes": result.output_bytes,
                     "exit_code": result.exit_code,
+                    "error_code": result.error_code,
+                    "started_at": result.started_at.isoformat(),
                     "finished_at": result.finished_at.isoformat(),
                 }),
             )
