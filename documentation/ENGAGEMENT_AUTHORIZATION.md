@@ -18,8 +18,7 @@ remain outstanding.
 
 ## Request binding
 
-EngagementAuthorizationService.bind requires an AuthenticatedPrincipal
-from trusted authentication middleware. It ignores caller-supplied actor and
+EngagementAuthorizationService.bind requires an AuthenticatedPrincipal issued by a trusted verifier. Directly constructed caller principals do not carry the internal verification proof and are rejected. The OIDC verifier issues the principal only after signature and claim validation; a trusted non-OIDC middleware must use an equivalent verifier-only integration. The service ignores caller-supplied actor and
 role fields, derives subject and role from the authenticated principal and
 persistent membership, checks the role-to-capability allowlist, reads current
 engagement status and scope, then constructs the trusted policy request.
