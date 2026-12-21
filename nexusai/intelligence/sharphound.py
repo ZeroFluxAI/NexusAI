@@ -396,6 +396,80 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                         ),
                     ))
 
+        # Domain trusts are directed from the local domain's perspective:
+        # inbound means the target trusts this domain; outbound means this
+        # domain trusts the target. Bidirectional emits both explicit edges.
+        trusts = item.get("Trusts", item.get("trusts", []))
+        if trusts is not None:
+            if not isinstance(trusts, list) or len(trusts) > 10_000:
+                raise ValueError("SharpHound Trusts must be a list of at most 10000 entries.")
+            for trust_index, trust_value in enumerate(trusts):
+                trust = _obj(trust_value, "domain.Trusts[]")
+                target_domain_id = _first_text(
+                    trust, ("TargetDomainSid", "targetDomainSid"),
+                    "Trust.TargetDomainSid", 512,
+                )
+                direction_value = trust.get("TrustDirection", trust.get("trustDirection"))
+                directions = {
+                    0: "disabled", 1: "inbound", 2: "outbound", 3: "bidirectional",
+                    "disabled": "disabled", "inbound": "inbound",
+                    "outbound": "outbound", "bidirectional": "bidirectional",
+                }
+                if type(direction_value) is int:
+                    direction = directions.get(direction_value)
+                elif isinstance(direction_value, str):
+                    direction = directions.get(direction_value.casefold())
+                else:
+                    direction = None
+                if direction is None:
+                    raise ValueError("TrustDirection must be Disabled, Inbound, Outbound, or Bidirectional.")
+                if direction == "disabled" or target_domain_id not in nodes:
+                    continue
+                if nodes[target_domain_id][1] != "Domain":
+                    raise ValueError("Trust target SID does not reference a Domain object.")
+                if target_domain_id == owner_id:
+                    continue
+                transitive = trust.get("IsTransitive", trust.get("isTransitive", False))
+                sid_filtering = trust.get("SidFilteringEnabled", trust.get("sidFilteringEnabled", False))
+                tgt_delegation = trust.get("TGTDelegationEnabled", trust.get("tgtDelegationEnabled", False))
+                if any(type(flag) is not bool for flag in (transitive, sid_filtering, tgt_delegation)):
+                    raise ValueError("Trust transitivity and security flags must be booleans.")
+                trust_type = trust.get("TrustType", trust.get("trustType", ""))
+                if not isinstance(trust_type, (str, int)) or isinstance(trust_type, bool):
+                    raise ValueError("TrustType must be a string or integer.")
+                trust_type = str(trust_type)[:128]
+                edge_directions = (
+                    ((target_domain_id, owner_id),) if direction == "inbound" else
+                    ((owner_id, target_domain_id),) if direction == "outbound" else
+                    ((owner_id, target_domain_id), (target_domain_id, owner_id))
+                )
+                for edge_direction_index, (source_id, destination_id) in enumerate(edge_directions):
+                    if len(signals) >= MAX_SIGNALS:
+                        raise ValueError("SharpHound normalized signal count exceeds 100000.")
+                    edge_hash = hashlib.sha256(
+                        f"{report_digest}:trust:{owner_id}:{target_domain_id}:{direction}:{edge_direction_index}:{trust_index}".encode()
+                    ).hexdigest()
+                    signals.append(DomainSignal(
+                        signal_id=f"sharphound-edge:{edge_hash}",
+                        domain=SecurityDomain.IDENTITY,
+                        kind=SignalKind.IDENTITY_EDGE,
+                        source="SharpHound",
+                        asset_key=nodes[source_id][0],
+                        summary=f"SharpHound explicit domain trust: {direction}",
+                        evidence_ids=(evidence_id,),
+                        attributes=(
+                            ("target_asset", nodes[destination_id][0]),
+                            ("relationship_type", "Trusts"),
+                            ("source_node_id", source_id),
+                            ("target_node_id", destination_id),
+                            ("trust_direction", direction),
+                            ("trust_type", trust_type),
+                            ("is_transitive", str(transitive).lower()),
+                            ("sid_filtering_enabled", str(sid_filtering).lower()),
+                            ("tgt_delegation_enabled", str(tgt_delegation).lower()),
+                        ),
+                    ))
+
         # ACL ACE: principal -> object with the explicitly reported right.
         aces = item.get("Aces", item.get("aces", []))
         if aces is not None:
