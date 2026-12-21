@@ -109,7 +109,7 @@ class OIDCSessionStore:
     def _validate_token(token: object, name: str) -> str:
         if (
             not isinstance(token, str) or not 43 <= len(token) <= 256
-            or any(ord(char) < 33 or ord(char) > 126 for char in token)
+            or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in token)
         ):
             raise OIDCSessionError(f"{name} is missing or invalid.")
         return token
