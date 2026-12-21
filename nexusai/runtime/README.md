@@ -16,7 +16,8 @@ single job through a trusted, injected supervisor.
   ports; a separate trusted egress validator is mandatory.
 - `dispatcher.py`: lifecycle coordination for prepare, attest, start, wait,
   result validation, bounded output retrieval, encrypted evidence capture,
-  confirmed process-tree cleanup and durable terminal job-state updates.
+  tool-reported observation linkage, confirmed process-tree cleanup and
+  durable terminal job-state updates.
 
 ## Critical deployment boundary
 
@@ -86,3 +87,11 @@ same engagement and source job. The EvidenceService enforces its encrypted,
 access-controlled blob-backend requirement and audit callback. The dispatcher
 returns the EvidenceRef, not the raw output. Downstream finding ingestion must
 not treat unreviewed evidence as validated evidence.
+
+After the durable job reaches a terminal state, the dispatcher asks the
+ObservationService to link the captured evidence as a `tool_reported`
+observation. The observation service rechecks the completed job, capability,
+adapter identity/version, engagement and evidence provenance. A linkage error
+is surfaced in `DispatchOutcome.observation_error`; it does not rewrite a
+completed job's execution status. Observations remain unvalidated and cannot
+be promoted to findings without the separate finding-validation workflow.
