@@ -58,7 +58,7 @@ def _text(value: Any, field: str, limit: int, *, required: bool = False) -> str:
         raise ValueError(f"{field} must be a string up to {limit} characters.")
     if required and not value.strip():
         raise ValueError(f"{field} must not be empty.")
-    if any(ord(char) < 32 and char not in "\\n\\r\\t" for char in value):
+    if any(ord(char) < 32 and char not in "\n\r\t" for char in value):
         raise ValueError(f"{field} contains control characters.")
     return value.strip()
 
