@@ -44,7 +44,7 @@ class JobCoordinator:
 
     def _authorization_permitted(self, job: JobRecord) -> bool:
         if self._authorization_guard is None:
-            return True
+            return job.request_ref is None
         try:
             return self._authorization_guard(job) is True
         except Exception:
