@@ -8,7 +8,7 @@ Supported offline formats:
 
 Raw user principal names and raw source IP addresses are never copied into
 normalized attributes. Stable provider object IDs remain for identity linking;
-source IPs are represented by SHA-256 digests for cross-record correlation.
+source IPs are omitted by default. A caller-supplied 32-byte pseudonymization key enables HMAC-SHA256 pseudonyms for cross-record correlation; AWS identity names are also HMAC-pseudonymized.
 """
 from __future__ import annotations
 
@@ -67,6 +67,8 @@ def _privacy_key(value: bytes | None, *, required: bool = False) -> bytes | None
 
 
 def _ip_digest(value: str, key: bytes | None) -> str:
+    if not isinstance(value, str) or len(value) > 64:
+        raise ValueError("source IP address must be a bounded string.")
     if not value or value.strip().casefold() in {"-", "unknown", "n/a", "none"}:
         return ""
     import ipaddress
@@ -497,6 +499,11 @@ def parse_aws_cloudtrail_json(payload: str, *, pseudonymization_key: bytes) -> t
         principal = _text(principal, "CloudTrail principal identity", limit=512)
         actor_asset = opaque("principal", account, principal)
         source_ip = event.get("sourceIPAddress", "")
+        if source_ip is not None and (
+            not isinstance(source_ip, str) or len(source_ip) > 512
+            or any(ord(char) < 32 for char in source_ip)
+        ):
+            raise ValueError("CloudTrail sourceIPAddress must be a bounded safe string.")
         ip_hash = ""
         if isinstance(source_ip, str) and source_ip and source_ip not in {"AWS Internal", "AWS Internal #"}:
             try:
