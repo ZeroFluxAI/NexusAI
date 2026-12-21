@@ -10,7 +10,7 @@ from __future__ import annotations
 import ipaddress
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -35,39 +35,39 @@ class IdempotencyConflict(ValueError):
 @dataclass(frozen=True, slots=True)
 class JobRecord:
     job_id: str
-    engagement_id: str
+    engagement_id: str = field(repr=False)
     capability_id: str
     adapter_id: str
     adapter_version: str
     capability_version: str
     capability_risk_level: RiskLevel
-    requested_by: str
+    requested_by: str = field(repr=False)
     status: JobStatus
-    request_digest: str
+    request_digest: str = field(repr=False)
     budget: ResourceBudget
     cancel_requested: bool
     policy_decision_id: str | None
-    approval_id: str | None
+    approval_id: str | None = field(repr=False)
     policy_version: str | None
     policy_expires_at: str | None
     created_at: str
     updated_at: str
     finished_at: str | None
-    idempotency_key: str | None
+    idempotency_key: str | None = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class JobEvent:
     sequence: int
     event_id: str
-    engagement_id: str
+    engagement_id: str = field(repr=False)
     job_id: str
     event_type: str
-    actor: str
+    actor: str = field(repr=False)
     occurred_at: str
-    correlation_id: str
-    payload_digest: str
-    previous_event_digest: str | None
+    correlation_id: str = field(repr=False)
+    payload_digest: str = field(repr=False)
+    previous_event_digest: str | None = field(repr=False)
     event_digest: str
 
 
