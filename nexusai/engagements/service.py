@@ -135,9 +135,14 @@ class EngagementAuthorizationService:
     def _job_membership_guard(self, job) -> bool:
         """Fail closed if membership, role or engagement state changed mid-run."""
         try:
-            return self._store.active_membership_matches(
+            if not self._store.active_membership_matches(
                 job.engagement_id, job.requested_by, job.requested_by_role,
+            ):
+                return False
+            current_scope_digest = JobCoordinator.scope_digest(
+                self._store.scope_rules(job.engagement_id)
             )
+            return current_scope_digest == job.scope_digest
         except Exception:
             return False
 
