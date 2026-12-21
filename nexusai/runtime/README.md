@@ -18,7 +18,10 @@ single job through a trusted, injected supervisor.
 - `dispatcher.py`: lifecycle coordination for prepare, attest, start, wait,
   result validation, bounded output retrieval, encrypted evidence capture,
   tool-reported observation linkage, confirmed process-tree cleanup and
-  durable terminal job-state updates.
+  durable terminal job-state updates. Worker lifecycle milestones are also
+  appended to the SQLite job-event hash chain; unconfirmed termination is
+  recorded as a critical event and the job is deliberately not marked terminal
+  while a worker may still be alive.
 
 ## Critical deployment boundary
 
