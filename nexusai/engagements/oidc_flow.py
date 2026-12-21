@@ -131,9 +131,12 @@ class OIDCAuthorizationFlow:
 
     def begin(self, *, browser_binding: str = "") -> OIDCAuthorizationRequest:
         """Create an authorization URL containing state, nonce, and PKCE S256."""
-        if browser_binding and (
-            not isinstance(browser_binding, str) or not 43 <= len(browser_binding) <= 256
-            or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in browser_binding)
+        if (
+            not isinstance(browser_binding, str)
+            or (browser_binding and (
+                not 43 <= len(browser_binding) <= 256
+                or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in browser_binding)
+            ))
         ):
             raise OIDCFlowError("OIDC browser binding is invalid.")
         state = secrets.token_urlsafe(32)
@@ -201,6 +204,15 @@ class OIDCAuthorizationFlow:
             or any(ord(char) < 33 for char in code)
         ):
             raise OIDCFlowError("OIDC authorization code is missing or invalid.")
+
+        if (
+            not isinstance(browser_binding, str)
+            or (browser_binding and (
+                not 43 <= len(browser_binding) <= 256
+                or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in browser_binding)
+            ))
+        ):
+            raise OIDCFlowError("OIDC browser binding is invalid.")
 
         key = hashlib.sha256(state.encode("utf-8")).digest()
         now = self._clock()
