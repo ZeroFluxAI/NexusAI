@@ -429,7 +429,7 @@ class PodmanWorkerSupervisor:
         error_code = None
         stream = process.stdout
         selector = selectors.DefaultSelector()
-        if stream is not None:
+        if stream is not None and process.poll() is None:
             selector.register(stream, selectors.EVENT_READ)
         try:
             while process.poll() is None:
