@@ -198,3 +198,12 @@ def test_admin_cannot_appoint_admin_or_remove_owner_and_closed_is_terminal(tmp_p
         store.set_status(engagement_id, "active", actor="owner-1")
     assert store.verify_audit_chain()
     store.close()
+
+
+
+def test_policy_audit_events_require_real_engagement_membership(tmp_path):
+    store, _, _, _, engagement_id = setup_services(tmp_path)
+    with pytest.raises(EngagementAccessDenied):
+        store.record_policy_event(engagement_id, "spoofed-actor", "policy.allowed", "a" * 64)
+    assert store.verify_audit_chain()
+    store.close()
