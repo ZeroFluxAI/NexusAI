@@ -31,9 +31,7 @@ Set either:
 - NEXUSAI_ENV=production, or
 - NEXUSAI_REQUIRE_ENCRYPTED_DB=1
 
-When a persistent metadata store is opened without an encryption key, the
-connection helper refuses to open it. In-memory databases remain available for
-ephemeral tests.
+When a persistent metadata store is opened without an encryption key, the path-preparation helper refuses to create a plaintext file and the connection helper refuses to open it. In-memory databases remain available for ephemeral tests.
 
 Without these environment settings, omitting encryption_key retains ordinary
 SQLite behavior for development and backward-compatible tests. Production
@@ -62,7 +60,7 @@ attestation signing. Do not reuse a human password as a database key.
   old-key backup, exports the live database under the new key, verifies
   integrity, then atomically replaces the live file.
 
-Close application stores before migrating or rotating their database. Verify
+Key rotation also refuses to replace a database while WAL sidecars indicate another connection is still open. Stop the application and close every store before migrating or rotating. Verify
 the new database and restore path before retiring the old key. Keep the old
 encrypted backup and old key until recovery has been tested. Loss of the only
 valid key makes the database unrecoverable.
