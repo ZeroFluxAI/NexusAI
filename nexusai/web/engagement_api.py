@@ -183,7 +183,10 @@ def authenticated_api_handler(
                 }
             ):
                 raise ValueError("invalid_policy_request_shape")
-            capability = capabilities.get(payload["capability_id"])
+            capability_id = payload["capability_id"]
+            if not isinstance(capability_id, str) or not capability_id:
+                raise ValueError("invalid_capability_id")
+            capability = capabilities.get(capability_id)
             membership = engagements.membership(payload["engagement_id"], principal.subject)
             return PolicyRequest(
                 engagement_id=payload["engagement_id"],
