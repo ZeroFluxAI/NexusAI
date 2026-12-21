@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from nexusai.runtime.contracts import (
     IsolationAttestation,
@@ -53,6 +53,7 @@ class VerifiedWorker:
     handle: str
     attestation: IsolationAttestation
     spec_digest: str
+    challenge: str
 
 
 def _authorization_is_fresh(
@@ -108,11 +109,16 @@ def prepare_verified_worker(
     if not isinstance(handle, str) or not handle.strip():
         raise WorkerContractError("Supervisor did not return a valid worker handle.")
 
+    challenge = str(uuid4())
     try:
-        attestation = supervisor.attest(handle)
+        attestation = supervisor.attest(handle, challenge=challenge)
         if not isinstance(attestation, IsolationAttestation):
             raise WorkerContractError("Supervisor returned an invalid isolation attestation.")
-        if supervisor.verify_attestation(attestation) is not True:
+        if attestation.nonce != challenge:
+            raise WorkerContractError("Supervisor attestation challenge does not match.")
+        if supervisor.verify_attestation(
+            attestation, worker_handle=handle, challenge=challenge
+        ) is not True:
             raise WorkerContractError("Supervisor attestation signature is not trusted.")
         if not attestation.satisfies(spec):
             raise WorkerContractError("Isolation attestation is stale or does not satisfy the launch contract.")
@@ -120,7 +126,7 @@ def prepare_verified_worker(
             authorization, spec, current_policy_version=current_policy_version,
             execution_guard=execution_guard,
         )
-        return VerifiedWorker(handle=handle, attestation=attestation, spec_digest=spec.spec_digest)
+        return VerifiedWorker(handle=handle, attestation=attestation, spec_digest=spec.spec_digest, challenge=challenge)
     except Exception:
         _stop_untrusted_worker(supervisor, handle)
         raise
@@ -139,7 +145,11 @@ def start_verified_worker(
     try:
         if worker.spec_digest != spec.spec_digest or not worker.attestation.satisfies(spec):
             raise WorkerContractError("Verified worker no longer matches the launch specification.")
-        if supervisor.verify_attestation(worker.attestation) is not True:
+        if worker.attestation.nonce != worker.challenge:
+            raise WorkerContractError("Worker attestation challenge is invalid.")
+        if supervisor.verify_attestation(
+            worker.attestation, worker_handle=worker.handle, challenge=worker.challenge
+        ) is not True:
             raise WorkerContractError("Worker attestation signature is no longer trusted.")
         _require_authorization(
             authorization, spec, current_policy_version=current_policy_version,
