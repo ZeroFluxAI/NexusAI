@@ -106,3 +106,22 @@ def test_oidc_verifier_does_not_expose_jwks_or_token_errors(oidc_material):
         broken.authenticate(token, expected_nonce=nonce)
     assert "private JWKS" not in str(exc.value)
     assert token not in str(exc.value)
+
+
+def test_oidc_verifier_rejects_private_jwk_material_and_malformed_issuer(oidc_material):
+    authenticator, _, jwk, nonce, _, token = oidc_material
+    private_jwk = dict(jwk, d="should-never-be-published")
+    broken = OIDCAuthenticator(
+        issuer="https://issuer.example",
+        client_id="nexusai-client",
+        jwks_provider=lambda: {"keys": [private_jwk]},
+    )
+    with pytest.raises(OIDCAuthenticationError, match="public verification keys"):
+        broken.authenticate(token, expected_nonce=nonce)
+
+    with pytest.raises(ValueError, match="valid HTTPS URL"):
+        OIDCAuthenticator(
+            issuer="https://user:pass@issuer.example?token=secret",
+            client_id="nexusai-client",
+            jwks_provider=lambda: {"keys": [jwk]},
+        )
