@@ -2,7 +2,7 @@
 
 from .encrypted_sqlite import (
     CallbackKeyProvider, DatabaseKeyProvider, EncryptedDatabaseError,
-    backup_encrypted_database, connect_database, connect_database_with_provider,
+    backup_encrypted_database, connect_database, connect_database_with_provider, connect_database_with_provider,
     encrypt_plaintext_sqlite_database, restore_encrypted_database,
     rotate_encrypted_database_key,
 )
@@ -13,7 +13,7 @@ from .models import (
 __all__ = [
     "CallbackKeyProvider", "CapabilityDescriptor", "DatabaseKeyProvider",
     "EncryptedDatabaseError", "FindingStatus", "JobStatus", "ResourceBudget",
-    "RiskLevel", "ScopeRule", "backup_encrypted_database", "connect_database",
+    "RiskLevel", "ScopeRule", "backup_encrypted_database", "connect_database", "connect_database_with_provider",
     "connect_database_with_provider", "encrypt_plaintext_sqlite_database", "restore_encrypted_database",
     "rotate_encrypted_database_key",
 ]
