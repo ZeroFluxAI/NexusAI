@@ -22,6 +22,10 @@ single job through a trusted, injected supervisor.
   appended to the SQLite job-event hash chain; unconfirmed termination is
   recorded as a critical event and the job is deliberately not marked terminal
   while a worker may still be alive.
+- `WorkerRecoverySnapshot` in `contracts.py`: signed supervisor inventory
+  contract for post-restart reconciliation. It distinguishes `running`,
+  `stopped` and `unknown`; unknown state is never treated as stopped, and a
+  stopped snapshot alone does not authorize a terminal job result.
 
 ## Critical deployment boundary
 
