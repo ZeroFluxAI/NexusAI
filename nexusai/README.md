@@ -1,5 +1,14 @@
-﻿# NexusAI Python package
+# NexusAI Python package
 
-The package layout is reserved for the platform's core modules.
+NexusAI is a local-first, policy-governed security orchestration platform.
 
-Implementation will begin after source assessment and interface design. No source project is imported or executed at this stage.
+The package includes dependency-free domain contracts, policy and orchestration
+primitives, evidence and observation services, runtime dispatch contracts, a
+metadata-only Phase 1 tool catalog, and bounded parsers for selected scanner
+output formats.
+
+The catalog does not install, activate, or execute tools. No concrete isolated
+supervisor is included yet. Imported scanner output stays untrusted and must
+not be treated as a validated vulnerability without independent review.
+
+See adapters/README.md and documentation/PHASE1_INTEGRATION_MATRIX.md.
