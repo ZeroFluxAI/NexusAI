@@ -27,6 +27,7 @@ def scout_report():
                         "description": "Security Group Opens All Ports to All",
                         "path": "ec2.regions.id.vpcs.id.security_groups.id.rules.id.protocols.id.ports.id.cidrs.id.CIDR",
                         "level": "danger",
+                        "display_path": "ec2.regions.id.vpcs.id.security_groups.id",
                         "items": [
                             "ec2.regions.us-east-1.vpcs.vpc-123.security_groups.sg-456.rules.ingress.protocols.ALL.ports.N/A.cidrs.0.CIDR"
                         ],
@@ -48,6 +49,7 @@ def test_imports_scoutsuite_json_and_preserves_rule_resource_evidence():
     assert attrs["service"] == "ec2"
     assert attrs["rule_key"] == "ec2-security-group-opens-all-ports-to-all"
     assert attrs["finding_path"].endswith("cidrs.0.CIDR")
+    assert attrs["resource_path"] == "ec2.regions.us-east-1.vpcs.vpc-123.security_groups.sg-456"
     assert signal.evidence_ids[0].startswith("scoutsuite-report:")
 
 
@@ -120,3 +122,34 @@ def test_signal_identity_is_stable_for_same_report_and_distinct_per_finding():
 def test_empty_findings_report_returns_empty_immutable_batch():
     payload = json.dumps({"account_id": "1", "services": {"ec2": {"findings": {}}}})
     assert parse_scoutsuite_report(payload, provider="aws") == ()
+
+
+
+def test_display_path_produces_stable_asset_key_across_rules_on_same_resource():
+    report = scout_report()
+    report["services"]["ec2"]["findings"]["another-rule"] = {
+        "description": "A second rule on the same security group",
+        "display_path": "ec2.regions.id.vpcs.id.security_groups.id",
+        "items": [
+            "ec2.regions.us-east-1.vpcs.vpc-123.security_groups.sg-456.name"
+        ],
+    }
+    signals = parse_scoutsuite_report(json.dumps(report), provider="aws")
+    assert len(signals) == 2
+    assert signals[0].asset_key == signals[1].asset_key
+
+
+def test_skips_null_service_entries_retained_by_scoutsuite():
+    report = scout_report()
+    report["services"]["unsupported-service"] = None
+    assert len(parse_scoutsuite_report(json.dumps(report), provider="aws")) == 1
+
+
+def test_report_hash_and_signal_identity_ignore_json_whitespace():
+    report = scout_report()
+    compact = json.dumps(report, separators=(",", ":"))
+    pretty = json.dumps(report, indent=2)
+    compact_signal = parse_scoutsuite_report(compact, provider="aws")[0]
+    pretty_signal = parse_scoutsuite_report(pretty, provider="aws")[0]
+    assert compact_signal.signal_id == pretty_signal.signal_id
+    assert compact_signal.evidence_ids == pretty_signal.evidence_ids
