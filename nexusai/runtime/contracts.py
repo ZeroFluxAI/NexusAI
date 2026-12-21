@@ -305,8 +305,24 @@ class WorkerResult:
             raise WorkerContractError("Invalid worker result status.")
         if type(self.output_bytes) is not int or self.output_bytes < 0:
             raise WorkerContractError("output_bytes must be a non-negative integer.")
-        if self.output_bytes and not self.output_ref:
-            raise WorkerContractError("Non-empty output requires an opaque evidence reference.")
+        if self.output_bytes and (
+            not isinstance(self.output_ref, str)
+            or not self.output_ref.strip()
+            or len(self.output_ref) > 512
+            or "/" in self.output_ref
+            or "\\" in self.output_ref
+            or any(ord(char) < 33 for char in self.output_ref)
+        ):
+            raise WorkerContractError("Non-empty output requires a bounded opaque reference.")
+        if self.output_ref is not None and (
+            not isinstance(self.output_ref, str)
+            or not self.output_ref.strip()
+            or len(self.output_ref) > 512
+            or "/" in self.output_ref
+            or "\\" in self.output_ref
+            or any(ord(char) < 33 for char in self.output_ref)
+        ):
+            raise WorkerContractError("output_ref must be an opaque non-path reference.")
         if self.started_at.tzinfo is None or self.finished_at.tzinfo is None or self.finished_at < self.started_at:
             raise WorkerContractError("Worker result timestamps must be timezone-aware and ordered.")
         if self.error_code is not None and len(self.error_code) > 128:
