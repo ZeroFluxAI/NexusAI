@@ -104,6 +104,12 @@ class PodmanWorkerSupervisor:
                 raise PodmanSupervisorError("Deployment key provider returned invalid worker key material.")
             if len({signing_key, output_key, database_key}) != 3:
                 raise PodmanSupervisorError("Worker signing, output and database keys must be independent.")
+        if len({signing_key, output_key, *([database_key] if database_key is not None else [])}) != (3 if database_key is not None else 2):
+            raise ValueError("Worker signing, output and database keys must be independent.")
+        if run_factory is subprocess.run and popen_factory is subprocess.Popen and database_key is None:
+            raise PodmanSupervisorError(
+                "Production worker metadata requires a SQLCipher key from the deployment vault."
+            )
         if not isinstance(podman_binary, str) or not podman_binary:
             raise ValueError("podman_binary is required.")
         if type(command_timeout) is not int or not 1 <= command_timeout <= 120:
