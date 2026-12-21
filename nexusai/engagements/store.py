@@ -550,10 +550,12 @@ class EngagementStore:
             raise ValueError("Approval reason must be 1..1000 characters.")
         if type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 86_400:
             raise ValueError("Approval TTL must be between 60 and 86400 seconds.")
+        if request_summary is not None and not isinstance(request_summary, Mapping):
+            raise ValueError("Approval request summary must be a mapping.")
         summary = dict(request_summary or {})
         allowed_summary_fields = {
             "capability_id", "adapter_id", "adapter_version", "risk_level",
-            "targets", "operations", "side_effects", "budget",
+            "targets", "operations", "side_effects", "budget", "parameters",
         }
         if set(summary) - allowed_summary_fields:
             raise ValueError("Approval request summary contains unsupported fields.")
@@ -568,6 +570,14 @@ class EngagementStore:
             or not isinstance(summary.get("side_effects", []), list)
             or len(summary.get("side_effects", [])) > 64
             or not isinstance(summary.get("budget", {}), dict)
+            or not isinstance(summary.get("parameters", {}), dict)
+            or len(summary.get("parameters", {})) > 32
+            or any(
+                not isinstance(value, str) or not value or len(value) > 256
+                or any(ord(char) < 32 or ord(char) == 127 for char in value)
+                for field_name in ("targets", "operations", "side_effects")
+                for value in summary.get(field_name, [])
+            )
         ):
             raise ValueError("Approval request summary is malformed or oversized.")
         summary_json = canonical_json_bytes(summary)
