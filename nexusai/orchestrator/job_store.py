@@ -475,6 +475,7 @@ class JobStore:
             "worker.output_captured",
             "worker.observation_linked",
             "worker.observation_link_failed",
+            "worker.observation_audit_failed",
             "worker.termination_confirmed",
             "worker.termination_failed",
         }
@@ -493,7 +494,11 @@ class JobStore:
                 if row is None:
                     raise JobNotFound(job_id)
                 status = JobStatus(row["status"])
-                if event_type in {"worker.observation_linked", "worker.observation_link_failed"}:
+                if event_type in {
+                    "worker.observation_linked",
+                    "worker.observation_link_failed",
+                    "worker.observation_audit_failed",
+                }:
                     if status not in _TERMINAL:
                         raise InvalidTransition("Observation linkage requires a terminal job.")
                 elif status != JobStatus.RUNNING:
