@@ -1,4 +1,3 @@
-    connect_database_with_provider,
 import sqlite3
 
 import pytest
