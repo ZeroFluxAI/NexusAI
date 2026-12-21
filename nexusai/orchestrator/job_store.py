@@ -390,6 +390,21 @@ class JobStore:
             raise JobNotFound(job_id)
         return self._record(row)
 
+    def list_jobs_for_engagement(
+        self, engagement_id: str, *, limit: int = 100,
+    ) -> tuple[JobRecord, ...]:
+        """Return a bounded newest-first job page for one engagement."""
+        engagement_id = self._validate_uuid(engagement_id, "engagement_id")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        with self._lock:
+            rows = self._connection.execute(
+                """SELECT * FROM jobs WHERE engagement_id=?
+                   ORDER BY created_at DESC, job_id DESC LIMIT ?""",
+                (engagement_id, limit),
+            ).fetchall()
+        return tuple(self._record(row) for row in rows)
+
     def list_running_jobs(self) -> tuple[JobRecord, ...]:
         """List non-terminal jobs requiring supervisor ownership or recovery."""
         with self._lock:
