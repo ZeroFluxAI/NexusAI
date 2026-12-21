@@ -223,6 +223,10 @@ class ObservationService:
             raise ValueError("Observation payload exceeds the configured size limit.")
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required.")
+        if not isinstance(adapter_id, str) or not adapter_id.strip():
+            raise ValueError("adapter_id is required.")
+        if not isinstance(adapter_version, str) or not adapter_version.strip():
+            raise ValueError("adapter_version is required.")
         if not isinstance(kind, str) or not kind.strip() or len(kind) > 128:
             raise ValueError("Observation kind must be 1-128 characters.")
         job_id = str(uuid.UUID(job_id))
@@ -230,7 +234,11 @@ class ObservationService:
         if job.status not in self._INGESTIBLE_STATES:
             raise ValueError("Observations can only be ingested for completed jobs.")
         capability = self._capability_lookup(job.capability_id)
-        if capability.adapter_id != adapter_id or capability.adapter_version != adapter_version:
+        if (
+            capability.capability_id != job.capability_id
+            or capability.adapter_id != adapter_id
+            or capability.adapter_version != adapter_version
+        ):
             raise ValueError("Adapter identity/version does not match the job capability.")
         digest = hashlib.sha256(payload).hexdigest()
         evidence = self._evidence.capture(
