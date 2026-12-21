@@ -24,13 +24,13 @@ Return allow or deny, stable reason code, policy version, request digest, rule r
 10. Verify adapter health, version, isolation, and capability.
 11. Emit an auditable decision.
 
-Any error, timeout, ambiguity, missing data, or unavailable dependency denies execution.
+Any error, timeout, ambiguity, missing data, unconfigured role, missing resolver, or unavailable dependency denies execution. Role-to-capability allowlists start empty. The caller must provide authenticated principal context from the trusted authentication layer; a string supplied by an untrusted client is not authentication.
 
 ## Target handling
 
 Normalize hostnames with a consistent IDNA profile and lowercase DNS form. Parse IPs and CIDRs with a standards-compliant parser. Parse URLs into scheme, host, port, path, and user-info; reject embedded credentials and unsupported schemes. Reject control characters, malformed encodings, ambiguous numeric host forms, and invalid ports.
 
-Resolve hostnames immediately before dispatch and record answer set and resolver time. Re-check redirects and newly discovered destinations; redirects cannot expand scope. Compare resolved addresses with explicit scope and network policy, not only the original hostname.
+Resolve hostnames through an explicitly injected, bounded resolver immediately before dispatch and record the answer set and resolver time. The policy engine does not perform implicit DNS lookups. Host rules are exact or a single leading subdomain wildcard; arbitrary glob patterns are rejected. URL matching is host-based in this v1 contract; path-level URL authorization is not yet implemented. Re-check redirects and newly discovered destinations; redirects cannot expand scope. Compare resolved addresses with explicit scope and network policy, not only the original hostname.
 
 Block loopback, private, link-local, multicast, unspecified, reserved, and cloud metadata destinations by default. A dedicated isolated-lab profile may permit narrowly enumerated ranges, never globally disable these protections. DNS rebinding and time-of-check/time-of-use risks require pinning or revalidating the actual connection destination. If that cannot be enforced, deny or require a safer adapter.
 
@@ -48,7 +48,7 @@ Uncertain effects use the higher plausible tier. Approval binds exact request di
 
 ## Budgets and enforcement
 
-Every job has bounded duration, operation count, concurrency, output/artifact size, memory, CPU, child processes, retries, and redirect depth. Engagement-wide budgets prevent splitting work across jobs to evade limits. Update counters atomically before dispatch.
+Every job has bounded duration, operation count, concurrency, and output/artifact size at the policy layer. Runtime enforcement of memory, CPU, child processes, retries, and redirect depth remains an orchestrator/adapter responsibility. The policy engine also applies configurable hard ceilings, not just caller-provided budgets. Engagement-wide budgets prevent splitting work across jobs to evade limits. Update counters atomically before dispatch.
 
 Evaluate at plan time and immediately before execution. Long jobs require periodic lease checks. Revocation, pause, or policy change triggers cancellation where supported, with cancellation certainty recorded.
 
