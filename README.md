@@ -32,4 +32,4 @@ Their original licences and notices remain applicable.
 
 ## Development status
 
-Foundation and architecture preparation. Core contracts are proposed and schemas are syntax-checked; runtime enforcement, integration validation, and production readiness are not yet established.
+Foundation, proposed core contracts, and dependency-free Python scaffolding are in place. Five schemas have passed JSON syntax parsing. Policy enforcement, isolated adapter execution, integration validation, and production readiness are not yet established.
