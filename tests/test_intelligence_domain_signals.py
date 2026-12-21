@@ -4,20 +4,21 @@ from nexusai.intelligence.domain_signals import (
     DomainSignal,
     SecurityDomain,
     SignalKind,
+    relationship_from_signal,
     validate_domain_signal_batch,
 )
 
 
-def signal(signal_id="sig-1", domain=SecurityDomain.CLOUD):
+def signal(signal_id="sig-1", domain=SecurityDomain.CLOUD, kind=SignalKind.EXPOSURE, attributes=(("region", "test-region"),)):
     return DomainSignal(
         signal_id=signal_id,
         domain=domain,
-        kind=SignalKind.EXPOSURE,
+        kind=kind,
         source="fixture-adapter",
         asset_key="cloud:account/resource-1",
-        summary="Public exposure reported by fixture",
+        summary="Security signal reported by fixture",
         evidence_ids=("ev-1",),
-        attributes=(("region", "test-region"),),
+        attributes=attributes,
     )
 
 
@@ -60,3 +61,29 @@ def test_rejects_untyped_enums_and_oversized_attributes():
         DomainSignal("s", SecurityDomain.CLOUD, SignalKind.ASSET,
                      "src", "asset", "summary", ("e1",),
                      (("oversized", "x" * 513),))
+
+
+def test_explicit_edge_signal_becomes_evidence_backed_relationship():
+    item = signal(
+        domain=SecurityDomain.IDENTITY,
+        kind=SignalKind.IDENTITY_EDGE,
+        attributes=(("target_asset", "identity:group/admins"),
+                    ("relationship_type", "member_of")),
+    )
+    relationship = relationship_from_signal(item)
+    assert relationship.source_asset == "cloud:account/resource-1"
+    assert relationship.target_asset == "identity:group/admins"
+    assert relationship.relationship_type == "member_of"
+    assert relationship.observation_id == "sig-1"
+    assert relationship.evidence_ids == ("ev-1",)
+
+
+def test_non_edge_signal_cannot_become_relationship():
+    with pytest.raises(ValueError, match="Only explicit"):
+        relationship_from_signal(signal())
+
+
+def test_edge_signal_requires_explicit_target_and_type():
+    item = signal(domain=SecurityDomain.NETWORK, kind=SignalKind.NETWORK_EDGE)
+    with pytest.raises(ValueError, match="target_asset"):
+        relationship_from_signal(item)
