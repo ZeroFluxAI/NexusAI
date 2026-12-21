@@ -13,3 +13,6 @@ dependencies = []
 
 [tool.setuptools.packages.find]
 include = ["nexusai*"]
+
+[tool.setuptools.package-data]
+nexusai = ["schemas/*.json"]
