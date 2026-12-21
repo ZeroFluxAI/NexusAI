@@ -462,3 +462,28 @@ def test_approval_request_summary_tampering_is_detected(tmp_path):
         store.get_approval(approval.approval_id)
     jobs.close()
     store.close()
+
+
+def test_scope_replacement_revokes_active_job_execution(tmp_path):
+    store, policy, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="Scoped operation approval",
+    )
+    service.decide_approval(principal("reviewer-1"), approval.approval_id, approve=True)
+    submission = service.submit(
+        principal("operator-1"), request, approval_id=approval.approval_id,
+    )
+    coordinator = service._jobs
+    coordinator.start(submission.job.job_id, actor="worker-service")
+    assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is True
+
+    store.replace_scope(
+        engagement_id,
+        (ScopeRule(engagement_id, "replacement", "allow", "1.1.1.1", ("scan",)),),
+        actor="owner-1",
+    )
+    assert coordinator.execution_guard(submission.job.job_id, actor="worker-service") is False
+    jobs.close()
+    store.close()
