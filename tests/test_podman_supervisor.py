@@ -35,7 +35,7 @@ class FakePodman:
                     "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=67108864", "/output": "rw,noexec,nosuid,nodev"},
                     "PidMode": "private", "IpcMode": "private", "UTSMode": "private", "Privileged": False,
                     "SecurityOpt": ["no-new-privileges"], "PidsLimit": 16,
-                    "Memory": 128 * 1024 * 1024, "NanoCpus": 500_000_000,
+                    "Memory": 128 * 1024 * 1024, "MemorySwap": 128 * 1024 * 1024, "NanoCpus": 500_000_000,
                 },
                 "State": {"Running": False},
             }
