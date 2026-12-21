@@ -118,9 +118,9 @@ score rather than increasing it.
   object types, display metadata, and report-level integrity evidence.
 - Normalize group/primary-group membership, object containment/child-object
   links, active computer sessions (`HasSession`), local Administrators
-  membership (`AdminTo`), and ACEs as principal-to-object edges carrying the
-  reported right name and inherited flag. Other local groups remain generic
-  `LocalGroupMember` edges.
+  membership (`AdminTo`), directed domain trusts (`Trusts`), and ACEs as
+  principal-to-object edges carrying the reported right name and inherited
+  flag. Other local groups remain generic `LocalGroupMember` edges.
 - Resolve relationship endpoints only against exact object identifiers in the
   supplied file set. Unresolved principals are skipped rather than invented.
 - Supports a documented subset of the SharpHound collection format; it does
