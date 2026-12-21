@@ -31,7 +31,13 @@ PARSERS={
     "checkov-json": normalize_checkov_json,
     "grype-json": normalize_grype_json,
     "trufflehog-jsonl": normalize_trufflehog_jsonl,
-    "nmap-xml": normalize_nmap_xml,\n    "generic-json": normalize_generic_json,\n    "generic-jsonl": normalize_generic_jsonl,\n    "projectdiscovery-jsonl": normalize_projectdiscovery_jsonl,\n    "text-lines": normalize_text_lines,\n    "sbom-json": normalize_sbom_json,\n    "generic-xml": normalize_generic_xml,
+    "nmap-xml": normalize_nmap_xml,
+    "generic-json": normalize_generic_json,
+    "generic-jsonl": normalize_generic_jsonl,
+    "projectdiscovery-jsonl": normalize_projectdiscovery_jsonl,
+    "text-lines": normalize_text_lines,
+    "sbom-json": normalize_sbom_json,
+    "generic-xml": normalize_generic_xml,
 }
 
 def _parser() -> argparse.ArgumentParser:
