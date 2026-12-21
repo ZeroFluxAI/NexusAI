@@ -468,6 +468,7 @@ class JobStore:
         """Append an allowlisted worker lifecycle event to the durable hash chain."""
         job_id = self._validate_uuid(job_id, "job_id")
         allowed_events = {
+            "worker.dispatch_denied",
             "worker.attested",
             "worker.started",
             "worker.completed",
