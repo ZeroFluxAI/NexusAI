@@ -189,3 +189,11 @@ def test_okta_membership_removal_is_not_emitted_as_active_relationship():
     signals = parse_okta_system_log_jsonl(json.dumps(event))
     assert len(signals) == 1
     assert signals[0].kind.value == "detection"
+
+
+
+def test_entra_signin_csv_handles_bom_and_unknown_ip_without_raw_address():
+    payload = "\ufeffDate (UTC),User ID,Application,Status,IP Address\n2026-12-21T12:00:00Z,user-1,app-1,Success,-\n"
+    signals = parse_entra_signin_csv(payload)
+    assert len(signals) == 1
+    assert "source_ip_sha256" not in dict(signals[0].attributes)
