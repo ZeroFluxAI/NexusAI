@@ -206,6 +206,72 @@ class ObservationService:
         self._audit = audit_recorder
         self._max_bytes = max_bytes
 
+    def ingest_evidence(
+        self,
+        *,
+        evidence_id: str,
+        job_id: str,
+        adapter_id: str,
+        adapter_version: str,
+        kind: str,
+        actor: str,
+    ) -> ObservationRecord:
+        """Link already-captured output evidence to a completed tool observation."""
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required.")
+        if not isinstance(adapter_id, str) or not adapter_id.strip():
+            raise ValueError("adapter_id is required.")
+        if not isinstance(adapter_version, str) or not adapter_version.strip():
+            raise ValueError("adapter_version is required.")
+        if not isinstance(kind, str) or not kind.strip() or len(kind) > 128:
+            raise ValueError("Observation kind must be 1-128 characters.")
+        job_id = str(uuid.UUID(job_id))
+        job = self._job_lookup(job_id)
+        if job.status not in self._INGESTIBLE_STATES:
+            raise ValueError("Observations can only be linked to completed jobs.")
+        capability = self._capability_lookup(job.capability_id)
+        if (
+            capability.capability_id != job.capability_id
+            or capability.adapter_id != adapter_id
+            or capability.adapter_version != adapter_version
+            or job.adapter_id != adapter_id
+            or job.adapter_version != adapter_version
+        ):
+            raise ValueError("Adapter identity/version does not match the completed job capability.")
+        evidence = self._evidence.get_ref(evidence_id, actor=actor)
+        if (
+            evidence.engagement_id != job.engagement_id
+            or evidence.source_job_id != job.job_id
+            or evidence.kind != EvidenceKind.SCANNER_REPORT
+            or evidence.redaction_state != RedactionState.NOT_REVIEWED
+        ):
+            raise ValueError("Evidence must be an unreviewed scanner report from this exact job and engagement.")
+        record = ObservationRecord(
+            observation_id=str(uuid.uuid4()),
+            engagement_id=job.engagement_id,
+            job_id=job.job_id,
+            source=adapter_id,
+            adapter_version=adapter_version,
+            observed_at=datetime.now(timezone.utc).isoformat(),
+            kind=kind,
+            payload_digest=evidence.sha256,
+            trust_level="tool_reported",
+            evidence_ids=(evidence.evidence_id,),
+        )
+        try:
+            registered = self._catalog.register(record)
+            try:
+                self._audit(
+                    job.engagement_id, actor, "observation.linked_to_evidence",
+                    evidence.sha256,
+                )
+            except Exception:
+                self._catalog._rollback_uncommitted(record.observation_id)
+                raise
+            return registered
+        except Exception:
+            raise
+
     def ingest(
         self,
         payload: bytes,
