@@ -283,7 +283,8 @@ multi-user case-management service.
 - ScoutSuite rule processing and finding-item paths: https://github.com/nccgroup/ScoutSuite/blob/master/ScoutSuite/core/processingengine.py
 - kube-bench JSON output structs: https://github.com/aquasecurity/kube-bench/blob/main/check/controls.go
 - kube-bench check result fields and states: https://github.com/aquasecurity/kube-bench/blob/main/check/check.go
-- Kubescape posture JSON output and coverage fields: https://github.com/kubescape/kubescape/blob/master/docs/scan-coverage.md
+- Kubescape posture JSON fixture (resource-scoped controls/status objects): https://github.com/kubescape/kubescape/blob/master/core/cautils/getter/testdata/mock_posture_report.json
+- Kubescape status/substatus constants: https://pkg.go.dev/github.com/kubescape/opa-utils/reporthandling/apis
 - BloodHound OpenGraph graph/node/edge JSON contract: https://bloodhound.specterops.io/opengraph/developer/graph-data
 - SharpHound collector and JSON output implementation: https://github.com/SpecterOps/SharpHound
 - OWASP Threat Dragon v1/v2 model format and schemas: https://www.threatdragon.com/docs/development/schema.html
