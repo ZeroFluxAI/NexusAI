@@ -281,7 +281,8 @@ class EngagementStore:
 
     def get(self, engagement_id: str) -> EngagementRecord:
         self._uuid(engagement_id, "engagement_id")
-        row = self._db.execute("SELECT * FROM engagements WHERE engagement_id=?", (engagement_id,)).fetchone()
+        with self._lock:
+            row = self._db.execute("SELECT * FROM engagements WHERE engagement_id=?", (engagement_id,)).fetchone()
         if row is None:
             raise EngagementNotFound(engagement_id)
         return EngagementRecord(*(row[key] for key in (
@@ -293,12 +294,13 @@ class EngagementStore:
         subject = self._subject(subject)
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("Engagement list limit must be between 1 and 1000.")
-        rows = self._db.execute(
-            """SELECT e.* FROM engagements e
-               JOIN memberships m ON m.engagement_id=e.engagement_id
-               WHERE m.subject=? ORDER BY e.updated_at DESC, e.engagement_id LIMIT ?""",
-            (subject, limit),
-        ).fetchall()
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT e.* FROM engagements e
+                   JOIN memberships m ON m.engagement_id=e.engagement_id
+                   WHERE m.subject=? ORDER BY e.updated_at DESC, e.engagement_id LIMIT ?""",
+                (subject, limit),
+            ).fetchall()
         return tuple(EngagementRecord(*(row[key] for key in (
             "engagement_id", "name", "owner", "status", "policy_profile",
             "approval_policy", "created_at", "updated_at",
@@ -323,7 +325,8 @@ class EngagementStore:
 
     def membership(self, engagement_id: str, subject: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
-        return self._member(engagement_id, self._subject(subject))
+        with self._lock:
+            return self._member(engagement_id, self._subject(subject))
 
     def add_member(self, engagement_id: str, subject: str, role: str, *, actor: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
@@ -382,10 +385,11 @@ class EngagementStore:
         return self.get(engagement_id)
 
     def scope_rules(self, engagement_id: str, *, actor: str) -> tuple[ScopeRule, ...]:
-        self._member(engagement_id, self._subject(actor))
-        rows = self._db.execute(
-            "SELECT * FROM scope_rules WHERE engagement_id=? ORDER BY rule_id", (engagement_id,)
-        ).fetchall()
+        with self._lock:
+            self._member(engagement_id, self._subject(actor))
+            rows = self._db.execute(
+                "SELECT * FROM scope_rules WHERE engagement_id=? ORDER BY rule_id", (engagement_id,)
+            ).fetchall()
         return tuple(ScopeRule(
             engagement_id=row["engagement_id"], rule_id=row["rule_id"],
             effect=row["effect"], target_pattern=row["target_pattern"],
