@@ -440,6 +440,23 @@ class JobStore:
             approval_id=row["approval_id"],
         )
 
+    def verify_dispatch_authorization(
+        self,
+        authorization: DispatchAuthorization,
+        *,
+        policy_version: str,
+    ) -> bool:
+        """Re-read durable state and compare every field before worker gates."""
+        if not isinstance(authorization, DispatchAuthorization):
+            return False
+        try:
+            current = self.get_dispatch_authorization(
+                authorization.job_id, policy_version=policy_version
+            )
+        except (JobNotFound, InvalidTransition, ValueError):
+            return False
+        return current == authorization
+
     def authorize_job(
         self,
         job_id: str,
