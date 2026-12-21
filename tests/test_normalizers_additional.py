@@ -62,3 +62,12 @@ def test_generic_import_rejects_unknown_tool_and_oversize():
         normalize_generic_json("unknown-tool", "{}")
     with pytest.raises(OutputParseError):
         normalize_generic_json("amass", "{}", max_bytes=1)
+
+
+def test_generic_xml_import_and_entity_rejection():
+    from nexusai.adapters.normalizers_additional import normalize_generic_xml
+    xml = '<OWASPZAPReport><site><alerts><alertitem><pluginid>100</pluginid><alert>Example alert</alert><riskdesc>High</riskdesc><desc>Details</desc><uri>https://example.test</uri></alertitem></alerts></site></OWASPZAPReport>'
+    result = normalize_generic_xml("owasp-zap", xml)
+    assert len(result) == 1 and result[0].tool_id == "owasp-zap"
+    with pytest.raises(OutputParseError):
+        normalize_generic_xml("owasp-zap", '<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x/>')
