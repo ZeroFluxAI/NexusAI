@@ -40,6 +40,7 @@ class _PendingTransaction:
     code_verifier: str = field(repr=False)
     redirect_uri: str = field(repr=False)
     expires_at: float
+    browser_binding: str = field(default="", repr=False)
 
 
 class OIDCAuthorizationFlow:
@@ -128,8 +129,13 @@ class OIDCAuthorizationFlow:
         for key in expired:
             self._pending.pop(key, None)
 
-    def begin(self) -> OIDCAuthorizationRequest:
+    def begin(self, *, browser_binding: str = "") -> OIDCAuthorizationRequest:
         """Create an authorization URL containing state, nonce, and PKCE S256."""
+        if browser_binding and (
+            not isinstance(browser_binding, str) or not 43 <= len(browser_binding) <= 256
+            or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in browser_binding)
+        ):
+            raise OIDCFlowError("OIDC browser binding is invalid.")
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(48)
@@ -143,6 +149,7 @@ class OIDCAuthorizationFlow:
         transaction = OIDCTransaction(
             state=state, nonce=nonce, code_verifier=verifier,
             redirect_uri=self._redirect_uri, expires_at=expires_at,
+            browser_binding=browser_binding,
         )
         if self._transaction_store is not None:
             try:
@@ -159,6 +166,7 @@ class OIDCAuthorizationFlow:
                 self._pending[key] = _PendingTransaction(
                     state=state, nonce=nonce, code_verifier=verifier,
                     redirect_uri=self._redirect_uri, expires_at=expires_at,
+                    browser_binding=browser_binding,
                 )
 
         parsed = urlsplit(self._authorization_endpoint)
@@ -181,7 +189,7 @@ class OIDCAuthorizationFlow:
             expires_at=int(expires_at),
         )
 
-    def complete(self, *, state: str, code: str):
+    def complete(self, *, state: str, code: str, browser_binding: str = ""):
         """Consume state once, exchange the code, then verify the ID token nonce."""
         if (
             not isinstance(state, str) or not 32 <= len(state) <= 256
@@ -198,7 +206,7 @@ class OIDCAuthorizationFlow:
         now = self._clock()
         if self._transaction_store is not None:
             try:
-                transaction = self._transaction_store.consume(state)
+                transaction = self._transaction_store.consume(state, browser_binding=browser_binding)
             except Exception:
                 raise OIDCFlowError("OIDC authorization could not be completed.") from None
             if transaction is None:
@@ -207,7 +215,10 @@ class OIDCAuthorizationFlow:
             with self._lock:
                 self._prune_locked(now)
                 transaction = self._pending.get(key)
-                if transaction is None or not hmac.compare_digest(transaction.state, state):
+                if (
+                    transaction is None or not hmac.compare_digest(transaction.state, state)
+                    or not hmac.compare_digest(transaction.browser_binding, browser_binding)
+                ):
                     raise OIDCFlowError("OIDC state is unknown, expired, or already consumed.")
                 del self._pending[key]
 
