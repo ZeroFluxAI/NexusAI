@@ -106,3 +106,22 @@ def test_evidence_service_accepts_encrypted_backend_and_audits_reads(tmp_path: P
         )
         assert service.read(reference.evidence_id, actor="analyst") == content
         assert [event[2] for event in events] == ["evidence.captured", "evidence.read"]
+
+
+def test_encrypted_file_store_reencrypts_all_blobs_without_changing_references(tmp_path):
+    source = EncryptedFileBlobStore(
+        tmp_path / "source", b"A" * 32, max_bytes=1024 * 1024,
+    )
+    first = source.put(b"first secret payload", media_type="application/json")
+    second = source.put(b"second payload", media_type="text/plain")
+    rotated = source.reencrypt_to(tmp_path / "rotated", b"B" * 32)
+
+    assert rotated.get(first) == b"first secret payload"
+    assert rotated.get(second) == b"second payload"
+    assert source.get(first) == b"first secret payload"
+    with pytest.raises(ValueError, match="authentication failed"):
+        EncryptedFileBlobStore(
+            tmp_path / "source", b"B" * 32, max_bytes=1024 * 1024,
+        ).get(first)
+    with pytest.raises(ValueError, match="must differ"):
+        source.reencrypt_to(tmp_path / "same-key", b"A" * 32)
