@@ -172,8 +172,10 @@ class FaradayReadOnlyClient:
         page, _ = _read_json(endpoint, self._headers, self.timeout)
         if isinstance(page, dict) and isinstance(page.get("results"), list):
             payload = json.dumps({"results": page["results"]})
+        elif isinstance(page, dict) and isinstance(page.get("vulnerabilities"), list):
+            payload = json.dumps({"vulnerabilities": page["vulnerabilities"]})
         elif isinstance(page, list):
             payload = json.dumps(page)
         else:
-            raise ValueError("Faraday API response must be a vulnerability list or results envelope.")
+            raise ValueError("Faraday API response must be a vulnerability list, results envelope, or vulnerabilities envelope.")
         return parse_faraday_vulnerabilities_json(payload)
