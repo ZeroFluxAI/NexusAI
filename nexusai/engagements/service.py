@@ -7,7 +7,7 @@ two-person approval and durable job submission.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Mapping
 
@@ -19,12 +19,16 @@ from nexusai.orchestrator.service import JobCoordinator, JobSubmission
 from nexusai.policy.engine import ApprovalGrant, PolicyDecision, PolicyEngine, PolicyRequest
 
 
+_PRINCIPAL_VERIFICATION_PROOF = object()
+
+
 @dataclass(frozen=True, slots=True)
 class AuthenticatedPrincipal:
     subject: str
     issuer: str
     authentication_context: str
     authenticated: bool
+    _verification_proof: object = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         for field in ("subject", "issuer", "authentication_context"):
@@ -33,6 +37,26 @@ class AuthenticatedPrincipal:
                 raise ValueError(f"{field} must be a bounded non-empty string.")
         if type(self.authenticated) is not bool:
             raise TypeError("authenticated must be a boolean.")
+
+
+def _principal_from_verified_identity(
+    *, subject: str, issuer: str, authentication_context: str,
+) -> AuthenticatedPrincipal:
+    """Create an in-process principal only after a trusted verifier succeeds."""
+    principal = AuthenticatedPrincipal(
+        subject=subject, issuer=issuer,
+        authentication_context=authentication_context, authenticated=True,
+    )
+    object.__setattr__(principal, "_verification_proof", _PRINCIPAL_VERIFICATION_PROOF)
+    return principal
+
+
+def _is_verified_principal(principal: object) -> bool:
+    return (
+        isinstance(principal, AuthenticatedPrincipal)
+        and principal.authenticated is True
+        and principal._verification_proof is _PRINCIPAL_VERIFICATION_PROOF
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +109,7 @@ class EngagementAuthorizationService:
 
     def bind(self, principal: AuthenticatedPrincipal, request: PolicyRequest) -> AuthorizedRequest:
         """Derive actor role and engagement state from trusted persistent records."""
-        if not isinstance(principal, AuthenticatedPrincipal) or principal.authenticated is not True:
+        if not _is_verified_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
         if not isinstance(request, PolicyRequest):
             raise TypeError("request must be a PolicyRequest.")
