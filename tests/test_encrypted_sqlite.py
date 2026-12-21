@@ -167,3 +167,7 @@ def test_production_path_preparation_refuses_to_create_plaintext_file(tmp_path, 
     # the key before schema access and applies SQLCipher encryption.
     prepared = prepare_private_sqlite_path(path, encrypted=True)
     assert Path(prepared).exists()
+    database = connect_database(prepared, encryption_key=b"R" * 32)
+    database.execute("CREATE TABLE protected(value TEXT)")
+    database.close()
+    assert not path.read_bytes().startswith(b"SQLite format 3")
