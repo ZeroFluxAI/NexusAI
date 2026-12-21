@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Callable
 from uuid import UUID, uuid4
 
-from nexusai.core.models import RiskLevel
+from nexusai.core.models import ResourceBudget, RiskLevel
 from nexusai.runtime.contracts import (
     IsolationAttestation,
     WorkerContractError,
@@ -23,7 +23,10 @@ from nexusai.runtime.contracts import (
 @dataclass(frozen=True, slots=True)
 class DispatchAuthorization:
     job_id: str
+    engagement_id: str
+    capability_id: str
     request_digest: str
+    budget: ResourceBudget
     policy_decision_id: str
     policy_version: str
     policy_expires_at: datetime
@@ -32,11 +35,16 @@ class DispatchAuthorization:
     def __post_init__(self) -> None:
         try:
             UUID(self.job_id)
+            UUID(self.engagement_id)
             UUID(self.policy_decision_id)
             if self.approval_id is not None:
                 UUID(self.approval_id)
         except (ValueError, TypeError, AttributeError) as exc:
             raise WorkerContractError("Dispatch authorization IDs must be UUIDs.") from exc
+        if not isinstance(self.capability_id, str) or not self.capability_id.strip():
+            raise WorkerContractError("Capability ID is required.")
+        if not isinstance(self.budget, ResourceBudget):
+            raise WorkerContractError("Dispatch budget must come from the durable job record.")
         if not isinstance(self.request_digest, str) or len(self.request_digest) != 64:
             raise WorkerContractError("Dispatch request digest must be SHA-256.")
         try:
@@ -66,7 +74,10 @@ def _authorization_is_fresh(
 ) -> bool:
     return (
         authorization.job_id == spec.job_id
+        and authorization.engagement_id == spec.engagement_id
+        and authorization.capability_id == spec.capability_id
         and authorization.request_digest == spec.request_digest
+        and authorization.budget == spec.budget
         and authorization.policy_version == current_policy_version
         and authorization.policy_expires_at > now
         and (
