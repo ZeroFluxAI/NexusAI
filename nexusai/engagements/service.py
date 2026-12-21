@@ -131,6 +131,10 @@ class EngagementAuthorizationService:
         self._role_capabilities = normalized
         self._trusted_issuers = trusted_issuers
 
+    @property
+    def request_storage_ready(self) -> bool:
+        return self._jobs.request_storage_ready
+
     def _trusted_principal(self, principal: object) -> bool:
         return (
             _is_verified_principal(principal)
