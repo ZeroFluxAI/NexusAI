@@ -15,7 +15,7 @@ mean a production supervisor, external binary, or deployment control exists.
 - [x] Define adapter lifecycle protocol and trusted-manifest execution boundary.
 - [x] Add strict bounded JSONL parsing.
 - [x] Normalize Nuclei JSONL and ProjectDiscovery httpx JSONL.
-- [x] Normalize SARIF 2.1.0, Gitleaks JSON, and Trivy JSON.
+- [x] Normalize SARIF 2.1.0, Gitleaks/Trivy/Bandit/OSV-Scanner/Checkov/Grype JSON, TruffleHog JSONL, and Nmap XML.
 - [x] Keep imported observations tool_reported and unvalidated.
 - [x] Add catalog and parser unit tests.
 - [x] Document tool coverage, integration status, and enablement gates.\n- [x] Add read-only CLI catalog inspection and offline report import/export (JSON and HTML).
