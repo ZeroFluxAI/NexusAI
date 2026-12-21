@@ -446,9 +446,60 @@ The finding and evidence metadata SQLite catalogs are not encrypted by this appl
 - Persistent engagement authorization supports owner/admin/operator/reviewer/
   viewer roles, scope replacement, member revocation, two-person approvals,
   request-digest binding and a service boundary that derives roles from
-  authenticated principals. A strict OIDC ID-token verifier is implemented with a deployment-supplied JWKS callback; live OIDC session flow, SAML and HTTP APIs remain open.
+  authenticated principals. A strict OIDC ID-token verifier, PKCE authorization flow, encrypted browser sessions, CSRF middleware and authenticated engagement/job HTTP APIs are implemented; live issuer/JWKS/reverse-proxy verification and SAML remain open.
 - Native identity importers support Okta System Log JSONL, Microsoft Entra sign-in CSV and directory audit JSON, Windows Security-Auditing XML, and AWS CloudTrail IAM/STS JSON exports. User principal names, IAM names, and raw IP addresses are not copied into normalized signals. IPs are omitted by default; caller-supplied 32-byte pseudonymization keys enable HMAC-SHA256 correlation. The AWS CloudTrail importer requires that key and HMAC-pseudonymizes principal/user/group identifiers. Membership/role edges are emitted only for successful provider events. Live identity-provider connections are not implemented.
 - SQLCipher can encrypt core metadata stores. AES-GCM evidence blobs remain
   separately encrypted. Key-vault wiring, external audit anchoring, production
   restore drills, upstream source/license audits and authorized lab testing
   remain outstanding.
+
+
+## Additional Phase 2 resource and parser hardening
+
+The latest development branch adds explicit resource ceilings and strict parsing
+to the offline intelligence path:
+
+- Relationship ingestion is capped at 10,000 edges and 10,000 start/target
+  identifiers; evidence fanout is capped at 64 references per edge; DFS uses
+  a separate 100,000-expansion budget in addition to depth/path limits.
+- Attack-path analysis caps relationships, source mappings and start/target
+  sequences before materialization; it still reports candidates only.
+- Cross-domain correlation caps input at 100,000 observations, each evidence
+  list at 64 references, each normalized group at 10,000 observations and
+  aggregate source/evidence provenance.
+- Risk-threshold calibration now bounds generator materialization at 100,000
+  reviewed cases before creating the in-memory dataset.
+- Zeek/Suricata JSONL ingestion caps records at 1 MiB, total input at 50 MiB by
+  default, and batches at 100,000 records; duplicate JSON keys, non-standard
+  constants and non-finite timestamps are rejected.
+- The shared scanner normalizers reject duplicate JSON keys and non-standard
+  constants across JSONL, SARIF, Gitleaks, Trivy, Bandit and additional tool
+  formats. Read-only DefectDojo/Faraday clients now validate response media
+  types, duplicate JSON keys, safe base paths, redirects and bounded responses.
+- Normalized evidence IDs and attribute text reject control characters and
+  bounded evidence fanout prevents metadata amplification.
+
+These are offline parser/analysis controls. They do not establish that every
+upstream report version is supported, and they do not replace live integration
+tests against pinned upstream releases.
+
+## Additional runtime and confidentiality hardening
+
+- The job database now stores an opaque encrypted request-blob reference and
+  request digest, not raw targets/parameters. AES-256-GCM encrypted request
+  payloads are bound to job ID and digest; API responses redact blob references.
+- Worker adapter profiles are selected only by a frozen administrator-owned
+  capability registry. Per-tool target and operation extractors must prove that
+  argv inputs are subsets of the originally authorized request.
+- Current engagement membership, role and active status are checked at job
+  start, dispatch authorization, request-payload decryption and each execution
+  guard poll. A role change, member removal or closed engagement causes
+  execution to fail closed.
+- Engagement and job audit chains use incremental append verification and
+  trigger a full verification when another database connection changes the
+  database version. This avoids a full history scan on every local append while
+  retaining detection of external database modifications.
+
+The latest CI run for the current branch is still required before treating
+these changes as verified. Live IdP, TLS proxy, vault ACL, Podman host/kernel,
+upstream tool and authorized lab tests remain separate gates.
