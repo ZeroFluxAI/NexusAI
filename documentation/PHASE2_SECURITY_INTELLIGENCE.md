@@ -111,6 +111,19 @@ score rather than increasing it.
 - Reject duplicate JSON keys, executable JavaScript, malformed paths, oversized reports, and unbounded finding batches.
 - Importer parses offline exports only; no credentials or cloud APIs are used.
 
+### OWASP Threat Dragon threat-model importer
+
+- Parse offline Threat Dragon JSON exports and preserve model/diagram context,
+  element identity, threat category, severity, status, description, mitigation,
+  and report-level integrity evidence.
+- Accept the documented v1 nested `diagramJson.cells` structure and v2 direct
+  cell structure where present; validate common threat fields and enforce
+  report, diagram, cell, and threat-count limits.
+- Preserve mitigated threats as inactive records instead of discarding them;
+  map the model's `TBD` severity to informational.
+- This is a threat-model import, not proof that a threat is exploitable or a
+  vulnerability has been observed. No Threat Dragon server connection occurs.
+
 ### Finding lifecycle foundation
 - Generate a deterministic exact-key finding fingerprint from normalized asset and weakness identifiers; this does not perform fuzzy matching.
 - Validate append-only lifecycle events across observed, triaged, validated, accepted-risk, remediation-planned, remediated, dismissed, closed, and reopened states.
