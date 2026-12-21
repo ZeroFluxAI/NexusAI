@@ -54,3 +54,13 @@ require engagement scope, exact target and operation authorization, resolved
 address pinning, port allowlists, bounded resources, and human approval where
 policy requires it. Imported scanner output is evidence input, not a validated
 finding.
+
+
+## Root license inventory
+
+A root-license-file observation for each catalog entry is recorded in
+`audit/phase1-upstream-license-inventory.csv`. These are preliminary root
+license observations only, not full source, dependency, bundled-asset, template,
+plugin, or legal-compliance audits. See
+[Phase 1 Completion Gates](PHASE1_COMPLETION_GATES.md) for outstanding review
+and release requirements.
