@@ -142,6 +142,9 @@ def test_database_file_is_private_on_posix_and_symlinks_are_rejected(tmp_path: P
     from nexusai.core.sqlite_security import prepare_private_sqlite_path
 
     database = tmp_path / "private.sqlite"
+    database.touch()
+    if os.name == "posix":
+        database.chmod(0o644)
     with SQLiteFindingStore(database) as store:
         create(store)
     if os.name == "posix":
