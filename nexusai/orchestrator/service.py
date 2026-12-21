@@ -27,6 +27,10 @@ class JobCoordinator:
         self._jobs = job_store
 
     @property
+    def policy_engine(self) -> PolicyEngine:
+        return self._policy
+
+    @property
     def policy_version(self) -> str:
         return self._policy.policy_version
 
