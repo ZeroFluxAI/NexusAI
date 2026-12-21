@@ -60,23 +60,40 @@ def test_dashboard_import_endpoint_requires_bearer_token():
         assert payload["observations"][0]["tool_id"] == "subfinder"
         connection.close()
 
-        # Exhaust all worker slots to verify overload is rejected instead of
-        # spawning an unbounded number of request threads.
-        acquired = 0
-        try:
-            for _ in range(server.max_concurrent_requests):
-                assert server._request_slots.acquire(blocking=False)
-                acquired += 1
-            overload = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
-            overload.request("GET", "/api/health")
-            overloaded = overload.getresponse()
-            assert overloaded.status == 503
-            overloaded.read()
-            overload.close()
-        finally:
-            for _ in range(acquired):
-                server._request_slots.release()
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+
+def test_dashboard_rejects_requests_when_concurrency_limit_is_reached():
+    import http.client
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler(None))
+    acquired = 0
+    thread = None
+    try:
+        for _ in range(server.max_concurrent_requests):
+            assert server._request_slots.acquire(blocking=False)
+            acquired += 1
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", server.server_port, timeout=3
+        )
+        connection.request("GET", "/api/health")
+        response = connection.getresponse()
+        assert response.status == 503
+        response.read()
+        connection.close()
+    finally:
+        for _ in range(acquired):
+            server._request_slots.release()
+        server.shutdown()
+        server.server_close()
+        if thread is not None:
+            thread.join(timeout=3)
