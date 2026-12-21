@@ -28,12 +28,16 @@ authorized lab validation.
 - [ ] Pin and verify reviewed upstream versions and immutable image digests.
 
 The CSV records root license observations only. It is not legal advice or a
-complete SBOM or license-compliance conclusion.
+complete SBOM or license-compliance conclusion. The new profile registry does
+not enable any scanner by default; each profile still requires a matching
+manifest, pinned image and reviewed upstream tool version.
 
 ### 2. Executable adapters
 - [x] Dedicated shell-free argv builder for each of the 27 catalog tools.
 - [x] Strict required/optional parameter validation and declared output format.
 - [x] Unit tests for command construction, malformed targets, ports and paths.
+- [x] Immutable capability-to-profile registry and WorkerAdapterProfile bridge from durable job authorization to WorkerLaunchSpec.
+- [x] Encrypted immutable request payload storage bound to job digest; adapter target/operation extractors reject argv arguments outside the original policy request.
 - [x] Curated executable path lookup; supervisor refuses mismatched executable.
 - [ ] Verify every command against its exact upstream pinned version and image.
 - [ ] Test real tool output, cancellation, timeout, partial results and failures.
@@ -52,12 +56,14 @@ complete SBOM or license-compliance conclusion.
 - [x] SQLCipher-backed shared OIDC transaction storage with atomic one-time consumption and browser-binding cookie.
 - [x] SQLCipher-backed browser sessions, hashed tokens, key-provider support, CSRF cookie/header verification, exact Origin/Host checks, logout and revocation.
 - [x] Authenticated TLS HTTP handler for engagement create/list/read, membership/status management, policy-bound job submit/read/list/events and role-checked cancellation.
+- [x] Encrypted request blob references are retained only in durable metadata and redacted from all HTTP job responses.
+- [x] Execution-time membership/role and active-engagement guard is rechecked before start, dispatch authorization, request decryption and every worker execution poll.
 - [ ] Live issuer/JWKS rotation, production reverse-proxy, key-vault ACL and browser-flow integration tests.
 - [ ] SAML support if required by the deployment.
 - [x] Expose authenticated engagement/job HTTP API handler; frontend dashboard integration remains open.
 - [ ] Prove end-to-end idempotency, cancellation, lease expiry and restart recovery.
 
-AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. The HTTP integration now provides an explicit HTTPS token-exchange client, SQLCipher-backed cross-process OIDC transaction storage, browser-binding cookie, encrypted session metadata, Secure/HttpOnly session cookies, double-submit CSRF, exact Origin/Host checks, logout/revocation and authenticated engagement/job routes. The handler is a composition factory and must be deployed behind its TLS listener or a correctly configured TLS reverse proxy. Live issuer/JWKS, reverse-proxy and production key-vault verification remain open. The service must not be exposed directly to untrusted clients.
+AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. The HTTP integration provides bounded HTTPS token exchange, SQLCipher-backed cross-process OIDC transactions, browser-binding cookie, encrypted sessions, Secure/HttpOnly session cookies, double-submit CSRF, exact Origin/Host checks, logout/revocation and authenticated engagement/job routes. Sensitive job parameters and targets are stored in a separate AES-256-GCM blob store bound to the durable job digest; the job database keeps only an opaque reference, which is never returned by the API. The executable adapter factory retrieves that exact request and checks the tool's target/operation extraction against the authorized request before building argv. A live membership/role guard is polled throughout execution. The handler is a composition factory and must be deployed behind its TLS listener or a correctly configured TLS reverse proxy. Live issuer/JWKS, reverse-proxy and production key-vault verification remain open. The service must not be exposed directly to untrusted clients.
 
 ### 4. Isolation and evidence
 - [x] Concrete rootless Podman supervisor for network-disabled workers.
@@ -73,6 +79,7 @@ AuthenticatedPrincipal instances created directly by callers are rejected; only 
 - [ ] Host-enforced IP/port egress allowlist, redirect/DNS-rebinding controls.
       Current supervisor denies all network egress.
 - [x] Deployment key-provider interfaces and vault-backed encrypted backup/restore/offline key-rotation helper.
+- [x] Podman supervisor accepts distinct vault-managed signing, output-encryption and SQLCipher metadata keys; production process mode fails closed without encrypted supervisor metadata.
 - [ ] Validate real key-vault ACLs, multi-database recovery and restore/rotation drills in the deployment environment.
 - [ ] Fault-injection tests against real supervisor crashes and orphan workers.
 
@@ -89,7 +96,9 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 ### 6. Validation and release
 - [x] CI runs Python 3.11/3.12/3.13, Ruff, Bandit, pip-audit and Gitleaks.
 - [x] Automated tests cover synthetic imports, mocked APIs, offline pipeline,
-      SQLCipher, encrypted evidence, engagement approvals and mocked Podman.
+      SQLCipher, encrypted evidence, encrypted job requests, engagement approvals,
+      browser CSRF/session flows, incremental audit integrity and mocked Podman.
+- [x] Incremental engagement/job audit-chain verification avoids a full history scan on every append while forcing a full recheck after external database changes.
 - [x] Latest branch-head CI passed on commit `4a07a1875a48f7b118ae701c55130b1ae54b4219`: 376 tests passed on Python 3.11, 3.12 and 3.13; Ruff, Bandit/security-static, dependency audit, secret scan and CodeQL passed.
 - [ ] Adapter contract/integration tests against pinned disposable tools.
 - [ ] Security tests for scope bypass, redirects, DNS rebinding, metadata access,
