@@ -133,7 +133,8 @@ def test_oidc_authorization_flow_uses_shared_transaction_store(tmp_path):
             code_exchange=lambda code, verifier, redirect: "signed-id-token",
             transaction_store=first_store,
         )
-        request = first.begin()
+        browser_binding = "b" * 43
+        request = first.begin(browser_binding=browser_binding)
         params = parse_qs(urlsplit(request.authorization_url).query)
         second = OIDCAuthorizationFlow(
             Authenticator(),
@@ -144,11 +145,20 @@ def test_oidc_authorization_flow_uses_shared_transaction_store(tmp_path):
             code_exchange=lambda code, verifier, redirect: "signed-id-token",
             transaction_store=second_store,
         )
-        assert second.complete(state=request.state, code="authorization-code") == (
-            "signed-id-token", params["nonce"][0],
-        )
         with pytest.raises(Exception, match="unknown, expired, or already consumed"):
-            first.complete(state=request.state, code="authorization-code")
+            second.complete(
+                state=request.state, code="authorization-code",
+                browser_binding="x" * 43,
+            )
+        assert second.complete(
+            state=request.state, code="authorization-code",
+            browser_binding=browser_binding,
+        ) == ("signed-id-token", params["nonce"][0])
+        with pytest.raises(Exception, match="unknown, expired, or already consumed"):
+            first.complete(
+                state=request.state, code="authorization-code",
+                browser_binding=browser_binding,
+            )
     finally:
         first_store.close()
         second_store.close()
