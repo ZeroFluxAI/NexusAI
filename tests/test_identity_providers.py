@@ -5,7 +5,8 @@ import pytest
 from nexusai.intelligence.identity_providers import (
     parse_entra_directory_audit_json,
     parse_entra_signin_csv,
-    parse_okta_system_log_jsonl,\n    parse_windows_security_event_xml,
+    parse_okta_system_log_jsonl,
+    parse_windows_security_event_xml,
 )
 
 
