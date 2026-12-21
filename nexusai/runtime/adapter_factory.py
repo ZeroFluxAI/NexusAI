@@ -199,6 +199,10 @@ def dispatch_authorized_job(
     adapter_registry: ExecutableAdapterRegistry = EXECUTABLE_ADAPTERS,
 ) -> DispatchOutcome:
     """Select only an admin-registered profile for the durable job capability."""
+    if not isinstance(dispatcher, WorkerDispatcher):
+        raise TypeError("dispatcher must be the trusted WorkerDispatcher.")
+    if not isinstance(coordinator, JobCoordinator):
+        raise TypeError("coordinator must be the trusted JobCoordinator.")
     if not isinstance(profiles, WorkerAdapterProfileRegistry):
         raise TypeError("profiles must be a WorkerAdapterProfileRegistry.")
     job = coordinator.get_job(job_id)
