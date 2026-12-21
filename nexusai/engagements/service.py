@@ -234,8 +234,24 @@ class EngagementAuthorizationService:
         )
 
     def get_job(self, principal: AuthenticatedPrincipal, job_id: str):
-        if not isinstance(principal, AuthenticatedPrincipal) or principal.authenticated is not True:
+        if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
-        job = self._jobs.get_job(job_id)
-        self._store.membership(job.engagement_id, principal.subject)
+        try:
+            job = self._jobs.get_job(job_id)
+            self._store.membership(job.engagement_id, principal.subject)
+        except (KeyError, EngagementAccessDenied):
+            # Do not disclose whether an inaccessible job identifier exists.
+            raise EngagementAccessDenied("Job is not available to this principal.") from None
         return job
+
+    def cancel_job(self, principal: AuthenticatedPrincipal, job_id: str):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        try:
+            job = self._jobs.get_job(job_id)
+            membership = self._store.membership(job.engagement_id, principal.subject)
+            if membership.role not in {"owner", "admin", "operator"}:
+                raise EngagementAccessDenied("Engagement role cannot cancel jobs.")
+            return self._jobs.cancel(job_id, actor=principal.subject)
+        except KeyError:
+            raise EngagementAccessDenied("Job is not available to this principal.") from None
