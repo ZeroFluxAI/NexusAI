@@ -24,7 +24,8 @@ Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEG
 - [x] Add initial default-deny policy evaluator with engagement-bound scope, role/capability allowlists, approvals, target checks, and hard budget ceilings (in-memory; not yet wired to dispatch).
 - [x] Add hash-chained in-memory audit ledger and require an audit recorder for allow decisions.
 - [ ] Integrate trusted authentication, durable policy/approval/audit storage, and concurrency-safe authorization leases.
-- [ ] Implement evidence storage and provenance services.
+- [x] Add evidence metadata catalog, immutable SHA-256/size verification, review gates, and protected blob-store interface (no concrete encrypted backend included).
+- [ ] Implement a concrete encrypted blob backend, retention/export controls, and end-to-end evidence provenance.
 - [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
 - [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
 - [x] Add SQLite-backed job metadata, transactional state transitions, idempotency, policy-decision binding, policy-version leases, cooperative cancellation, and a hash-chained job-event table.
