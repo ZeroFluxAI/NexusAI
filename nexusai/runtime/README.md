@@ -15,8 +15,8 @@ single job through a trusted, injected supervisor.
   executable, argv prefix, capability risk/version, allowed mounts and egress
   ports; a separate trusted egress validator is mandatory.
 - `dispatcher.py`: lifecycle coordination for prepare, attest, start, wait,
-  result validation, confirmed process-tree cleanup and durable terminal
-  job-state updates.
+  result validation, bounded output retrieval, encrypted evidence capture,
+  confirmed process-tree cleanup and durable terminal job-state updates.
 
 ## Critical deployment boundary
 
@@ -72,3 +72,15 @@ specification's destination IPs and ports correspond to the policy-approved
 target set; the dispatcher does not infer target authorization from tool
 arguments. No concrete registry configuration or supervisor implementation
 is enabled by default.
+
+## Evidence handoff
+
+A non-empty worker result must carry an opaque output reference and declared
+byte count. The supervisor's `read_output` method receives the authorized
+maximum; the dispatcher independently checks the returned byte length before
+passing bytes to the injected EvidenceService. Captured reports are registered
+as `SCANNER_REPORT` evidence with `NOT_REVIEWED` redaction state, bound to the
+same engagement and source job. The EvidenceService enforces its encrypted,
+access-controlled blob-backend requirement and audit callback. The dispatcher
+returns the EvidenceRef, not the raw output. Downstream finding ingestion must
+not treat unreviewed evidence as validated evidence.
