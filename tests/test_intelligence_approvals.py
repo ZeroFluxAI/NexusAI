@@ -81,7 +81,7 @@ def test_approval_rejects_self_approval_bad_timestamps_and_invalid_decision(tmp_
         with pytest.raises(ValueError, match="different people"):
             store.create_approval_request(
                 approval_id="self", event_id="self-event", finding_id="approval-finding",
-                requester="same", approver="same", reason="Self approve",
+                requester="Alice", approver=" alice ", reason="Self approve",
                 requested_at="2026-12-21T11:00:00Z",
             )
         store.create_approval_request(
