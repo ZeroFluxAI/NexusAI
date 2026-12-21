@@ -281,4 +281,7 @@ class SQLiteFindingStore:
                 (finding_id,),
             ).fetchall()
         events = tuple(self._decode_event(item) for item in events_rows)
-        return replay_finding_lifecycle(finding_id, events)
+        snapshot = replay_finding_lifecycle(finding_id, events)
+        if snapshot.status is not FindingStatus(row["status"]):
+            raise RuntimeError("Stored finding status does not match its lifecycle event history.")
+        return snapshot
