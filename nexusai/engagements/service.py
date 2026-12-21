@@ -173,7 +173,7 @@ class EngagementAuthorizationService:
 
     @staticmethod
     def _safe_approval_target(target: str) -> str:
-        if target.startswith(("https://", "http://")):
+        if target.lower().startswith(("https://", "http://")):
             try:
                 parsed = urlsplit(target)
                 if not parsed.hostname or parsed.username is not None or parsed.password is not None:
