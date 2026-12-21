@@ -164,3 +164,43 @@ def test_dashboard_rejects_non_decimal_content_length():
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+def test_dashboard_rejects_duplicate_security_headers_and_any_transfer_encoding():
+    import http.client
+    import json
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    body = b'{"tool_id":"subfinder","format":"projectdiscovery-jsonl","content":"{}"}'
+    try:
+        cases = (
+            (("Authorization", "Bearer test-token"), ("Authorization", "Bearer other"),
+             ("Content-Type", "application/json"), ("Content-Length", str(len(body))), 401,
+             "exactly_one_authorization_header_required"),
+            (("Authorization", "Bearer test-token"), ("Content-Type", "application/json"),
+             ("Content-Type", "text/plain"), ("Content-Length", str(len(body))), 400,
+             "exactly_one_content_type_required"),
+            (("Authorization", "Bearer test-token"), ("Content-Type", "application/json"),
+             ("Transfer-Encoding", ""), ("Transfer-Encoding", "chunked"),
+             ("Content-Length", str(len(body))), 400, "transfer_encoding_not_supported"),
+        )
+        for headers in cases:
+            expected_status, expected_error = headers[-2], headers[-1]
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.putrequest("POST", "/api/import")
+            for name, value in headers[:-2]:
+                connection.putheader(name, value)
+            connection.endheaders(body)
+            response = connection.getresponse()
+            assert response.status == expected_status
+            assert json.loads(response.read())["error"] == expected_error
+            connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
