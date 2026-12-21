@@ -1,0 +1,12 @@
+[submodule "integrations/ARTEX"]
+	path = integrations/ARTEX
+	url = https://github.com/ZeroFluxAI/ARTEX.git
+[submodule "integrations/pentest-ai"]
+	path = integrations/pentest-ai
+	url = https://github.com/ZeroFluxAI/pentest-ai.git
+[submodule "integrations/deep-eye"]
+	path = integrations/deep-eye
+	url = https://github.com/ZeroFluxAI/deep-eye.git
+[submodule "integrations/hexstrike-ai"]
+	path = integrations/hexstrike-ai
+	url = https://github.com/ZeroFluxAI/hexstrike-ai.git

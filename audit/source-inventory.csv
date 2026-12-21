@@ -1,0 +1,5 @@
+﻿project,upstream,zerofluxai_fork,branch,review_status,main_license
+ARTEX,https://github.com/BaaRai/ARTEX,https://github.com/ZeroFluxAI/ARTEX,main,source-cloned-and-license-inspected,AGPL-3.0
+pentest-ai,https://github.com/0xSteph/pentest-ai,https://github.com/ZeroFluxAI/pentest-ai,main,source-cloned-and-license-inspected,MIT
+deep-eye,https://github.com/zakirkun/deep-eye,https://github.com/ZeroFluxAI/deep-eye,main,source-cloned-and-license-inspected,MIT
+hexstrike-ai,https://github.com/0x4m4/hexstrike-ai,https://github.com/ZeroFluxAI/hexstrike-ai,master,source-cloned-and-license-inspected,MIT
