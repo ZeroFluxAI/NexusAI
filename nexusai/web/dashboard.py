@@ -204,8 +204,12 @@ def _handler(token: str | None):
             if content_type.split(";", 1)[0].strip().lower() != "application/json":
                 self._json(415, {"error": "application_json_required"})
                 return
+            raw_length = content_lengths[0]
+            if not raw_length or not raw_length.isascii() or not raw_length.isdecimal():
+                self._json(411, {"error": "content_length_must_be_decimal"})
+                return
             try:
-                length = int(content_lengths[0])
+                length = int(raw_length, 10)
             except (TypeError, ValueError):
                 self._json(411, {"error": "content_length_required"})
                 return
