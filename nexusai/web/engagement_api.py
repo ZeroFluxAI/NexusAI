@@ -311,6 +311,9 @@ def authenticated_api_handler(
                 payload = self._read_json() if parsed.path != "/auth/logout" else {}
                 parts = [part for part in parsed.path.split("/") if part]
                 if parsed.path == "/api/jobs":
+                    if not isinstance(capabilities, CapabilityRegistry):
+                        self._send(503, {"error": "capability_registry_unavailable"})
+                        return
                     if not authorization.request_storage_ready:
                         self._send(503, {"error": "encrypted_request_storage_unavailable"})
                         return
@@ -334,6 +337,9 @@ def authenticated_api_handler(
                     })
                     return
                 if parsed.path == "/api/approvals":
+                    if not isinstance(capabilities, CapabilityRegistry):
+                        self._send(503, {"error": "capability_registry_unavailable"})
+                        return
                     request = self._policy_request(
                         payload, principal,
                         extra_fields={"designated_approver", "reason", "ttl_seconds"},
