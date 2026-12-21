@@ -36,6 +36,7 @@ class EncryptedFileBlobStore:
     ) -> None:
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            from cryptography.exceptions import InvalidTag
         except ImportError as exc:
             raise RuntimeError(
                 "EncryptedFileBlobStore requires the 'secure-storage' extra."
@@ -54,6 +55,7 @@ class EncryptedFileBlobStore:
             os.chmod(directory, 0o700)
         self._root = directory.resolve()
         self._cipher = AESGCM(key)
+        self._invalid_tag = InvalidTag
         self._max_bytes = max_bytes
 
     @staticmethod
@@ -118,13 +120,10 @@ class EncryptedFileBlobStore:
             raise ValueError("Evidence blob could not be opened safely.") from exc
         try:
             if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                os.close(descriptor)
                 raise ValueError("Evidence blob must be a regular file.")
             with os.fdopen(descriptor, "rb") as stream:
                 payload = stream.read(self._max_bytes + 1024)
-        except Exception:
-            # fdopen owns the descriptor once constructed; os.close is only
-            # needed if fdopen itself failed before taking ownership.
-            raise
         if len(payload) > self._max_bytes + 1024:
             raise ValueError("Encrypted evidence blob exceeds its configured size limit.")
         if len(payload) < _HEADER.size + _NONCE_BYTES + 16:
@@ -145,7 +144,7 @@ class EncryptedFileBlobStore:
         nonce = payload[header_end - _NONCE_BYTES:header_end]
         try:
             plaintext = self._cipher.decrypt(nonce, payload[header_end:], header)
-        except Exception as exc:
+        except self._invalid_tag as exc:
             raise ValueError("Evidence authentication failed; key or ciphertext is invalid.") from exc
         if len(plaintext) > self._max_bytes:
             raise ValueError("Decrypted evidence exceeds its configured size limit.")
