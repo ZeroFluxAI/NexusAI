@@ -138,6 +138,8 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert stored_request["parameters"] == {}
         coordinator.start(job_id, actor="operator-1")
         assert coordinator.load_request_payload(job_id)["targets"] == ["8.8.8.8"]
+        dispatch_authorization = coordinator.dispatch_authorization(job_id)
+        assert dispatch_authorization.request_ref == durable_job.request_ref
 
         connection.request(
             "GET", f"/api/engagements/{engagement_id}/jobs",
