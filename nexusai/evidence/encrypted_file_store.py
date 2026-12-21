@@ -58,6 +58,16 @@ class EncryptedFileBlobStore:
         self._invalid_tag = InvalidTag
         self._max_bytes = max_bytes
 
+    def _fsync_directory(self) -> None:
+        if os.name != "posix":
+            return
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        descriptor = os.open(self._root, flags)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
     @staticmethod
     def _blob_path(storage_ref: str) -> str:
         if not isinstance(storage_ref, str) or len(storage_ref) != 32:
@@ -101,6 +111,7 @@ class EncryptedFileBlobStore:
             os.replace(temporary, destination)
             if os.name == "posix":
                 os.chmod(destination, 0o600)
+            self._fsync_directory()
             return storage_ref
         finally:
             temporary.unlink(missing_ok=True)
@@ -157,3 +168,4 @@ class EncryptedFileBlobStore:
             path.unlink()
         except FileNotFoundError as exc:
             raise KeyError(storage_ref) from exc
+        self._fsync_directory()
