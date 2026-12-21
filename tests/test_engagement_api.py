@@ -37,7 +37,7 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
     store.create(
         engagement_id=engagement_id, name="API integration test", owner="operator-1",
         status="active",
-        scope=(ScopeRule(engagement_id, "allow-test", "allow", "8.8.8.8", ("inventory",)),),
+        scope=(ScopeRule(engagement_id, "allow-test", "allow", "8.8.8.8", ("inventory", "scan")),),
     )
     capabilities = CapabilityRegistry()
     capabilities.register(CapabilityDescriptor(
@@ -47,9 +47,19 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         input_schema_id="inventory.input", output_schema_id="inventory.output",
         enabled=True,
     ))
+    capabilities.register(CapabilityDescriptor(
+        capability_id="network.scan", adapter_id="nmap",
+        adapter_version="1.0.0", name="Network scan", version="1",
+        risk_level=RiskLevel.HIGH, side_effects=("network",),
+        input_schema_id="nmap.input", output_schema_id="nmap.output",
+        enabled=True,
+    ))
+    store.add_member(engagement_id, "reviewer-1", "reviewer", actor="operator-1")
     role_caps = {
-        "owner": ("asset.inventory",), "admin": ("asset.inventory",),
-        "operator": ("asset.inventory",), "reviewer": (), "viewer": (),
+        "owner": ("asset.inventory", "network.scan"),
+        "admin": ("asset.inventory", "network.scan"),
+        "operator": ("asset.inventory", "network.scan"),
+        "reviewer": (), "viewer": (),
     }
     policy = PolicyEngine(
         audit_recorder=store.record_policy_event,
@@ -80,6 +90,15 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
     credentials = sessions_store.create_session(principal)
     session_cookie, csrf_cookie = sessions.issue_cookie_headers(credentials)
     cookie = session_cookie.split(";", 1)[0] + "; " + csrf_cookie.split(";", 1)[0]
+    reviewer_principal = _principal_from_verified_identity(
+        subject="reviewer-1", issuer=issuer, authentication_context="oidc:mfa",
+    )
+    reviewer_credentials = sessions_store.create_session(reviewer_principal)
+    reviewer_session_cookie, reviewer_csrf_cookie = sessions.issue_cookie_headers(reviewer_credentials)
+    reviewer_cookie = (
+        reviewer_session_cookie.split(";", 1)[0] + "; "
+        + reviewer_csrf_cookie.split(";", 1)[0]
+    )
 
     handler = authenticated_api_handler(
         authorization_flow=flow, session_store=sessions_store, sessions=sessions,
@@ -141,6 +160,100 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert coordinator.load_request_payload(job_id)["targets"] == ["8.8.8.8"]
         dispatch_authorization = coordinator.dispatch_authorization(job_id)
         assert dispatch_authorization.request_ref == durable_job.request_ref
+
+
+        high_risk_payload = {
+            "engagement_id": engagement_id,
+            "capability_id": "network.scan",
+            "targets": ["8.8.8.8"],
+            "operations": ["scan"],
+            "parameters": {"ports": "443"},
+            "budget": {
+                "timeout_seconds": 30, "max_operations": 10,
+                "max_output_bytes": 4096, "max_concurrency": 1,
+            },
+            "designated_approver": "reviewer-1",
+            "reason": "Approve scoped HTTPS service discovery",
+        }
+        approval_body = json.dumps(high_risk_payload)
+        connection.request(
+            "POST", "/api/approvals", body=approval_body,
+            headers={
+                "Host": "nexus.example", "Cookie": cookie,
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": credentials.csrf_token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(approval_body.encode())),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 201
+        approval = json.loads(response.read())
+        approval_id = approval["approval_id"]
+
+        connection.request(
+            "GET", "/api/approvals",
+            headers={"Host": "nexus.example", "Cookie": reviewer_cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert any(item["approval_id"] == approval_id for item in json.loads(response.read()))
+
+        decision_body = json.dumps({"approve": True, "reason": "Scope and owner verified"})
+        connection.request(
+            "POST", f"/api/approvals/{approval_id}/decision", body=decision_body,
+            headers={
+                "Host": "nexus.example", "Cookie": reviewer_cookie,
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": reviewer_credentials.csrf_token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(decision_body.encode())),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["status"] == "approved"
+
+        high_risk_payload.pop("designated_approver")
+        high_risk_payload.pop("reason")
+        high_risk_payload["approval_id"] = approval_id
+        high_risk_body = json.dumps(high_risk_payload)
+        connection.request(
+            "POST", "/api/jobs", body=high_risk_body,
+            headers={
+                "Host": "nexus.example", "Cookie": cookie,
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": credentials.csrf_token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(high_risk_body.encode())),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 202
+        high_risk_job = json.loads(response.read())["job"]
+        assert high_risk_job["capability_id"] == "network.scan"
+
+        remove_member_body = json.dumps({"subject": "reviewer-1"})
+        connection.request(
+            "POST", f"/api/engagements/{engagement_id}/members/remove",
+            body=remove_member_body,
+            headers={
+                "Host": "nexus.example", "Cookie": cookie,
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": credentials.csrf_token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(remove_member_body.encode())),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 204
+        connection.request(
+            "GET", "/api/approvals",
+            headers={"Host": "nexus.example", "Cookie": reviewer_cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read()) == []
 
         connection.request(
             "GET", f"/api/engagements/{engagement_id}/jobs",
