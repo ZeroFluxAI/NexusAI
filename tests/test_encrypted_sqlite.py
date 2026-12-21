@@ -1,0 +1,97 @@
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from nexusai.core.encrypted_sqlite import (
+    CallbackKeyProvider,
+    EncryptedDatabaseError,
+    backup_encrypted_database,
+    connect_database,
+    encrypt_plaintext_sqlite_database,
+    restore_encrypted_database,
+    rotate_encrypted_database_key,
+)
+
+
+def test_sqlcipher_database_is_encrypted_and_rejects_wrong_key(tmp_path):
+    path = tmp_path / "private.sqlite"
+    key = b"A" * 32
+    connection = connect_database(path, encryption_key=key)
+    connection.execute("CREATE TABLE secrets(value TEXT NOT NULL)")
+    connection.execute("INSERT INTO secrets VALUES(?)", ("sensitive-content-should-not-leak",))
+    connection.close()
+
+    raw = path.read_bytes()
+    assert not raw.startswith(b"SQLite format 3")
+    assert b"sensitive-content-should-not-leak" not in raw
+    reopened = connect_database(path, encryption_key=key)
+    assert reopened.execute("SELECT value FROM secrets").fetchone()[0] == "sensitive-content-should-not-leak"
+    reopened.close()
+    with pytest.raises(EncryptedDatabaseError):
+        connect_database(path, encryption_key=b"B" * 32)
+
+
+def test_encrypted_backup_restore_and_key_rotation(tmp_path):
+    source = tmp_path / "source.db"
+    backup = tmp_path / "backup.db"
+    restored = tmp_path / "restored.db"
+    old_key, new_key = b"C" * 32, b"D" * 32
+    db = connect_database(source, encryption_key=old_key)
+    db.execute("CREATE TABLE records(id INTEGER PRIMARY KEY, value TEXT)")
+    db.execute("INSERT INTO records(value) VALUES('private')")
+    db.close()
+
+    backup_encrypted_database(source, backup, source_key=old_key)
+    assert not backup.read_bytes().startswith(b"SQLite format 3")
+    restore_encrypted_database(backup, restored, backup_key=old_key, destination_key=new_key)
+    restored_db = connect_database(restored, encryption_key=new_key)
+    assert restored_db.execute("SELECT value FROM records").fetchone()[0] == "private"
+    restored_db.close()
+
+    rotate_encrypted_database_key(
+        source, old_key=old_key, new_key=new_key,
+        encrypted_backup_path=tmp_path / "pre-rotation.db",
+    )
+    rotated = connect_database(source, encryption_key=new_key)
+    assert rotated.execute("SELECT value FROM records").fetchone()[0] == "private"
+    rotated.close()
+    with pytest.raises(EncryptedDatabaseError):
+        connect_database(source, encryption_key=old_key)
+
+
+def test_plaintext_migration_keeps_source_and_creates_encrypted_copy(tmp_path):
+    source = tmp_path / "legacy.sqlite"
+    target = tmp_path / "encrypted.sqlite"
+    plain = sqlite3.connect(source)
+    plain.execute("CREATE TABLE legacy(value TEXT)")
+    plain.execute("INSERT INTO legacy VALUES('legacy-sensitive-value')")
+    plain.commit()
+    plain.close()
+
+    encrypt_plaintext_sqlite_database(source, target, encryption_key=b"E" * 32)
+    assert source.read_bytes().startswith(b"SQLite format 3")
+    assert target.read_bytes()[:16] != b"SQLite format 3\\x00"
+    assert b"legacy-sensitive-value" not in target.read_bytes()
+    encrypted = connect_database(target, encryption_key=b"E" * 32)
+    assert encrypted.execute("SELECT value FROM legacy").fetchone()[0] == "legacy-sensitive-value"
+    encrypted.close()
+
+
+def test_callback_key_provider_validates_key_and_key_id():
+    provider = CallbackKeyProvider(lambda key_id: b"F" * 32 if key_id == "metadata-v1" else b"short")
+    assert provider.get_key("metadata-v1") == b"F" * 32
+    with pytest.raises(EncryptedDatabaseError):
+        provider.get_key("metadata-v2")
+    with pytest.raises(ValueError):
+        provider.get_key("")
+
+
+def test_persistent_metadata_encryption_can_be_required(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUSAI_REQUIRE_ENCRYPTED_DB", "1")
+    with pytest.raises(EncryptedDatabaseError, match="mandatory"):
+        connect_database(tmp_path / "unencrypted.db")
+    # In-memory databases are intentionally permitted for ephemeral tests.
+    memory = connect_database(":memory:")
+    memory.execute("SELECT 1")
+    memory.close()
