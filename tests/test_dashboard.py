@@ -101,6 +101,7 @@ def test_dashboard_rejects_requests_when_concurrency_limit_is_reached():
 
 def test_dashboard_rejects_ambiguous_framing_and_non_json_content_type():
     import http.client
+    import json
     import threading
 
     from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
