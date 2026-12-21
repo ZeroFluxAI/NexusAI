@@ -520,7 +520,7 @@ class PodmanWorkerSupervisor:
         error_code = None
         stream = process.stdout
         selector = selectors.DefaultSelector()
-        if stream is not None and process.poll() is None:
+        if stream is not None:
             try:
                 selector.register(stream, selectors.EVENT_READ)
             except (OSError, ValueError):
@@ -557,27 +557,45 @@ class PodmanWorkerSupervisor:
                 if not self.kill(worker_handle, reason=error_code):
                     raise WorkerTerminationUnconfirmed("Worker termination could not be confirmed.")
             else:
-                # Drain remaining pipe bytes after process exit.
-                if stream is not None:
-                    while True:
-                        chunk = stream.read(65536)
-                        if not chunk:
+                # Drain only with a bounded wait. A scanner can leave a child
+                # holding the inherited pipe open after its main process exits.
+                if selector.get_map():
+                    drain_deadline = time.monotonic() + 1.0
+                    while selector.get_map() and time.monotonic() < drain_deadline:
+                        for key, _ in selector.select(timeout=0.1):
+                            chunk = key.fileobj.read1(65536)
+                            if not chunk:
+                                selector.unregister(key.fileobj)
+                                continue
+                            output.extend(chunk)
+                            if len(output) > spec.limits.output_bytes:
+                                status, error_code = "partial", "output_limit_exceeded"
+                                break
+                        if error_code:
                             break
-                        output.extend(chunk)
-                        if len(output) > spec.limits.output_bytes:
-                            status, error_code = "partial", "output_limit_exceeded"
-                            break
-                exit_code = process.wait(timeout=2)
-                status = "succeeded" if exit_code == 0 and error_code is None else ("partial" if error_code else "failed")
-                try:
-                    output.extend(self._collect_output_files(worker_handle, spec))
+                    if selector.get_map() and error_code is None:
+                        status, error_code = "partial", "output_drain_timeout"
+                elif isinstance(stream, io.BytesIO):
+                    output.extend(stream.read(spec.limits.output_bytes + 1 - len(output)))
                     if len(output) > spec.limits.output_bytes:
                         status, error_code = "partial", "output_limit_exceeded"
-                except PodmanSupervisorError:
-                    if exit_code == 0:
-                        status, error_code = "partial", "output_collection_failed"
-                if not self.terminate(worker_handle, reason="execution_complete"):
-                    raise WorkerTerminationUnconfirmed("Container cleanup could not be confirmed.")
+                elif stream is not None:
+                    status, error_code = "partial", "output_drain_unavailable"
+                if error_code:
+                    if not self.kill(worker_handle, reason=error_code):
+                        raise WorkerTerminationUnconfirmed("Worker termination could not be confirmed.")
+                else:
+                    exit_code = process.wait(timeout=2)
+                    status = "succeeded" if exit_code == 0 else "failed"
+                    try:
+                        output.extend(self._collect_output_files(worker_handle, spec))
+                        if len(output) > spec.limits.output_bytes:
+                            status, error_code = "partial", "output_limit_exceeded"
+                    except PodmanSupervisorError:
+                        if exit_code == 0:
+                            status, error_code = "partial", "output_collection_failed"
+                    if not self.terminate(worker_handle, reason="execution_complete"):
+                        raise WorkerTerminationUnconfirmed("Container cleanup could not be confirmed.")
             exit_code = process.poll()
             output_ref = self._outputs.put(bytes(output[:spec.limits.output_bytes]), media_type="application/octet-stream") if output else None
             finished = self._now()
