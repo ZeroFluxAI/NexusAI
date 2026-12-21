@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from nexusai.engagements.oidc import OIDCAuthenticator
+from nexusai.engagements.oidc_transactions import OIDCTransaction, OIDCTransactionStore
 
 
 class OIDCFlowError(ValueError):
@@ -62,6 +63,7 @@ class OIDCAuthorizationFlow:
         transaction_ttl_seconds: int = 300,
         max_pending_transactions: int = 1024,
         clock: Callable[[], float] = time.time,
+        transaction_store: OIDCTransactionStore | None = None,
     ) -> None:
         if not callable(getattr(authenticator, "authenticate", None)):
             raise TypeError("authenticator must provide an authenticate method.")
@@ -95,6 +97,11 @@ class OIDCAuthorizationFlow:
         self._code_exchange = code_exchange
         self._ttl = transaction_ttl_seconds
         self._max_pending = max_pending_transactions
+        if transaction_store is not None and not callable(getattr(transaction_store, "put", None)):
+            raise TypeError("transaction_store must provide put and consume methods.")
+        if transaction_store is not None and not callable(getattr(transaction_store, "consume", None)):
+            raise TypeError("transaction_store must provide put and consume methods.")
+        self._transaction_store = transaction_store
         self._clock = clock
         self._lock = threading.RLock()
         self._pending: dict[bytes, _PendingTransaction] = {}
@@ -133,19 +140,26 @@ class OIDCAuthorizationFlow:
         expires_at = now + self._ttl
         key = hashlib.sha256(state.encode("ascii")).digest()
 
-        with self._lock:
-            self._prune_locked(now)
-            if len(self._pending) >= self._max_pending:
-                raise OIDCFlowError("Too many pending OIDC authorization transactions.")
-            if key in self._pending:
-                raise OIDCFlowError("Could not allocate a unique OIDC transaction.")
-            self._pending[key] = _PendingTransaction(
-                state=state,
-                nonce=nonce,
-                code_verifier=verifier,
-                redirect_uri=self._redirect_uri,
-                expires_at=expires_at,
-            )
+        transaction = OIDCTransaction(
+            state=state, nonce=nonce, code_verifier=verifier,
+            redirect_uri=self._redirect_uri, expires_at=expires_at,
+        )
+        if self._transaction_store is not None:
+            try:
+                self._transaction_store.put(transaction)
+            except Exception:
+                raise OIDCFlowError("OIDC authorization could not be started.") from None
+        else:
+            with self._lock:
+                self._prune_locked(now)
+                if len(self._pending) >= self._max_pending:
+                    raise OIDCFlowError("Too many pending OIDC authorization transactions.")
+                if key in self._pending:
+                    raise OIDCFlowError("Could not allocate a unique OIDC transaction.")
+                self._pending[key] = _PendingTransaction(
+                    state=state, nonce=nonce, code_verifier=verifier,
+                    redirect_uri=self._redirect_uri, expires_at=expires_at,
+                )
 
         parsed = urlsplit(self._authorization_endpoint)
         parameters = urlencode({
@@ -182,12 +196,20 @@ class OIDCAuthorizationFlow:
 
         key = hashlib.sha256(state.encode("utf-8")).digest()
         now = self._clock()
-        with self._lock:
-            self._prune_locked(now)
-            transaction = self._pending.get(key)
-            if transaction is None or not hmac.compare_digest(transaction.state, state):
+        if self._transaction_store is not None:
+            try:
+                transaction = self._transaction_store.consume(state)
+            except Exception:
+                raise OIDCFlowError("OIDC authorization could not be completed.") from None
+            if transaction is None:
                 raise OIDCFlowError("OIDC state is unknown, expired, or already consumed.")
-            del self._pending[key]
+        else:
+            with self._lock:
+                self._prune_locked(now)
+                transaction = self._pending.get(key)
+                if transaction is None or not hmac.compare_digest(transaction.state, state):
+                    raise OIDCFlowError("OIDC state is unknown, expired, or already consumed.")
+                del self._pending[key]
 
         try:
             id_token = self._code_exchange(
