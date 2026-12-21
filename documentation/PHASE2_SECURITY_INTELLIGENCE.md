@@ -31,6 +31,18 @@ come from explicit assessment context; the scorer does not discover exposure,
 asset criticality, or exploitability. Missing/unknown confidence reduces the
 score rather than increasing it.
 
+### Evidence quality scoring
+
+- Add a separate deterministic 0–100 evidence-quality rubric for source identity,
+  collection timestamp, integrity digest, raw artifact reference, asset identity,
+  reproduction steps, independent verification, and distinct-source count.
+- Evidence quantity alone earns no points; repeated evidence from one source
+  does not earn the independent-source bonus.
+- Every score includes factor-level explanations and the methodology version
+  `nexusai-evidence-quality-v1`.
+- This score is separate from severity, exploitability, and the existing
+  prioritization score. It does not validate evidence or infer missing facts.
+
 ### Typed domain ingestion contracts
 - Define bounded, immutable signal records for network, cloud, Kubernetes, and identity domains.
 - Require source identity and evidence references for every normalized signal.
