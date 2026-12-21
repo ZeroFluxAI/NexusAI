@@ -1,0 +1,485 @@
+"""Persistent engagement, membership, scope and two-person approval store.
+
+Only authorization metadata is stored here. Authentication credentials,
+access tokens, raw scan input and scanner output are deliberately excluded.
+All writes append a tamper-evident event to the engagement audit chain.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from threading import RLock
+
+from nexusai.core.digests import sha256_digest
+from nexusai.core.models import ScopeRule
+from nexusai.core.sqlite_security import prepare_private_sqlite_path
+
+
+ROLES = frozenset({"owner", "admin", "operator", "reviewer", "viewer"})
+_ADMIN_ROLES = frozenset({"owner", "admin"})
+_REVIEW_ROLES = frozenset({"owner", "admin", "reviewer"})
+
+
+class EngagementAccessDenied(PermissionError):
+    """Raised when an actor lacks engagement membership or required role."""
+
+
+class EngagementNotFound(KeyError):
+    """Raised when an engagement or approval does not exist."""
+
+
+class EngagementConflict(ValueError):
+    """Raised for conflicting engagement, membership or approval state."""
+
+
+@dataclass(frozen=True, slots=True)
+class EngagementRecord:
+    engagement_id: str
+    name: str
+    owner: str
+    status: str
+    policy_profile: str
+    approval_policy: str
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class Membership:
+    engagement_id: str
+    subject: str
+    role: str
+    added_by: str
+    added_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalRequest:
+    approval_id: str
+    engagement_id: str
+    request_digest: str
+    requester: str
+    designated_approver: str
+    status: str
+    reason: str
+    created_at: str
+    expires_at: str
+    decided_at: str | None
+    decision_reason: str
+
+
+class EngagementStore:
+    """SQLite store with owner/admin RBAC, exact scope rules and approval ledger."""
+
+    def __init__(self, database_path: str | Path) -> None:
+        path = str(database_path)
+        if not path:
+            raise ValueError("database_path must not be empty.")
+        if path != ":memory:":
+            expanded = Path(path).expanduser()
+            expanded.parent.mkdir(parents=True, exist_ok=True)
+            path = prepare_private_sqlite_path(expanded)
+        self._path = path
+        self._db = sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        self._lock = RLock()
+        with self._lock:
+            self._db.execute("PRAGMA foreign_keys=ON")
+            self._db.execute("PRAGMA trusted_schema=OFF")
+            self._db.execute("PRAGMA busy_timeout=5000")
+            self._db.execute("PRAGMA synchronous=FULL")
+            if path != ":memory:":
+                self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.executescript("""
+                CREATE TABLE IF NOT EXISTS engagements (
+                    engagement_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 160),
+                    owner TEXT NOT NULL CHECK(length(owner) BETWEEN 1 AND 128),
+                    status TEXT NOT NULL CHECK(status IN ('draft','active','paused','closed')),
+                    policy_profile TEXT NOT NULL,
+                    approval_policy TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS memberships (
+                    engagement_id TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK(role IN ('owner','admin','operator','reviewer','viewer')),
+                    added_by TEXT NOT NULL,
+                    added_at TEXT NOT NULL,
+                    PRIMARY KEY(engagement_id,subject),
+                    FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
+                );
+                CREATE TABLE IF NOT EXISTS scope_rules (
+                    engagement_id TEXT NOT NULL,
+                    rule_id TEXT NOT NULL,
+                    effect TEXT NOT NULL CHECK(effect IN ('allow','deny')),
+                    target_pattern TEXT NOT NULL,
+                    operations_json TEXT NOT NULL,
+                    PRIMARY KEY(engagement_id,rule_id),
+                    FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
+                );
+                CREATE TABLE IF NOT EXISTS approvals (
+                    approval_id TEXT PRIMARY KEY,
+                    engagement_id TEXT NOT NULL,
+                    request_digest TEXT NOT NULL CHECK(length(request_digest)=64),
+                    requester TEXT NOT NULL,
+                    designated_approver TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','consumed','expired','cancelled')),
+                    reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    decided_at TEXT,
+                    decision_reason TEXT NOT NULL DEFAULT '',
+                    FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
+                );
+                CREATE TABLE IF NOT EXISTS engagement_events (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT NOT NULL UNIQUE,
+                    engagement_id TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    payload_digest TEXT NOT NULL CHECK(length(payload_digest)=64),
+                    occurred_at TEXT NOT NULL,
+                    previous_digest TEXT,
+                    event_digest TEXT NOT NULL CHECK(length(event_digest)=64),
+                    FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
+                );
+                PRAGMA user_version=1;
+            """)
+
+    @staticmethod
+    def _uuid(value: str, field: str) -> str:
+        try:
+            parsed = str(uuid.UUID(value))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError(f"{field} must be a UUID.") from exc
+        if parsed != value:
+            raise ValueError(f"{field} must use canonical UUID formatting.")
+        return parsed
+
+    @staticmethod
+    def _subject(value: str) -> str:
+        if not isinstance(value, str) or not value.strip() or len(value) > 128 or any(ord(c) < 33 for c in value):
+            raise ValueError("Actor subject must be a bounded, trimmed identifier.")
+        return value
+
+    @staticmethod
+    def _digest(value: str) -> str:
+        if not isinstance(value, str) or len(value) != 64:
+            raise ValueError("request_digest must be a SHA-256 hex digest.")
+        try:
+            int(value, 16)
+        except ValueError as exc:
+            raise ValueError("request_digest must be hexadecimal.") from exc
+        return value
+
+    def _event(self, engagement_id: str, actor: str, event_type: str, payload: object) -> None:
+        if not self.verify_audit_chain():
+            raise EngagementConflict("Engagement audit chain is invalid; refusing writes.")
+        now = datetime.now(timezone.utc).isoformat()
+        digest = sha256_digest(payload)
+        previous_row = self._db.execute(
+            "SELECT event_digest FROM engagement_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous = previous_row["event_digest"] if previous_row else None
+        fields = {
+            "event_id": str(uuid.uuid4()), "engagement_id": engagement_id,
+            "actor": actor, "event_type": event_type, "payload_digest": digest,
+            "occurred_at": now, "previous_digest": previous,
+        }
+        event_digest = sha256_digest(fields)
+        self._db.execute(
+            """INSERT INTO engagement_events(
+                event_id,engagement_id,actor,event_type,payload_digest,occurred_at,
+                previous_digest,event_digest
+            ) VALUES(?,?,?,?,?,?,?,?)""",
+            (fields["event_id"], engagement_id, actor, event_type, digest, now, previous, event_digest),
+        )
+
+    def verify_audit_chain(self) -> bool:
+        previous = None
+        for row in self._db.execute("SELECT * FROM engagement_events ORDER BY sequence"):
+            fields = {
+                "event_id": row["event_id"], "engagement_id": row["engagement_id"],
+                "actor": row["actor"], "event_type": row["event_type"],
+                "payload_digest": row["payload_digest"], "occurred_at": row["occurred_at"],
+                "previous_digest": previous,
+            }
+            if row["previous_digest"] != previous or sha256_digest(fields) != row["event_digest"]:
+                return False
+            previous = row["event_digest"]
+        return True
+
+    def _member(self, engagement_id: str, subject: str) -> Membership:
+        row = self._db.execute(
+            "SELECT * FROM memberships WHERE engagement_id=? AND subject=?",
+            (engagement_id, subject),
+        ).fetchone()
+        if row is None:
+            raise EngagementAccessDenied("Actor is not a member of this engagement.")
+        return Membership(row["engagement_id"], row["subject"], row["role"], row["added_by"], row["added_at"])
+
+    def create(
+        self, *, name: str, owner: str, scope: tuple[ScopeRule, ...],
+        policy_profile: str = "default", approval_policy: str = "two_person",
+        status: str = "draft", engagement_id: str | None = None,
+    ) -> EngagementRecord:
+        owner = self._subject(owner)
+        if not isinstance(name, str) or not name.strip() or len(name) > 160:
+            raise ValueError("Engagement name must be 1..160 characters.")
+        if status not in {"draft", "active"}:
+            raise ValueError("New engagements may only be draft or active.")
+        if not isinstance(policy_profile, str) or not policy_profile.strip() or len(policy_profile) > 128:
+            raise ValueError("policy_profile is required and bounded.")
+        if approval_policy != "two_person":
+            raise ValueError("Only the two_person approval policy is supported.")
+        if not isinstance(scope, tuple) or not scope or len(scope) > 10_000:
+            raise ValueError("scope must be a non-empty tuple of at most 10000 ScopeRule values.")
+        engagement_id = engagement_id or str(uuid.uuid4())
+        self._uuid(engagement_id, "engagement_id")
+        if any(not isinstance(rule, ScopeRule) or rule.engagement_id != engagement_id for rule in scope):
+            raise ValueError("Every scope rule must belong to this engagement.")
+        if len({rule.rule_id for rule in scope}) != len(scope):
+            raise ValueError("Scope rule IDs must be unique.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    "INSERT INTO engagements VALUES(?,?,?,?,?,?,?,?)",
+                    (engagement_id, name.strip(), owner, status, policy_profile, approval_policy, now, now),
+                )
+                self._db.execute(
+                    "INSERT INTO memberships VALUES(?,?,?,?,?)",
+                    (engagement_id, owner, "owner", owner, now),
+                )
+                for rule in scope:
+                    self._db.execute(
+                        "INSERT INTO scope_rules VALUES(?,?,?,?,?)",
+                        (engagement_id, rule.rule_id, rule.effect, rule.target_pattern,
+                         json.dumps(list(rule.operations), separators=(",", ":"))),
+                    )
+                self._event(engagement_id, owner, "engagement.created", {
+                    "name": name.strip(), "status": status,
+                    "scope_rule_ids": sorted(rule.rule_id for rule in scope),
+                })
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+        return self.get(engagement_id)
+
+    def get(self, engagement_id: str) -> EngagementRecord:
+        self._uuid(engagement_id, "engagement_id")
+        row = self._db.execute("SELECT * FROM engagements WHERE engagement_id=?", (engagement_id,)).fetchone()
+        if row is None:
+            raise EngagementNotFound(engagement_id)
+        return EngagementRecord(*(row[key] for key in (
+            "engagement_id","name","owner","status","policy_profile","approval_policy","created_at","updated_at"
+        )))
+
+    def membership(self, engagement_id: str, subject: str) -> Membership:
+        self._uuid(engagement_id, "engagement_id")
+        return self._member(engagement_id, self._subject(subject))
+
+    def add_member(self, engagement_id: str, subject: str, role: str, *, actor: str) -> Membership:
+        self._uuid(engagement_id, "engagement_id")
+        actor, subject = self._subject(actor), self._subject(subject)
+        if role not in ROLES - {"owner"}:
+            raise ValueError("Only admin, operator, reviewer or viewer roles may be assigned.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                if self._member(engagement_id, actor).role not in _ADMIN_ROLES:
+                    raise EngagementAccessDenied("Only engagement owners and admins may manage members.")
+                self._db.execute(
+                    "INSERT INTO memberships VALUES(?,?,?,?,?)",
+                    (engagement_id, subject, role, actor, now),
+                )
+                self._event(engagement_id, actor, "membership.added", {
+                    "subject": subject, "role": role,
+                })
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+        return self.membership(engagement_id, subject)
+
+    def set_status(self, engagement_id: str, status: str, *, actor: str) -> EngagementRecord:
+        if status not in {"draft", "active", "paused", "closed"}:
+            raise ValueError("Unsupported engagement status.")
+        actor = self._subject(actor)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                if self._member(engagement_id, actor).role not in _ADMIN_ROLES:
+                    raise EngagementAccessDenied("Only engagement owners and admins may change status.")
+                self._db.execute(
+                    "UPDATE engagements SET status=?,updated_at=? WHERE engagement_id=?",
+                    (status, datetime.now(timezone.utc).isoformat(), engagement_id),
+                )
+                self._event(engagement_id, actor, "engagement.status_changed", {"status": status})
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+        return self.get(engagement_id)
+
+    def scope_rules(self, engagement_id: str, *, actor: str) -> tuple[ScopeRule, ...]:
+        self._member(engagement_id, self._subject(actor))
+        rows = self._db.execute(
+            "SELECT * FROM scope_rules WHERE engagement_id=? ORDER BY rule_id", (engagement_id,)
+        ).fetchall()
+        return tuple(ScopeRule(
+            engagement_id=row["engagement_id"], rule_id=row["rule_id"],
+            effect=row["effect"], target_pattern=row["target_pattern"],
+            operations=tuple(json.loads(row["operations_json"])),
+        ) for row in rows)
+
+    def request_approval(
+        self, engagement_id: str, request_digest: str, *,
+        requester: str, designated_approver: str, reason: str,
+        ttl_seconds: int = 900,
+    ) -> ApprovalRequest:
+        self._uuid(engagement_id, "engagement_id")
+        request_digest = self._digest(request_digest)
+        requester = self._subject(requester)
+        designated_approver = self._subject(designated_approver)
+        if requester == designated_approver:
+            raise EngagementAccessDenied("Requester cannot approve their own request.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            raise ValueError("Approval reason must be 1..1000 characters.")
+        if type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 86_400:
+            raise ValueError("Approval TTL must be between 60 and 86400 seconds.")
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(seconds=ttl_seconds)
+        approval_id = str(uuid.uuid4())
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                if self._member(engagement_id, requester).role not in {"owner", "admin", "operator"}:
+                    raise EngagementAccessDenied("Only an operator or administrator may request approval.")
+                if self._member(engagement_id, designated_approver).role not in _REVIEW_ROLES:
+                    raise EngagementAccessDenied("Designated approver must be a reviewer or administrator.")
+                self._db.execute(
+                    "INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    (approval_id, engagement_id, request_digest, requester, designated_approver,
+                     "pending", reason.strip(), now.isoformat(), expires.isoformat(), None, ""),
+                )
+                self._event(engagement_id, requester, "approval.requested", {
+                    "approval_id": approval_id, "request_digest": request_digest,
+                    "designated_approver": designated_approver,
+                })
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+        return self.get_approval(approval_id)
+
+    def decide_approval(
+        self, approval_id: str, *, approver: str, approve: bool, reason: str = "",
+    ) -> ApprovalRequest:
+        self._uuid(approval_id, "approval_id")
+        approver = self._subject(approver)
+        if type(approve) is not bool or not isinstance(reason, str) or len(reason) > 1000:
+            raise ValueError("Approval decision or reason is invalid.")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
+                if row is None:
+                    raise EngagementNotFound(approval_id)
+                if row["status"] != "pending":
+                    raise EngagementConflict("Only pending approvals may be decided.")
+                if row["designated_approver"] != approver or row["requester"] == approver:
+                    raise EngagementAccessDenied("Only the designated independent approver may decide this request.")
+                if self._member(row["engagement_id"], approver).role not in _REVIEW_ROLES:
+                    raise EngagementAccessDenied("Approver no longer has an authorized reviewer role.")
+                now = datetime.now(timezone.utc)
+                if datetime.fromisoformat(row["expires_at"]) <= now:
+                    self._db.execute(
+                        "UPDATE approvals SET status='expired',decided_at=? WHERE approval_id=?",
+                        (now.isoformat(), approval_id),
+                    )
+                    self._event(row["engagement_id"], approver, "approval.expired", {"approval_id": approval_id})
+                    self._db.commit()
+                    raise EngagementConflict("Approval request has expired.")
+                status = "approved" if approve else "rejected"
+                self._db.execute(
+                    "UPDATE approvals SET status=?,decided_at=?,decision_reason=? WHERE approval_id=?",
+                    (status, now.isoformat(), reason.strip(), approval_id),
+                )
+                self._event(row["engagement_id"], approver, f"approval.{status}", {
+                    "approval_id": approval_id, "reason_digest": sha256_digest(reason),
+                })
+                self._db.commit()
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
+        return self.get_approval(approval_id)
+
+    def consume_approval(self, approval_id: str, *, requester: str, request_digest: str) -> ApprovalRequest:
+        self._uuid(approval_id, "approval_id")
+        requester = self._subject(requester)
+        request_digest = self._digest(request_digest)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
+                if row is None:
+                    raise EngagementNotFound(approval_id)
+                if (
+                    row["status"] != "approved" or row["requester"] != requester
+                    or row["request_digest"] != request_digest
+                    or row["designated_approver"] == requester
+                    or datetime.fromisoformat(row["expires_at"]) <= datetime.now(timezone.utc)
+                ):
+                    raise EngagementAccessDenied("Approval is not valid for this exact request.")
+                now = datetime.now(timezone.utc).isoformat()
+                self._db.execute(
+                    "UPDATE approvals SET status='consumed',decided_at=? WHERE approval_id=?",
+                    (now, approval_id),
+                )
+                self._event(row["engagement_id"], requester, "approval.consumed", {
+                    "approval_id": approval_id, "request_digest": request_digest,
+                })
+                self._db.commit()
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
+        return self.get_approval(approval_id)
+
+    def get_approval(self, approval_id: str) -> ApprovalRequest:
+        self._uuid(approval_id, "approval_id")
+        row = self._db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
+        if row is None:
+            raise EngagementNotFound(approval_id)
+        return ApprovalRequest(*(row[key] for key in (
+            "approval_id","engagement_id","request_digest","requester","designated_approver",
+            "status","reason","created_at","expires_at","decided_at","decision_reason"
+        )))
+
+    def record_policy_event(self, engagement_id: str, actor: str, event_type: str, payload_digest: str) -> None:
+        self._uuid(engagement_id, "engagement_id")
+        self._digest(payload_digest)
+        actor = self._subject(actor)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._event(engagement_id, actor, event_type, {"payload_digest": payload_digest})
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+
+    def close(self) -> None:
+        self._db.close()
