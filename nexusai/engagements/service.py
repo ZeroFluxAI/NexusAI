@@ -135,14 +135,11 @@ class EngagementAuthorizationService:
     def _job_membership_guard(self, job) -> bool:
         """Fail closed if membership, role or engagement state changed mid-run."""
         try:
-            engagement = self._store.get(job.engagement_id)
-            membership = self._store.membership(job.engagement_id, job.requested_by)
+            return self._store.active_membership_matches(
+                job.engagement_id, job.requested_by, job.requested_by_role,
+            )
         except Exception:
             return False
-        return (
-            engagement.status == "active"
-            and membership.role == job.requested_by_role
-        )
 
     @property
     def request_storage_ready(self) -> bool:
