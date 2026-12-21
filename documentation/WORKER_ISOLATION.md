@@ -25,8 +25,8 @@ The implementation is in nexusai/runtime/podman_supervisor.py.
   unexpected bind mounts, writable host mounts and output paths outside /output.
 - Starts the exact executable from the curated 27-tool registry. The trusted
   adapter manifest and dispatch gate remain responsible for exact argv policy.
-- Captures bounded stdout and explicitly declared report files from /output.
-  Output is stored through AES-256-GCM EncryptedFileBlobStore.
+- Captures bounded stdout and explicitly declared report files from /output. Before file collection it pauses the container to freeze background children, then validates one regular tar entry per declared path in memory; symlinks and hardlinks are rejected.
+  Output is stored through AES-256-GCM EncryptedFileBlobStore. Report collection pauses the container first, reads only a bounded tar stream in memory, and rejects non-regular or linked entries; it never extracts worker-controlled paths onto the host filesystem.
 - Uses short-lived HMAC-SHA256 attestations and signed recovery snapshots.
 - Persists worker inventory. Missing container state is reported as unknown,
   not as successful stop.
