@@ -8,6 +8,7 @@ from types import MappingProxyType
 from nexusai.adapters.executable import (
     EXECUTABLE_ADAPTERS, AdapterCommand, ExecutableAdapterRegistry,
 )
+from nexusai.core.models import JobStatus
 from nexusai.orchestrator.service import JobCoordinator
 from nexusai.runtime.contracts import (
     FilesystemMount, NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits,
@@ -201,11 +202,25 @@ def dispatch_authorized_job(
     if not isinstance(profiles, WorkerAdapterProfileRegistry):
         raise TypeError("profiles must be a WorkerAdapterProfileRegistry.")
     job = coordinator.get_job(job_id)
+    if job.status != JobStatus.AUTHORIZED:
+        raise ValueError("Only an authorized, not-yet-started job can enter the worker runner.")
     profile = profiles.get(job.capability_id)
-    return dispatch_tool_job(
-        dispatcher, coordinator, job_id=job_id, profile=profile,
-        adapter_registry=adapter_registry,
-    )
+    coordinator.start(job_id, actor=dispatcher.actor)
+    try:
+        spec = build_worker_launch_spec(
+            coordinator, job_id=job_id, profile=profile,
+            adapter_registry=adapter_registry,
+        )
+    except Exception:
+        try:
+            coordinator.finish(
+                job_id, JobStatus.FAILED, actor=dispatcher.actor,
+                reason="adapter_spec_build_failed",
+            )
+        except Exception:
+            raise RuntimeError("Worker spec construction and durable failure finalization failed.") from None
+        raise ValueError("Authorized worker launch specification could not be built.") from None
+    return dispatcher.dispatch(spec)
 
 
 def dispatch_tool_job(
