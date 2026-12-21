@@ -26,3 +26,8 @@ AI explanations must not silently upgrade an unverified result to a confirmed fi
 ## Scope
 
 NexusAI is intended for systems the operator owns or is explicitly authorized to assess. It must not provide a mechanism to evade authorization controls.
+
+
+## Local data at rest
+
+The SQLite finding and evidence metadata catalogs are not application-encrypted. On POSIX, database files are restricted to owner-only permissions and symlink paths are rejected. File permissions are not encryption and do not protect against privileged access, compromised accounts, snapshots, or exposed backups. Production deployments must use encrypted volumes/backups and verify host ACLs. Evidence blob backends must independently provide encryption at rest and access control; the Python protocol declarations are not proof of implementation.
