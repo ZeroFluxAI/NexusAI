@@ -13,7 +13,7 @@ def report():
         "metadata": {"scanMetadata": {"kubescapeVersion": "v3.0", "formatVersion": "v2"}},
         "results": [
             {
-                "rawResource": {"resourceID": "resource-1"},
+                "resourceID": "resource-1",\n                "rawResource": {"resourceID": "raw-resource-1"},
                 "controls": [
                     {
                         "controlID": "C-0002",
@@ -21,8 +21,8 @@ def report():
                         "status": "failed",
                         "statusInfo": {"status": "failed", "info": "unexpected exec access"},
                     },
-                    {"controlID": "C-0005", "name": "Control passed", "status": "passed"},
-                    {"controlID": "C-0009", "name": "Control skipped", "status": "skipped"},
+                    {"controlID": "C-0005", "name": "Control passed", "status": {"status": "passed"}},
+                    {"controlID": "C-0009", "name": "Control skipped", "status": {"status": "skipped", "subStatus": "notEvaluated"}},
                 ],
             }
         ],
@@ -38,7 +38,7 @@ def test_imports_only_failed_controls_with_cluster_and_resource_provenance():
     assert signal.kind is SignalKind.CONFIGURATION
     assert signal.asset_key == "kubescape:test-cluster:resource-1"
     assert "C-0002" in signal.summary
-    assert dict(signal.attributes)["resource_id"] == "resource-1"
+    assert dict(signal.attributes)["resource_id"] == "resource-1"\n    assert dict(signal.attributes)["raw_resource_id"] == "raw-resource-1"\n    assert dict(signal.attributes)["sub_status"] == "manual review"
     assert dict(signal.attributes)["kubescape_version"] == "v3.0"
     assert signal.evidence_ids[0].startswith("kubescape:")
 
