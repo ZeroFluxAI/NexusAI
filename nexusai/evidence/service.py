@@ -249,6 +249,7 @@ class EvidenceService:
         blob_store: BlobStore,
         *,
         audit_recorder: Callable[[str, str, str, str], object],
+        job_engagement_lookup: Callable[[str], str],
         max_bytes: int = 10_485_760,
     ) -> None:
         if not all(callable(getattr(blob_store, method, None)) for method in ("put", "get", "delete")):
@@ -259,11 +260,14 @@ class EvidenceService:
             raise ValueError("Blob backend must declare access_controlled=True.")
         if not callable(audit_recorder):
             raise TypeError("audit_recorder must be callable.")
+        if not callable(job_engagement_lookup):
+            raise TypeError("job_engagement_lookup must be callable.")
         if type(max_bytes) is not int or not 1 <= max_bytes <= 1_073_741_824:
             raise ValueError("max_bytes must be between 1 and 1 GiB.")
         self._catalog = catalog
         self._blobs = blob_store
         self._audit_recorder = audit_recorder
+        self._job_engagement_lookup = job_engagement_lookup
         self._max_bytes = max_bytes
 
     @staticmethod
@@ -297,6 +301,11 @@ class EvidenceService:
             raise ValueError("created_by is required.")
         engagement_id = self._uuid(engagement_id, "engagement_id")
         source_job_id = self._uuid(source_job_id, "source_job_id")
+        job_engagement_id = self._uuid(
+            self._job_engagement_lookup(source_job_id), "job engagement_id"
+        )
+        if job_engagement_id != engagement_id:
+            raise ValueError("Source job must belong to the same engagement as evidence.")
         if redaction_state == RedactionState.REDACTED and parent_evidence_id is None:
             raise ValueError("Redacted evidence must reference its original evidence.")
         if redaction_state != RedactionState.REDACTED and parent_evidence_id is not None:
