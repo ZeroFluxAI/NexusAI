@@ -71,3 +71,24 @@ def test_generic_xml_import_and_entity_rejection():
     assert len(result) == 1 and result[0].tool_id == "owasp-zap"
     with pytest.raises(OutputParseError):
         normalize_generic_xml("owasp-zap", '<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x/>')
+
+
+def test_cli_imports_additional_formats(tmp_path, capsys):
+    from nexusai.cli.main import main
+    source = tmp_path / "subdomains.jsonl"
+    source.write_text('{"host":"example.test"}\\n', encoding="utf-8")
+    assert main([
+        "import-output", "--tool", "subfinder", "--format", "projectdiscovery-jsonl",
+        "--input", str(source), "--output", "-"
+    ]) == 0
+    output = capsys.readouterr().out
+    assert '"tool_id": "subfinder"' in output
+    assert '"trust": "tool_reported"' in output
+
+    sbom = tmp_path / "sbom.json"
+    sbom.write_text('{"components":[{"name":"demo","version":"1.0"}]}', encoding="utf-8")
+    assert main([
+        "import-output", "--tool", "syft", "--format", "sbom-json",
+        "--input", str(sbom), "--output", "-"
+    ]) == 0
+    assert '"Software inventory component' in capsys.readouterr().out
