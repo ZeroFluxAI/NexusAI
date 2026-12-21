@@ -36,6 +36,7 @@ score rather than increasing it.
 - Require source identity and evidence references for every normalized signal.
 - Bound attribute count and size; reject duplicate IDs, duplicate evidence, and duplicate attribute keys.
 - Explicit identity-edge and network-edge signals can be converted into graph edges only when both target and relationship type are supplied.
+- Explicitly mapped domain signals can be converted to correlation observations only when the caller supplies a weakness key for every signal. Confidence remains caller-supplied; no weakness or confidence is inferred.
 - This is an ingestion contract only; it does not claim a live integration with any platform.
 
 ### Explicit relationship graph
@@ -45,6 +46,12 @@ score rather than increasing it.
 - Carries relationship types, observation IDs, and evidence references into
   each path.
 - Does not infer edges, claim exploitability, or execute any action.
+
+### Cross-domain signal correlation bridge
+- Convert normalized domain signals into correlation observations only through an explicit signal-ID to weakness-key mapping.
+- Require complete mapping coverage; reject missing/extra IDs and invalid confidence values.
+- Preserve signal source, domain, asset key, and evidence IDs. Independent sourcing still requires distinct source labels.
+- This bridge does not infer weakness identity from vendor rule text.
 
 ### Network telemetry importers
 - Add strict, bounded JSONL importers for Zeek `conn.log` records and Suricata EVE `flow`/`alert` records.
