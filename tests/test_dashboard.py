@@ -204,3 +204,40 @@ def test_dashboard_rejects_duplicate_security_headers_and_any_transfer_encoding(
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+def test_dashboard_requires_utf8_and_rejects_duplicate_json_keys():
+    import http.client
+    import json
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        bodies = (
+            b'{"tool_id":"subfinder","tool_id":"nuclei","format":"projectdiscovery-jsonl","content":"{}"}',
+            json.dumps({
+                "tool_id": "subfinder", "format": "projectdiscovery-jsonl",
+                "content": "{}",
+            }).encode("utf-16"),
+        )
+        for body in bodies:
+            connection = http.client.HTTPConnection(
+                "127.0.0.1", server.server_port, timeout=3,
+            )
+            connection.request("POST", "/api/import", body=body, headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer test-token",
+                "Content-Length": str(len(body)),
+            })
+            response = connection.getresponse()
+            assert response.status == 400
+            json.loads(response.read())
+            connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
