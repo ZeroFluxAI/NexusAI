@@ -1,0 +1,96 @@
+import json
+
+import pytest
+
+from nexusai.intelligence.domain_signals import SignalKind, relationship_from_signal
+from nexusai.intelligence.sharphound import parse_sharphound_json
+
+
+def file(data_type, data, version=6):
+    return json.dumps({
+        "data": data,
+        "meta": {"count": len(data), "dataType": data_type, "version": version,
+                 "collectorVersion": "2.0.0"},
+    })
+
+
+def test_imports_sharphound_nodes_group_membership_and_acl_edges():
+    users = file("users", [{
+        "ObjectIdentifier": "S-1-5-21-1-1001",
+        "Properties": {"name": "alice@example.test", "domain": "example.test"},
+        "Aces": [],
+    }])
+    groups = file("groups", [{
+        "ObjectIdentifier": "S-1-5-21-1-2001",
+        "Properties": {"name": "Domain Admins"},
+        "Members": [{
+            "ObjectIdentifier": "S-1-5-21-1-1001", "ObjectType": "User"
+        }],
+        "Aces": [{
+            "PrincipalSID": "S-1-5-21-1-1001", "PrincipalType": "User",
+            "RightName": "GenericAll", "IsInherited": False,
+        }],
+    }])
+    signals = parse_sharphound_json((users, groups))
+    assert len(signals) == 4
+    assert sum(x.kind is SignalKind.ASSET for x in signals) == 2
+    edges = [x for x in signals if x.kind is SignalKind.IDENTITY_EDGE]
+    assert len(edges) == 2
+    membership = next(x for x in edges if dict(x.attributes)["relationship_type"] == "MemberOf")
+    ace = next(x for x in edges if dict(x.attributes)["relationship_type"] == "GenericAll")
+    assert relationship_from_signal(membership).source_asset == "bloodhound:User:S-1-5-21-1-1001"
+    assert relationship_from_signal(membership).target_asset == "bloodhound:Group:S-1-5-21-1-2001"
+    assert relationship_from_signal(ace).source_asset == "bloodhound:User:S-1-5-21-1-1001"
+    assert dict(ace.attributes)["is_inherited"] == "false"
+    assert all(x.evidence_ids[0].startswith("sharphound:") for x in signals)
+
+
+def test_supports_legacy_v3_meta_and_memberid_fields():
+    users = file("users", [{
+        "ObjectIdentifier": "S-1-5-21-1-1001",
+        "Properties": {"name": "alice"},
+    }], version=3)
+    groups = file("groups", [{
+        "ObjectIdentifier": "S-1-5-21-1-2001",
+        "Properties": {"name": "operators"},
+        "Members": [{"MemberId": "S-1-5-21-1-1001", "MemberType": "User"}],
+    }], version=3)
+    assert len(parse_sharphound_json((users, groups))) == 3
+
+
+def test_ignores_unresolved_external_principals_without_inventing_assets():
+    groups = file("groups", [{
+        "ObjectIdentifier": "S-1-5-21-1-2001",
+        "Properties": {"name": "admins"},
+        "Members": [{"ObjectIdentifier": "S-1-5-21-1-9999", "ObjectType": "User"}],
+        "Aces": [{"PrincipalSID": "S-1-5-21-1-8888", "RightName": "GenericAll"}],
+    }])
+    signals = parse_sharphound_json((groups,))
+    assert len(signals) == 1
+    assert signals[0].kind is SignalKind.ASSET
+
+
+def test_rejects_duplicate_identifiers_bad_meta_count_and_unknown_type():
+    duplicate = file("users", [
+        {"ObjectIdentifier": "same", "Properties": {}},
+        {"ObjectIdentifier": "same", "Properties": {}},
+    ])
+    with pytest.raises(ValueError, match="Duplicate SharpHound"):
+        parse_sharphound_json((duplicate,))
+    mismatch = json.dumps({"data": [], "meta": {"count": 1, "dataType": "users", "version": 6}})
+    with pytest.raises(ValueError, match="meta.count"):
+        parse_sharphound_json((mismatch,))
+    unknown = file("not-a-type", [])
+    with pytest.raises(ValueError, match="Unsupported SharpHound"):
+        parse_sharphound_json((unknown,))
+
+
+def test_rejects_duplicate_json_keys_invalid_versions_and_payload_types():
+    with pytest.raises(ValueError, match="Duplicate JSON"):
+        parse_sharphound_json(('{"data":[],"data":[],"meta":{}}',))
+    with pytest.raises(ValueError, match="version"):
+        parse_sharphound_json((file("users", [], version=99),))
+    with pytest.raises(TypeError):
+        parse_sharphound_json((b"{}",))
+    with pytest.raises(ValueError, match="1 to 100"):
+        parse_sharphound_json(())
