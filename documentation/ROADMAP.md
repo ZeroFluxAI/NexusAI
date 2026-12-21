@@ -82,7 +82,8 @@ control has been installed or verified.
 
 ### Remaining Phase 2 work
 - [ ] Network telemetry and detection (Zeek, Suricata, Wireshark).
-- [ ] Cloud posture (Prowler, ScoutSuite).
+- [x] Cloud posture report ingestion: Prowler OCSF and ScoutSuite exported reports.
+- [ ] Live cloud posture collection, additional provider/version compatibility fixtures, and richer normalized resource details.
 - [ ] Kubernetes and runtime security (Kubescape, kube-bench, Falco, Tetragon).
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
