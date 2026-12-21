@@ -31,6 +31,12 @@ come from explicit assessment context; the scorer does not discover exposure,
 asset criticality, or exploitability. Missing/unknown confidence reduces the
 score rather than increasing it.
 
+### Typed domain ingestion contracts
+- Define bounded, immutable signal records for network, cloud, Kubernetes, and identity domains.
+- Require source identity and evidence references for every normalized signal.
+- Bound attribute count and size; reject duplicate IDs, duplicate evidence, and duplicate attribute keys.
+- This is an ingestion contract only; it does not claim a live integration with any platform.
+
 ### Explicit relationship graph
 - Accepts only caller-supplied directed asset relationships with evidence IDs.
 - Enumerates simple paths with strict depth (maximum 8) and result (maximum
