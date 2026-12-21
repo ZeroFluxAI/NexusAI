@@ -73,6 +73,9 @@ def make_profile(**overrides):
         ),
         "network_policy_resolver": lambda authorization, parameters: NetworkEgressPolicy(),
         "mount_resolver": lambda authorization, parameters: (),
+        "parameter_binder": lambda parameters, targets, operations: {
+            **parameters, "target": parameters.get("target", targets[0]),
+        },
         "target_extractor": lambda parameters: (parameters["target"],),
         "operation_extractor": lambda parameters: ("scan",),
     }
