@@ -58,10 +58,21 @@ class SecurityObservation:
             value = getattr(self, field)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{field} must be a non-empty string.")
-        if len(self.title) > 300 or len(self.asset_key) > 512 or len(self.weakness_key) > 256:
+        if (
+            len(self.observation_id) > 128
+            or len(self.source) > 128
+            or len(self.domain) > 64
+            or len(self.title) > 300
+            or len(self.asset_key) > 512
+            or len(self.weakness_key) > 256
+        ):
             raise ValueError("Observation identity or title exceeds its size limit.")
         if not isinstance(self.confidence, SignalConfidence):
             raise TypeError("confidence must be a SignalConfidence.")
+        if not isinstance(self.evidence_ids, tuple):
+            raise TypeError("evidence_ids must be an immutable tuple.")
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 128 for item in self.evidence_ids):
+            raise ValueError("Evidence IDs must be non-empty strings up to 128 characters.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("evidence_ids must be unique.")
 
