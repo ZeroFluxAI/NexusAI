@@ -122,6 +122,12 @@ class JobCoordinator:
         approval_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> JobSubmission:
+        collected_rules = []
+        for rule in rules:
+            if len(collected_rules) >= 10_000:
+                raise ValueError("Job scope rule set exceeds 10000 entries.")
+            collected_rules.append(rule)
+        rules = tuple(collected_rules)
         candidate_job_id = str(uuid4()) if self._request_store is not None else None
         request_ref = None
         if self._request_store is not None:
@@ -140,7 +146,7 @@ class JobCoordinator:
                 requested_by=request.actor,
                 requested_by_role=request.actor_role,
                 request_digest=request.request_digest,
-                scope_digest=self.scope_digest(tuple(rules)),
+                scope_digest=self.scope_digest(rules),
                 budget=request.budget,
                 idempotency_key=idempotency_key,
                 job_id=candidate_job_id,
