@@ -248,10 +248,13 @@ class EngagementAuthorizationService:
     ):
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
-        job = self._jobs.get_job(job_id)
-        membership = self._store.membership(job.engagement_id, principal.subject)
+        try:
+            job = self._jobs.get_job(job_id)
+            membership = self._store.membership(job.engagement_id, principal.subject)
+        except (KeyError, EngagementAccessDenied):
+            raise EngagementAccessDenied("Job not found or access denied.") from None
         if membership.role not in {"owner", "admin", "operator"}:
-            raise EngagementAccessDenied("Engagement role is not permitted to cancel jobs.")
+            raise EngagementAccessDenied("Job not found or access denied.")
         return self._jobs.cancel(job_id, actor=principal.subject)
 
     def get_approval(
@@ -259,13 +262,16 @@ class EngagementAuthorizationService:
     ) -> ApprovalRequest:
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
-        approval = self._store.get_approval(approval_id)
-        membership = self._store.membership(approval.engagement_id, principal.subject)
+        try:
+            approval = self._store.get_approval(approval_id)
+            membership = self._store.membership(approval.engagement_id, principal.subject)
+        except (KeyError, EngagementAccessDenied):
+            raise EngagementAccessDenied("Approval not found or access denied.") from None
         if (
             principal.subject not in {approval.requester, approval.designated_approver}
             and membership.role not in {"owner", "admin"}
         ):
-            raise EngagementAccessDenied("Engagement role is not permitted to view this approval.")
+            raise EngagementAccessDenied("Approval not found or access denied.")
         return approval
 
     def bind(self, principal: AuthenticatedPrincipal, request: PolicyRequest) -> AuthorizedRequest:
@@ -367,6 +373,9 @@ class EngagementAuthorizationService:
     def get_job(self, principal: AuthenticatedPrincipal, job_id: str):
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
-        job = self._jobs.get_job(job_id)
-        self._store.membership(job.engagement_id, principal.subject)
+        try:
+            job = self._jobs.get_job(job_id)
+            self._store.membership(job.engagement_id, principal.subject)
+        except (KeyError, EngagementAccessDenied):
+            raise EngagementAccessDenied("Job not found or access denied.") from None
         return job
