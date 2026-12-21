@@ -48,9 +48,17 @@
       "additionalProperties": false,
       "required": ["allowed_destinations", "allow_dns", "allow_control_plane", "redirect_revalidation_required", "destination_pinning_required"],
       "properties": {
-        "allowed_destinations": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 253 } },
-        "allow_dns": { "type": "boolean" },
-        "allow_control_plane": { "type": "boolean" },
+        "allowed_destinations": {
+          "type": "array", "maxItems": 128, "uniqueItems": true,
+          "items": {
+            "oneOf": [
+              { "type": "string", "format": "ipv4" },
+              { "type": "string", "format": "ipv6" }
+            ]
+          }
+        },
+        "allow_dns": { "const": false },
+        "allow_control_plane": { "const": false },
         "redirect_revalidation_required": { "const": true },
         "destination_pinning_required": { "const": true }
       }
