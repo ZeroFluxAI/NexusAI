@@ -97,6 +97,7 @@ def test_schemathesis_accepts_safe_schema_path_and_emits_collected_junit_file():
     command = EXECUTABLE_ADAPTERS.build(
         "schemathesis", {"schema_url": "https://example.org/openapi.json"}
     )
+    assert "https://example.org/openapi.json" in command.argv
     assert "--report-junit-path" in command.argv
     assert "/output/schemathesis.xml" in command.argv
     with pytest.raises(AdapterInputError):
