@@ -66,11 +66,11 @@ class ApprovalRequest:
     requester: str
     designated_approver: str
     status: str
-    reason: str
+    reason_digest: str
     created_at: str
     expires_at: str
     decided_at: str | None
-    decision_reason: str
+    decision_reason_digest: str
 
 
 class EngagementStore:
@@ -131,11 +131,11 @@ class EngagementStore:
                     requester TEXT NOT NULL,
                     designated_approver TEXT NOT NULL,
                     status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','consumed','expired','cancelled')),
-                    reason TEXT NOT NULL,
+                    reason_digest TEXT NOT NULL CHECK(length(reason_digest)=64),
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
                     decided_at TEXT,
-                    decision_reason TEXT NOT NULL DEFAULT '',
+                    decision_reason_digest TEXT NOT NULL DEFAULT '',
                     FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
                 );
                 CREATE TABLE IF NOT EXISTS engagement_events (
@@ -371,7 +371,7 @@ class EngagementStore:
                 self._db.execute(
                     "INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     (approval_id, engagement_id, request_digest, requester, designated_approver,
-                     "pending", reason.strip(), now.isoformat(), expires.isoformat(), None, ""),
+                     "pending", sha256_digest(reason.strip()), now.isoformat(), expires.isoformat(), None, ""),
                 )
                 self._event(engagement_id, requester, "approval.requested", {
                     "approval_id": approval_id, "request_digest": request_digest,
@@ -413,8 +413,8 @@ class EngagementStore:
                     raise EngagementConflict("Approval request has expired.")
                 status = "approved" if approve else "rejected"
                 self._db.execute(
-                    "UPDATE approvals SET status=?,decided_at=?,decision_reason=? WHERE approval_id=?",
-                    (status, now.isoformat(), reason.strip(), approval_id),
+                    "UPDATE approvals SET status=?,decided_at=?,decision_reason_digest=? WHERE approval_id=?",
+                    (status, now.isoformat(), sha256_digest(reason.strip()) if reason.strip() else "", approval_id),
                 )
                 self._event(row["engagement_id"], approver, f"approval.{status}", {
                     "approval_id": approval_id, "reason_digest": sha256_digest(reason),
@@ -465,7 +465,7 @@ class EngagementStore:
             raise EngagementNotFound(approval_id)
         return ApprovalRequest(*(row[key] for key in (
             "approval_id","engagement_id","request_digest","requester","designated_approver",
-            "status","reason","created_at","expires_at","decided_at","decision_reason"
+            "status","reason_digest","created_at","expires_at","decided_at","decision_reason_digest"
         )))
 
     def record_policy_event(self, engagement_id: str, actor: str, event_type: str, payload_digest: str) -> None:
