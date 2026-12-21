@@ -408,7 +408,7 @@ class JobStore:
             adapter_id=row["adapter_id"],
             adapter_version=row["adapter_version"],
             capability_version=row["capability_version"],
-            capability_risk_level=RiskLevel(row["capability_risk_level"]),
+            risk_level=RiskLevel(row["capability_risk_level"]),
             request_digest=row["request_digest"],
             budget=ResourceBudget(
                 timeout_seconds=row["timeout_seconds"],
