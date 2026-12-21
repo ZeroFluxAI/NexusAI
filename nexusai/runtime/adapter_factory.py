@@ -22,6 +22,8 @@ NetworkPolicyResolver = Callable[
 MountResolver = Callable[
     [DispatchAuthorization, Mapping[str, object]], tuple[FilesystemMount, ...],
 ]
+TargetExtractor = Callable[[Mapping[str, object]], tuple[str, ...]]
+OperationExtractor = Callable[[Mapping[str, object]], tuple[str, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +39,8 @@ class WorkerAdapterProfile:
     limits: WorkerLimits
     network_policy_resolver: NetworkPolicyResolver
     mount_resolver: MountResolver
+    target_extractor: TargetExtractor
+    operation_extractor: OperationExtractor
     environment_names: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -51,8 +55,11 @@ class WorkerAdapterProfile:
             raise ValueError("image_digest must be a pinned sha256 image digest.")
         if not isinstance(self.limits, WorkerLimits):
             raise TypeError("limits must be an administrator-defined WorkerLimits.")
-        if not callable(self.network_policy_resolver) or not callable(self.mount_resolver):
-            raise TypeError("Trusted network and mount resolvers are required.")
+        if (
+            not callable(self.network_policy_resolver) or not callable(self.mount_resolver)
+            or not callable(self.target_extractor) or not callable(self.operation_extractor)
+        ):
+            raise TypeError("Trusted network, mount, target and operation resolvers are required.")
         if not isinstance(self.environment_names, tuple) or len(self.environment_names) > 64:
             raise ValueError("environment_names must be a bounded immutable tuple.")
 
@@ -66,8 +73,9 @@ def build_worker_launch_spec(
 ) -> WorkerLaunchSpec:
     """Build a worker spec only from durable authorization and admin profiles.
 
-    Caller-controlled parameters are passed solely to the narrow shell-free
-    executable builder. They cannot select executable, image, mounts, egress,
+    Request parameters are loaded from the encrypted blob bound to the durable
+    job digest; no caller may substitute different target/operation values.
+    They cannot select executable, image, mounts, egress,
     environment names, adapter versions, or resource ceilings.
     """
     if not isinstance(coordinator, JobCoordinator):
@@ -99,6 +107,22 @@ def build_worker_launch_spec(
     ):
         raise ValueError("Administrator adapter profile does not match durable job authorization.")
 
+    authorized_targets = set(targets)
+    authorized_operations = set(operations)
+    used_targets = profile.target_extractor(parameters)
+    used_operations = profile.operation_extractor(parameters)
+    if (
+        not isinstance(used_targets, tuple) or not 1 <= len(used_targets) <= 256
+        or any(not isinstance(item, str) or not item.strip() for item in used_targets)
+        or not set(used_targets).issubset(authorized_targets)
+    ):
+        raise ValueError("Executable adapter target arguments exceed policy-authorized targets.")
+    if (
+        not isinstance(used_operations, tuple) or not 1 <= len(used_operations) <= 64
+        or any(not isinstance(item, str) or not item.strip() for item in used_operations)
+        or not set(used_operations).issubset(authorized_operations)
+    ):
+        raise ValueError("Executable adapter operations exceed policy-authorized operations.")
     command: AdapterCommand = adapter_registry.build(profile.tool_id, parameters)
     network = profile.network_policy_resolver(authorization, parameters)
     mounts = profile.mount_resolver(authorization, parameters)
