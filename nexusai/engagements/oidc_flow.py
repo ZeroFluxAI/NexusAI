@@ -72,8 +72,11 @@ class OIDCAuthorizationFlow:
         if any(ord(char) < 33 for char in client_id):
             raise ValueError("client_id must not contain whitespace or control characters.")
         self._validate_https_url(authorization_endpoint, "authorization_endpoint")
-        if not isinstance(allowed_redirect_uris, frozenset) or not allowed_redirect_uris:
-            raise ValueError("allowed_redirect_uris must be a non-empty frozenset.")
+        if (
+            not isinstance(allowed_redirect_uris, frozenset)
+            or not 1 <= len(allowed_redirect_uris) <= 100
+        ):
+            raise ValueError("allowed_redirect_uris must contain between 1 and 100 entries.")
         for candidate in allowed_redirect_uris:
             self._validate_https_url(candidate, "allowed redirect URI", allow_query=True)
         if redirect_uri not in allowed_redirect_uris:
