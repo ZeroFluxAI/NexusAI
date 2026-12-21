@@ -203,6 +203,110 @@ def parse_sharphound_json(payloads: Sequence[str]) -> tuple[DomainSignal, ...]:
                         ("target_node_id", owner_id),
                     ),
                 ))
+        # Primary group membership is explicit on user/computer records.
+        primary_group_sid = item.get("PrimaryGroupSID", item.get("primaryGroupSID"))
+        if primary_group_sid is not None:
+            primary_group_sid = _text(primary_group_sid, "PrimaryGroupSID", 512)
+            if primary_group_sid in nodes:
+                if nodes[primary_group_sid][1] != "Group":
+                    raise ValueError("SharpHound PrimaryGroupSID does not reference a Group object.")
+                if len(signals) >= MAX_SIGNALS:
+                    raise ValueError("SharpHound normalized signal count exceeds 100000.")
+                edge_hash = hashlib.sha256(
+                    f"{report_digest}:primary-group:{owner_id}:{primary_group_sid}".encode()
+                ).hexdigest()
+                signals.append(DomainSignal(
+                    signal_id=f"sharphound-edge:{edge_hash}",
+                    domain=SecurityDomain.IDENTITY,
+                    kind=SignalKind.IDENTITY_EDGE,
+                    source="SharpHound",
+                    asset_key=owner_asset,
+                    summary="SharpHound explicit primary group membership",
+                    evidence_ids=(evidence_id,),
+                    attributes=(
+                        ("target_asset", nodes[primary_group_sid][0]),
+                        ("relationship_type", "MemberOf"),
+                        ("source_node_id", owner_id),
+                        ("target_node_id", primary_group_sid),
+                    ),
+                ))
+
+        # Containment is an explicit object reference, not a guessed hierarchy.
+        contained_by = item.get("ContainedBy", item.get("containedBy"))
+        if contained_by is not None:
+            container = _obj(contained_by, "object.ContainedBy")
+            container_id = _first_text(
+                container, ("ObjectIdentifier", "objectIdentifier"),
+                "ContainedBy.ObjectIdentifier", 512,
+            )
+            container_type = _first_text(
+                container, ("ObjectType", "objectType"),
+                "ContainedBy.ObjectType", 64,
+            )
+            if container_id in nodes:
+                if nodes[container_id][1].casefold() != container_type.casefold():
+                    raise ValueError("SharpHound ContainedBy type does not match its declared object.")
+                if len(signals) >= MAX_SIGNALS:
+                    raise ValueError("SharpHound normalized signal count exceeds 100000.")
+                edge_hash = hashlib.sha256(
+                    f"{report_digest}:contained-by:{owner_id}:{container_id}".encode()
+                ).hexdigest()
+                signals.append(DomainSignal(
+                    signal_id=f"sharphound-edge:{edge_hash}",
+                    domain=SecurityDomain.IDENTITY,
+                    kind=SignalKind.IDENTITY_EDGE,
+                    source="SharpHound",
+                    asset_key=owner_asset,
+                    summary="SharpHound explicit object containment",
+                    evidence_ids=(evidence_id,),
+                    attributes=(
+                        ("target_asset", nodes[container_id][0]),
+                        ("relationship_type", "ContainedBy"),
+                        ("source_node_id", owner_id),
+                        ("target_node_id", container_id),
+                    ),
+                ))
+
+        # Container/domain ChildObjects arrays preserve explicit parent links.
+        child_objects = item.get("ChildObjects", item.get("childObjects", []))
+        if child_objects is not None:
+            if not isinstance(child_objects, list) or len(child_objects) > 100_000:
+                raise ValueError("SharpHound ChildObjects must be a list of at most 100000 entries.")
+            for child_index, child_value in enumerate(child_objects):
+                child = _obj(child_value, "object.ChildObjects[]")
+                child_id = _first_text(
+                    child, ("ObjectIdentifier", "objectIdentifier"),
+                    "ChildObjects.ObjectIdentifier", 512,
+                )
+                child_type = _first_text(
+                    child, ("ObjectType", "objectType"),
+                    "ChildObjects.ObjectType", 64,
+                )
+                if child_id not in nodes:
+                    continue
+                if nodes[child_id][1].casefold() != child_type.casefold():
+                    raise ValueError("SharpHound ChildObjects type does not match its declared object.")
+                if len(signals) >= MAX_SIGNALS:
+                    raise ValueError("SharpHound normalized signal count exceeds 100000.")
+                edge_hash = hashlib.sha256(
+                    f"{report_digest}:child:{owner_id}:{child_id}:{child_index}".encode()
+                ).hexdigest()
+                signals.append(DomainSignal(
+                    signal_id=f"sharphound-edge:{edge_hash}",
+                    domain=SecurityDomain.IDENTITY,
+                    kind=SignalKind.IDENTITY_EDGE,
+                    source="SharpHound",
+                    asset_key=owner_asset,
+                    summary="SharpHound explicit child-object relationship",
+                    evidence_ids=(evidence_id,),
+                    attributes=(
+                        ("target_asset", nodes[child_id][0]),
+                        ("relationship_type", "Contains"),
+                        ("source_node_id", owner_id),
+                        ("target_node_id", child_id),
+                    ),
+                ))
+
         # ACL ACE: principal -> object with the explicitly reported right.
         aces = item.get("Aces", item.get("aces", []))
         if aces is not None:
