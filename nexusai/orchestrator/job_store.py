@@ -212,6 +212,16 @@ class JobStore:
         payload_digest: str,
         occurred_at: str,
     ) -> None:
+        # Enforce the ledger invariant at the single append boundary. This
+        # covers every caller (including cancellation, guard-driven lease
+        # expiry, and ordinary state transitions), so no mutation can extend
+        # an already-corrupt chain and make the corruption harder to diagnose.
+        # Callers invoke _append_event inside their write transaction; raising
+        # here rolls their preceding state update back atomically.
+        if not self.verify_audit_chain():
+            raise InvalidTransition(
+                "Job-event audit chain is invalid; refusing to append an event."
+            )
         previous_row = self._connection.execute(
             "SELECT event_digest FROM job_events ORDER BY sequence DESC LIMIT 1"
         ).fetchone()
