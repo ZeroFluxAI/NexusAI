@@ -99,7 +99,7 @@ control has been installed or verified.
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
 - [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
 - [ ] Live domain-specific adapters and relationship extraction with evidence-backed attack-path candidates and uncertainty.
-- [ ] Risk model calibration and evidence-quality integration.
+- [x] Deterministic evidence-quality scoring with explicit provenance factors and independent-source safeguards.\n- [ ] Risk model calibration against labeled benchmark data and evidence-quality integration into triage.
 - [x] Append-only finding lifecycle transition validation and event replay.
 - [ ] Persistent finding storage, workflow approvals, remediation previews, and vulnerability lifecycle service.
 - [ ] Additional network formats (including Wireshark/tshark exports), Kubescape/Tetragon and identity-provider report ingestion, security tests, and authorized lab validation.
