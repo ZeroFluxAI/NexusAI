@@ -343,6 +343,15 @@ class WorkerSupervisor(Protocol):
     ) -> WorkerResult:
         """Wait within the hard timeout, poll the guard, and stop on a failed guard."""
 
+    def read_output(
+        self,
+        worker_handle: str,
+        output_ref: str,
+        *,
+        max_bytes: int,
+    ) -> bytes:
+        """Retrieve bounded output bytes from this worker's opaque output reference."""
+
     def terminate(self, worker_handle: str, *, reason: str) -> bool:
         """Terminate the complete worker process tree and confirm termination."""
 
