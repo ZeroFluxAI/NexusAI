@@ -46,7 +46,37 @@ score rather than increasing it.
   each path.
 - Does not infer edges, claim exploitability, or execute any action.
 
-### Network telemetry importers\n- Add strict, bounded JSONL importers for Zeek `conn.log` records and Suricata EVE `flow`/`alert` records.\n- Validate IP addresses, ports, event types, stable source identifiers, and record sizes before normalization.\n- Zeek connections and Suricata flow events become explicitly observed network edges with source/evidence provenance. Suricata alerts become detection signals, not vulnerability claims or graph edges.\n- Importers parse caller-supplied text only; they do not launch sensors, capture traffic, or contact remote systems.\n\n### Asset identity resolution\n- Accept explicit, evidence-backed claims mapping a source-specific identifier to a canonical asset identifier within a declared namespace.\n- Resolve only exact namespace/identifier matches; preserve source names, claim IDs, and evidence references.\n- Conflicting canonical targets remain unresolved and are marked conflicted; confidence is downgraded to unknown.\n- Agreement never raises confidence above the weakest contributing claim, and repeated claims from one source do not count as independent sourcing.\n\n### Cloud posture report importer\n- Add a bounded parser for Prowler JSON-OCSF Detection Finding exports (class UID 2004).\n- Preserve provider/account/region/resource identity, check ID, status, severity, finding UID, and evidence provenance. Multi-resource findings expand to one signal per resource while retaining the original finding evidence ID.\n- Prowler Kubernetes provider records are mapped to the Kubernetes domain; other providers map to cloud. The parser imports exported JSON only and does not authenticate or call cloud APIs.\n\n### Format references\n- Zeek `conn.log`: https://docs.zeek.org/en/current/reference/logs/conn.html\n- Suricata EVE JSON: https://docs.suricata.io/en/latest/output/eve/eve-json-format.html\n- Prowler JSON-OCSF example: https://github.com/prowler-cloud/prowler/blob/master/examples/output/example_output_aws.ocsf.json\n- OCSF Detection Finding class: https://github.com/ocsf/ocsf-schema/blob/main/events/findings/detection_finding.json\n\n## Security and trust boundaries
+### Network telemetry importers
+- Add strict, bounded JSONL importers for Zeek `conn.log` records and Suricata EVE `flow`/`alert` records.
+- Validate IP addresses, ports, event types, stable source identifiers, and record sizes before normalization.
+- Zeek connections and Suricata flow events become explicitly observed network edges with source/evidence provenance. Suricata alerts become detection signals, not vulnerability claims or graph edges.
+- Importers parse caller-supplied text only; they do not launch sensors, capture traffic, or contact remote systems.
+
+### Asset identity resolution
+- Accept explicit, evidence-backed claims mapping a source-specific identifier to a canonical asset identifier within a declared namespace.
+- Resolve only exact namespace/identifier matches; preserve source names, claim IDs, and evidence references.
+- Conflicting canonical targets remain unresolved and are marked conflicted; confidence is downgraded to unknown.
+- Agreement never raises confidence above the weakest contributing claim, and repeated claims from one source do not count as independent sourcing.
+
+### Cloud posture report importer
+- Add a bounded parser for Prowler JSON-OCSF Detection Finding exports (class UID 2004).
+- Preserve provider/account/region/resource identity, check ID, status, severity, finding UID, and evidence provenance. Multi-resource findings expand to one signal per resource while retaining the original finding evidence ID.
+- Prowler Kubernetes provider records are mapped to the Kubernetes domain; other providers map to cloud. The parser imports exported JSON only and does not authenticate or call cloud APIs.
+
+### ScoutSuite report importer
+- Parse exported ScoutSuite JSON or its documented `scoutsuite_results =` JavaScript-assignment wrapper without executing JavaScript.
+- Normalize finding rule items into configuration signals while retaining provider, account, service, rule key, severity level, resource path, and report-level evidence provenance.
+- Require provider identity from the caller because it is not reliably present in every report version. Kubernetes domain mapping occurs only when the caller explicitly supplies `provider='kubernetes'`.
+- Reject duplicate JSON keys, executable JavaScript, malformed paths, oversized reports, and unbounded finding batches.
+- Importer parses offline exports only; no credentials or cloud APIs are used.
+
+### Format references
+- Zeek `conn.log`: https://docs.zeek.org/en/current/reference/logs/conn.html
+- Suricata EVE JSON: https://docs.suricata.io/en/latest/output/eve/eve-json-format.html
+- Prowler JSON-OCSF example: https://github.com/prowler-cloud/prowler/blob/master/examples/output/example_output_aws.ocsf.json
+- OCSF Detection Finding class: https://github.com/ocsf/ocsf-schema/blob/main/events/findings/detection_finding.json
+
+## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
 - Multiple observations from one source do not count as independent sourcing.
 - Tool-reported observations remain tool-reported.
