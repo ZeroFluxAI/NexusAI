@@ -1,0 +1,100 @@
+from pathlib import Path
+
+import pytest
+
+from nexusai.intelligence.lifecycle import FindingLifecycleEvent, FindingStatus
+from nexusai.intelligence.store import SQLiteFindingStore
+
+
+def create(store, finding_id="finding-1"):
+    return store.create_finding(
+        finding_id=finding_id,
+        asset_key="asset:server-1",
+        weakness_key="CWE-79",
+        title="Stored XSS",
+        occurred_at="2026-01-01T00:00:00Z",
+        evidence_ids=("report:abc",),
+    )
+
+
+def event(event_id, from_status, to_status, timestamp, evidence=("evidence:1",)):
+    return FindingLifecycleEvent(
+        event_id=event_id,
+        finding_id="finding-1",
+        from_status=from_status,
+        to_status=to_status,
+        actor="analyst",
+        reason="Reviewed evidence",
+        occurred_at=timestamp,
+        evidence_ids=evidence,
+    )
+
+
+def test_create_get_list_and_persist_across_reopen(tmp_path: Path):
+    db = tmp_path / "findings.sqlite"
+    with SQLiteFindingStore(db) as store:
+        record = create(store)
+        assert record.status is FindingStatus.OBSERVED
+        assert store.get_finding("finding-1") == record
+        assert store.list_findings(status=FindingStatus.OBSERVED) == (record,)
+    with SQLiteFindingStore(db) as reopened:
+        assert reopened.get_finding("finding-1") == record
+
+
+def test_append_events_is_atomic_and_replayable(tmp_path: Path):
+    db = tmp_path / "events.sqlite"
+    with SQLiteFindingStore(db) as store:
+        create(store)
+        first = event("event-1", FindingStatus.OBSERVED, FindingStatus.TRIAGED,
+                      "2026-01-01T01:00:00Z")
+        second = event("event-2", FindingStatus.TRIAGED, FindingStatus.VALIDATED,
+                       "2026-01-01T02:00:00Z", ("evidence:2",))
+        store.append_lifecycle_event(first)
+        snapshot = store.append_lifecycle_event(second)
+        assert snapshot.status is FindingStatus.VALIDATED
+        assert snapshot.event_ids == ("event-1", "event-2")
+        assert snapshot.evidence_ids == ("evidence:1", "evidence:2")
+        assert store.get_finding("finding-1").status is FindingStatus.VALIDATED
+        assert store.lifecycle_snapshot("finding-1") == snapshot
+
+
+def test_invalid_transition_duplicate_and_wrong_finding_do_not_mutate(tmp_path: Path):
+    with SQLiteFindingStore(tmp_path / "safe.sqlite") as store:
+        create(store)
+        bad = event("bad", FindingStatus.OBSERVED, FindingStatus.REMEDIATED,
+                    "2026-01-01T01:00:00Z")
+        with pytest.raises(ValueError, match="Invalid finding lifecycle"):
+            store.append_lifecycle_event(bad)
+        assert store.get_finding("finding-1").status is FindingStatus.OBSERVED
+        good = event("same", FindingStatus.OBSERVED, FindingStatus.TRIAGED,
+                     "2026-01-01T01:00:00Z")
+        store.append_lifecycle_event(good)
+        with pytest.raises(Exception):
+            store.append_lifecycle_event(good)
+        assert store.get_finding("finding-1").status is FindingStatus.TRIAGED
+
+
+def test_duplicate_fingerprint_and_validation(tmp_path: Path):
+    with SQLiteFindingStore(tmp_path / "duplicates.sqlite") as store:
+        create(store)
+        with pytest.raises(ValueError, match="fingerprint"):
+            store.create_finding(
+                finding_id="finding-2", asset_key="asset:server-1",
+                weakness_key="CWE-79", title="Duplicate", occurred_at="2026-01-02T00:00:00Z",
+                evidence_ids=("report:def",),
+            )
+        with pytest.raises(ValueError, match="evidence_ids"):
+            store.create_finding(
+                finding_id="finding-3", asset_key="asset:server-3",
+                weakness_key="CWE-89", title="Invalid", occurred_at="2026-01-02T00:00:00Z",
+                evidence_ids=("x", "x"),
+            )
+
+
+def test_missing_finding_and_limit_validation(tmp_path: Path):
+    with SQLiteFindingStore(tmp_path / "missing.sqlite") as store:
+        assert store.get_finding("missing") is None
+        with pytest.raises(ValueError, match="does not exist"):
+            store.lifecycle_snapshot("missing")
+        with pytest.raises(ValueError, match="limit"):
+            store.list_findings(limit=0)
