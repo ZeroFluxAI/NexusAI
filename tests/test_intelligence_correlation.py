@@ -85,3 +85,22 @@ def test_observation_rejects_mutable_or_untyped_evidence():
         SecurityObservation("x", "src", "web", "asset", "weakness", "title", evidence_ids=["ev"])
     with pytest.raises(ValueError, match="Evidence IDs"):
         SecurityObservation("x", "src", "web", "asset", "weakness", "title", evidence_ids=(None,))
+
+
+def test_observation_evidence_metadata_is_bounded_and_rejects_controls():
+    with pytest.raises(ValueError, match="at most 64"):
+        SecurityObservation(
+            "x", "src", "web", "asset", "weakness", "title",
+            evidence_ids=tuple(f"ev-{i}" for i in range(65)),
+        )
+    with pytest.raises(ValueError, match="control characters"):
+        SecurityObservation("bad\nsource", "src", "web", "asset", "weakness", "title")
+
+
+def test_correlation_rejects_unbounded_observation_iterables(monkeypatch):
+    import nexusai.intelligence.correlation as correlation
+
+    monkeypatch.setattr(correlation, "MAX_OBSERVATIONS", 2)
+    values = (observation(str(index), "source") for index in range(3))
+    with pytest.raises(ValueError, match="item limit"):
+        correlate_observations(values)
