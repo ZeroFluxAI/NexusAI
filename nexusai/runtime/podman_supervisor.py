@@ -145,8 +145,11 @@ class PodmanWorkerSupervisor:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise PodmanSupervisorError("Podman command failed or timed out.") from exc
         if check and result.returncode != 0:
-            detail = (result.stderr or "").strip()[:512]
-            raise PodmanSupervisorError(f"Podman rejected a required operation: {detail}")
+            # stderr can contain host paths, image references and runtime metadata;
+            # keep it out of API-visible exceptions and durable audit records.
+            raise PodmanSupervisorError(
+                f"Podman command failed with exit status {result.returncode}."
+            )
         return result
 
     def _verify_rootless_runtime(self) -> None:
