@@ -1,5 +1,6 @@
 """Local SQLite file permission hardening helpers."""
 from __future__ import annotations
+from __future__ import annotations
 
 import os
 from pathlib import Path
@@ -25,7 +26,7 @@ def prepare_private_sqlite_path(value: str | Path) -> str:
 
 
 def backup_sqlite_connection(
-    connection: "sqlite3.Connection",
+    connection: sqlite3.Connection,
     destination: str | Path,
     *,
     source_path: str | Path | None = None,
