@@ -350,7 +350,7 @@ class EngagementStore:
         self, engagement_id: str, subject: str, expected_role: str,
     ) -> bool:
         """One-query execution guard for current engagement state and RBAC role."""
-        engagement_id = self._validate_uuid(engagement_id, "engagement_id")
+        self._uuid(engagement_id, "engagement_id")
         subject = self._subject(subject)
         if expected_role not in {"owner", "admin", "operator", "reviewer", "viewer"}:
             return False
