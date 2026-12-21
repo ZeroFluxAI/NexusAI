@@ -95,7 +95,7 @@ def authenticated_api_handler(
             if content_types[0].split(";", 1)[0].strip().lower() != "application/json":
                 raise ValueError("application_json_required")
             raw = lengths[0]
-            if not raw.isascii() or not raw.isdecimal():
+            if not raw.isascii() or not raw.isdecimal() or len(raw) > 6:
                 raise ValueError("content_length_must_be_decimal")
             length = int(raw)
             if not 1 <= length <= MAX_API_BODY_BYTES:
@@ -111,17 +111,23 @@ def authenticated_api_handler(
                 raise ValueError("json_object_required")
             return payload
 
+        def _single_header(self, name, *, required=False):
+            values = self.headers.get_all(name, [])
+            if len(values) > 1 or (required and len(values) != 1):
+                raise ValueError("ambiguous_or_missing_" + name.lower().replace("-", "_"))
+            return values[0] if values else None
+
         def _principal(self):
-            return sessions.authenticate(self.headers.get("Cookie"))
+            return sessions.authenticate(self._single_header("Cookie"))
 
         def _csrf(self):
             principal = self._principal()
             sessions.authorize_mutation(
                 method=self.command,
-                origin=self.headers.get("Origin"),
-                host=self.headers.get("Host"),
-                cookie_header=self.headers.get("Cookie"),
-                csrf_header=self.headers.get("X-CSRF-Token"),
+                origin=self._single_header("Origin", required=True),
+                host=self._single_header("Host", required=True),
+                cookie_header=self._single_header("Cookie", required=True),
+                csrf_header=self._single_header("X-CSRF-Token", required=True),
             )
             return principal
 
@@ -135,7 +141,11 @@ def authenticated_api_handler(
                     self._send(503, {"error": "oidc_unavailable"})
                 return
             if parsed.path == "/auth/callback":
-                params = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                try:
+                    params = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                except ValueError:
+                    self._send(400, {"error": "invalid_oidc_callback"})
+                    return
                 if set(params) != {"state", "code"} or any(len(v) != 1 for v in params.values()):
                     self._send(400, {"error": "invalid_oidc_callback"})
                     return
