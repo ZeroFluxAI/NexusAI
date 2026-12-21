@@ -333,6 +333,22 @@ class EngagementAuthorizationService:
             engagement_id, subject, actor=principal.subject,
         )
 
+    def get_scope_rules(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.membership(engagement_id, principal.subject)
+        return self._store.scope_rules(engagement_id)
+
+    def replace_scope(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+        scope: tuple[ScopeRule, ...],
+    ) -> None:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.replace_scope(engagement_id, scope, actor=principal.subject)
+
     def list_engagements(self, principal: AuthenticatedPrincipal, *, limit: int = 100):
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
