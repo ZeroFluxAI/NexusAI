@@ -199,3 +199,10 @@ and Host, and double-submit CSRF checks as job submission and cancellation.
   new role. Owner/admin assignment restrictions are enforced in the store, and
   role changes are audited. A changed role invalidates any active job bound to
   the member's previous role on the next execution guard poll.
+
+- `GET /api/engagements/{engagement_id}/scope` returns the current scope rules
+  to engagement members.
+- `POST /api/engagements/{engagement_id}/scope` replaces the complete bounded
+  scope rule set and is restricted to owners/admins. Jobs persist the canonical
+  scope digest; changing scope invalidates active jobs on the next worker guard
+  poll, in addition to membership and engagement-status changes.
