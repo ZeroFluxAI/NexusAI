@@ -80,6 +80,7 @@ class WorkerDispatcher:
                 authorization,
                 current_policy_version=authorization.policy_version,
                 execution_guard=guard,
+                authorization_verifier=self._coordinator.verify_dispatch_authorization,
             )
             start_verified_worker(
                 self._supervisor,
@@ -88,6 +89,7 @@ class WorkerDispatcher:
                 authorization,
                 current_policy_version=authorization.policy_version,
                 execution_guard=guard,
+                authorization_verifier=self._coordinator.verify_dispatch_authorization,
             )
             started = True
 
