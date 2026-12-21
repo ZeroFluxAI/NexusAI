@@ -23,8 +23,12 @@ class RiskBenchmarkCase:
     observed_band: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.case_id, str) or not self.case_id.strip() or len(self.case_id) > 128:
-            raise ValueError("case_id must be a non-empty string up to 128 characters.")
+        if (
+            not isinstance(self.case_id, str) or not self.case_id.strip()
+            or len(self.case_id) > 128
+            or any(ord(char) < 32 for char in self.case_id)
+        ):
+            raise ValueError("case_id must be a non-empty string up to 128 characters without controls.")
         if type(self.predicted_score) is not int or not 0 <= self.predicted_score <= 100:
             raise ValueError("predicted_score must be an integer from 0 to 100.")
         if not isinstance(self.observed_band, str) or self.observed_band not in _LABEL_TO_INDEX:
