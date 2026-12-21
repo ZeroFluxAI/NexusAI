@@ -5,6 +5,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
+import tarfile
 
 from nexusai.core.models import ResourceBudget, RiskLevel
 from nexusai.runtime.contracts import FilesystemMount, NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits
@@ -41,9 +42,20 @@ class FakePodman:
                     "SecurityOpt": ["no-new-privileges"], "PidsLimit": 16,
                     "Memory": 128 * 1024 * 1024, "MemorySwap": 128 * 1024 * 1024, "NanoCpus": 500_000_000,
                 },
-                "State": {"Running": False},
+                "State": {"Running": False, "Paused": False},
             }
             return CompletedProcess(command, 0, name, "")
+        if args and args[0] == "pause":
+            self.containers[args[-1]]["State"]["Paused"] = True
+            return CompletedProcess(command, 0, "", "")
+        if args and args[0] == "cp":
+            archive = io.BytesIO()
+            payload = b"file-report"
+            with tarfile.open(fileobj=archive, mode="w") as bundle:
+                info = tarfile.TarInfo(name=args[-3].split("/")[-1])
+                info.size = len(payload)
+                bundle.addfile(info, io.BytesIO(payload))
+            return CompletedProcess(command, 0, archive.getvalue(), b"")
         if args and args[0] == "exec":
             return CompletedProcess(command, 0, "file-report", "")
         if args and args[0] == "inspect":
