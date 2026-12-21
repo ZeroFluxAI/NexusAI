@@ -249,6 +249,16 @@ class EngagementAuthorizationService:
             raise EngagementAccessDenied("Job is not available to this principal.") from None
         return job
 
+    def list_job_events(self, principal: AuthenticatedPrincipal, job_id: str, *, limit: int = 100):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        try:
+            job = self._jobs.get_job(job_id)
+            self._store.membership(job.engagement_id, principal.subject)
+            return self._jobs.list_job_events(job_id, limit=limit)
+        except (KeyError, ValueError):
+            raise EngagementAccessDenied("Job is not available to this principal.") from None
+
     def list_jobs(self, principal: AuthenticatedPrincipal, engagement_id: str, *, limit: int = 100):
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
