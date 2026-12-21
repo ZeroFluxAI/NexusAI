@@ -133,7 +133,7 @@ def test_api_client_rejects_duplicate_content_type_headers():
     response.headers.add_header("Content-Type", "text/html")
     client = DefectDojoReadOnlyClient(
         "https://dojo.example", "test-token",
-        opener=FakeOpener([response]),
+        opener=FakeOpener([response], []),
     )
     with pytest.raises(ValueError, match="exactly one Content-Type"):
         client.fetch_findings()
