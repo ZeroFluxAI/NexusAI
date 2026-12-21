@@ -163,3 +163,21 @@ def test_oidc_verifier_rejects_unexpected_jose_header_fields(oidc_material, extr
     )
     with pytest.raises(OIDCAuthenticationError, match="token header"):
         authenticator.authenticate(token, expected_nonce=nonce)
+
+
+def test_oidc_verifier_rejects_mismatched_azp_even_with_single_audience(oidc_material):
+    _, private_key, jwk, nonce, claims, _ = oidc_material
+    claims = dict(claims, azp="another-client")
+    token = jwt.encode(
+        claims, private_key, algorithm="RS256",
+        headers={"kid": "signing-key-1", "typ": "JWT"},
+    )
+    authenticator = OIDCAuthenticator(
+        issuer="https://issuer.example",
+        client_id="nexusai-client",
+        jwks_provider=lambda: {"keys": [jwk]},
+        allowed_acr=frozenset({"urn:example:loa:2"}),
+        required_amr=frozenset({"mfa"}),
+    )
+    with pytest.raises(OIDCAuthenticationError, match="authorized party"):
+        authenticator.authenticate(token, expected_nonce=nonce)
