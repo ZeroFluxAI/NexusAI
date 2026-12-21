@@ -57,7 +57,7 @@ manifest, pinned image and reviewed upstream tool version.
 - [x] SQLCipher-backed browser sessions, hashed tokens, key-provider support, CSRF cookie/header verification, exact Origin/Host checks, logout and revocation.
 - [x] Authenticated TLS HTTP handler for engagement create/list/read, membership/status management, policy-bound job submit/read/list/events and role-checked cancellation.
 - [x] Encrypted request blob references are retained only in durable metadata and redacted from all HTTP job responses.
-- [x] Execution-time membership/role and active-engagement guard is rechecked before start, dispatch authorization, request decryption and every worker execution poll.
+- [x] Execution-time membership/role, active-engagement status and canonical scope digest are rechecked before start, dispatch authorization, request decryption and every worker execution poll; scope replacement revokes existing jobs.
 - [ ] Live issuer/JWKS rotation, production reverse-proxy, key-vault ACL and browser-flow integration tests.
 - [ ] SAML support if required by the deployment.
 - [x] Expose authenticated engagement/job HTTP API handler; frontend dashboard integration remains open.
