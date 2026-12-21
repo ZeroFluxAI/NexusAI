@@ -87,3 +87,10 @@ def test_edge_signal_requires_explicit_target_and_type():
     item = signal(domain=SecurityDomain.NETWORK, kind=SignalKind.NETWORK_EDGE)
     with pytest.raises(ValueError, match="target_asset"):
         relationship_from_signal(item)
+
+
+def test_domain_signal_rejects_mutable_provenance_and_attributes():
+    with pytest.raises(TypeError, match="immutable tuple"):
+        DomainSignal("s", SecurityDomain.CLOUD, SignalKind.ASSET, "src", "asset", "summary", ["ev"])
+    with pytest.raises(TypeError, match="immutable tuple"):
+        DomainSignal("s", SecurityDomain.CLOUD, SignalKind.ASSET, "src", "asset", "summary", ("ev",), [["k", "v"]])
