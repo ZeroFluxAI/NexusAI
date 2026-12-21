@@ -134,7 +134,7 @@ def authenticated_api_handler(
                 raise ValueError("incomplete_request_body")
             try:
                 payload = json.loads(
-                    data, object_pairs_hook=_strict_object,
+                    data.decode("utf-8"), object_pairs_hook=_strict_object,
                     parse_constant=_reject_json_constant,
                 )
             except (UnicodeError, json.JSONDecodeError):
