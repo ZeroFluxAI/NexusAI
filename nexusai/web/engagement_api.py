@@ -1,0 +1,256 @@
+"""Authenticated engagement/job HTTP API and OIDC browser callback routes.
+
+Bind this handler only to a trusted HTTPS listener. It intentionally does not
+provide a scanner execution endpoint; job submission remains policy-service
+driven and requires an application-specific PolicyRequest builder.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import asdict, is_dataclass
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlsplit
+
+from nexusai.core.models import ScopeRule
+from nexusai.engagements.service import (
+    EngagementAccessDenied, EngagementAuthorizationService,
+)
+from nexusai.engagements.store import EngagementStore
+from nexusai.engagements.oidc_flow import OIDCAuthorizationFlow, OIDCFlowError
+from nexusai.engagements.session_store import OIDCSessionError, OIDCSessionStore
+from nexusai.web.oidc_middleware import OIDCBrowserSessionMiddleware
+
+
+MAX_API_BODY_BYTES = 256 * 1024
+
+
+def _json_value(value):
+    if is_dataclass(value):
+        return asdict(value)
+    if isinstance(value, tuple):
+        return [_json_value(item) for item in value]
+    if isinstance(value, list):
+        return [_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _json_value(item) for key, item in value.items()}
+    if hasattr(value, "value") and isinstance(value.value, str):
+        return value.value
+    return value
+
+
+def authenticated_api_handler(
+    *,
+    authorization_flow: OIDCAuthorizationFlow,
+    session_store: OIDCSessionStore,
+    sessions: OIDCBrowserSessionMiddleware,
+    authorization: EngagementAuthorizationService,
+    engagements: EngagementStore,
+):
+    """Build a bounded handler with explicit session/CSRF checks on mutations."""
+    for name, value in (
+        ("authorization_flow", authorization_flow),
+        ("session_store", session_store),
+        ("sessions", sessions),
+        ("authorization", authorization),
+        ("engagements", engagements),
+    ):
+        if value is None:
+            raise TypeError(f"{name} is required.")
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "NexusAI/0.1"
+        sys_version = ""
+
+        def _send(self, status: int, value=None, *, headers=(), location=None):
+            body = b"" if value is None else json.dumps(
+                _json_value(value), ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+            self.send_header("X-Frame-Options", "DENY")
+            if location is not None:
+                self.send_header("Location", location)
+            for name, value in headers:
+                self.send_header(name, value)
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def _read_json(self):
+            if self.headers.get_all("Transfer-Encoding", []):
+                raise ValueError("transfer_encoding_not_supported")
+            lengths = self.headers.get_all("Content-Length", [])
+            content_types = self.headers.get_all("Content-Type", [])
+            if len(lengths) != 1:
+                raise ValueError("exactly_one_content_length_required")
+            if len(content_types) != 1:
+                raise ValueError("exactly_one_content_type_required")
+            if content_types[0].split(";", 1)[0].strip().lower() != "application/json":
+                raise ValueError("application_json_required")
+            raw = lengths[0]
+            if not raw.isascii() or not raw.isdecimal():
+                raise ValueError("content_length_must_be_decimal")
+            length = int(raw)
+            if not 1 <= length <= MAX_API_BODY_BYTES:
+                raise ValueError("request_body_size_out_of_range")
+            data = self.rfile.read(length)
+            if len(data) != length:
+                raise ValueError("incomplete_request_body")
+            try:
+                payload = json.loads(data)
+            except (UnicodeError, json.JSONDecodeError):
+                raise ValueError("invalid_json") from None
+            if not isinstance(payload, dict):
+                raise ValueError("json_object_required")
+            return payload
+
+        def _principal(self):
+            return sessions.authenticate(self.headers.get("Cookie"))
+
+        def _csrf(self):
+            principal = self._principal()
+            sessions.authorize_mutation(
+                method=self.command,
+                origin=self.headers.get("Origin"),
+                host=self.headers.get("Host"),
+                cookie_header=self.headers.get("Cookie"),
+                csrf_header=self.headers.get("X-CSRF-Token"),
+            )
+            return principal
+
+        def do_GET(self):
+            parsed = urlsplit(self.path)
+            if parsed.path == "/auth/login":
+                try:
+                    request = authorization_flow.begin()
+                    self._send(302, location=request.authorization_url)
+                except OIDCFlowError:
+                    self._send(503, {"error": "oidc_unavailable"})
+                return
+            if parsed.path == "/auth/callback":
+                params = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if set(params) != {"state", "code"} or any(len(v) != 1 for v in params.values()):
+                    self._send(400, {"error": "invalid_oidc_callback"})
+                    return
+                try:
+                    principal = authorization_flow.complete(state=params["state"][0], code=params["code"][0])
+                    credentials = session_store.create_session(principal)
+                    cookie_headers = sessions.issue_cookie_headers(credentials)
+                    self._send(303, None, headers=(
+                        ("Set-Cookie", cookie_headers[0]), ("Set-Cookie", cookie_headers[1]),
+                    ), location="/")
+                except (OIDCFlowError, OIDCSessionError):
+                    self._send(401, {"error": "oidc_authentication_failed"})
+                except Exception:
+                    self._send(503, {"error": "oidc_unavailable"})
+                return
+
+            try:
+                principal = self._principal()
+                if parsed.path == "/api/me":
+                    self._send(200, {
+                        "subject": principal.subject,
+                        "issuer": principal.issuer,
+                        "authentication_context": principal.authentication_context,
+                    })
+                    return
+                parts = [part for part in parsed.path.split("/") if part]
+                if len(parts) == 3 and parts[:2] == ["api", "engagements"]:
+                    engagement = engagements.get(parts[2])
+                    engagements.membership(parts[2], principal.subject)
+                    self._send(200, engagement)
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "jobs":
+                    params = parse_qs(parsed.query)
+                    limit_values = params.get("limit", ["100"])
+                    if len(limit_values) != 1 or not limit_values[0].isascii() or not limit_values[0].isdecimal():
+                        raise ValueError("invalid_limit")
+                    jobs = authorization.list_jobs(principal, parts[2], limit=int(limit_values[0]))
+                    self._send(200, jobs)
+                    return
+                if len(parts) == 3 and parts[:2] == ["api", "jobs"]:
+                    self._send(200, authorization.get_job(principal, parts[2]))
+                    return
+                self._send(404, {"error": "not_found"})
+            except OIDCSessionError:
+                self._send(401, {"error": "authentication_required"})
+            except EngagementAccessDenied:
+                self._send(404, {"error": "not_found"})
+            except (KeyError, ValueError):
+                self._send(404, {"error": "not_found"})
+
+        def do_POST(self):
+            parsed = urlsplit(self.path)
+            if parsed.path == "/auth/logout":
+                try:
+                    self._csrf()
+                    cleared = sessions.logout(self.headers.get("Cookie"))
+                    self._send(200, {"status": "logged_out"}, headers=(
+                        ("Set-Cookie", cleared[0]), ("Set-Cookie", cleared[1]),
+                    ))
+                except OIDCSessionError:
+                    self._send(403, {"error": "csrf_or_session_rejected"})
+                return
+            try:
+                principal = self._csrf()
+                payload = self._read_json() if parsed.path != "/auth/logout" else {}
+                parts = [part for part in parsed.path.split("/") if part]
+                if parsed.path == "/api/engagements":
+                    name = payload.get("name")
+                    status = payload.get("status", "draft")
+                    raw_scope = payload.get("scope")
+                    if not isinstance(name, str) or not isinstance(raw_scope, list) or not 1 <= len(raw_scope) <= 256:
+                        raise ValueError("name_and_bounded_scope_required")
+                    engagement_id = str(uuid.uuid4())
+                    scope = []
+                    for item in raw_scope:
+                        if not isinstance(item, dict) or set(item) != {"rule_id", "effect", "target_pattern", "operations"}:
+                            raise ValueError("invalid_scope_rule")
+                        operations = item["operations"]
+                        if not isinstance(operations, list) or not 1 <= len(operations) <= 64:
+                            raise ValueError("invalid_scope_operations")
+                        scope.append(ScopeRule(
+                            engagement_id=engagement_id, rule_id=item["rule_id"],
+                            effect=item["effect"], target_pattern=item["target_pattern"],
+                            operations=tuple(operations),
+                        ))
+                    record = engagements.create(
+                        engagement_id=engagement_id, name=name, owner=principal.subject,
+                        scope=tuple(scope), status=status,
+                    )
+                    self._send(201, record)
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "cancel":
+                    job = authorization.cancel_job(principal, parts[2])
+                    self._send(202, job)
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "status":
+                    status = payload.get("status")
+                    record = engagements.set_status(parts[2], status, actor=principal.subject)
+                    self._send(200, record)
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "members":
+                    subject, role = payload.get("subject"), payload.get("role")
+                    member = engagements.add_member(parts[2], subject, role, actor=principal.subject)
+                    self._send(201, member)
+                    return
+                self._send(404, {"error": "not_found"})
+            except OIDCSessionError:
+                self._send(403, {"error": "csrf_or_session_rejected"})
+            except EngagementAccessDenied:
+                self._send(403, {"error": "forbidden"})
+            except (KeyError, ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:160]})
+
+        def log_message(self, format, *args):
+            # Never log callback codes, cookie headers, bearer tokens or payloads.
+            return
+
+    return Handler
