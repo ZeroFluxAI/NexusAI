@@ -15,13 +15,16 @@ minimum boundary; it is not evidence that a deployment has implemented it.
    the exact request digest, engagement, capability, adapter version and budget.
 2. The runtime constructs an immutable WorkerLaunchSpec. The executable and
    arguments are explicit; shell command strings are not accepted.
-3. The supervisor launches only a digest-pinned worker image and applies
-   filesystem, network, privilege, process and resource restrictions.
+3. The supervisor provisions a dormant sandbox from a digest-pinned image and
+   applies filesystem, network, privilege, process and resource restrictions.
+   Provisioning must not start the tool executable.
 4. The supervisor returns a signed, short-lived IsolationAttestation.
 5. The runtime verifies the signature against a trusted supervisor key and
    checks the attested spec and image digests plus every mandatory control.
-6. Only after successful verification may the adapter receive bounded request
-   material. Any failure prevents dispatch and causes termination.
+6. The runtime rechecks the job's policy lease and cancellation guard, then
+   explicitly starts the exact executable/argv. Only then may the adapter
+   receive bounded request material. Any failure prevents dispatch and causes
+   termination.
 7. The worker is monitored for cancellation, deadline, output and policy lease
    expiry. The complete process tree is terminated on cancellation or a
    failed guard.
@@ -56,7 +59,9 @@ at the operating-system or hypervisor boundary; a Python adapter or
 user-provided configuration flag cannot establish isolation.
 
 No attestation, expired attestation, signature failure, missing control,
-digest mismatch, or untrusted supervisor means no execution. The worker must
+digest mismatch, stale policy lease, or untrusted supervisor means no execution.
+A worker is provisioned dormant; tool execution starts only through the second
+runtime gate after the attestation and execution guard pass. The worker must
 be terminated if launch succeeded but attestation fails.
 
 ## Explicitly out of scope
