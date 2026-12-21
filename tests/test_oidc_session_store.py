@@ -99,3 +99,12 @@ def test_session_store_rejects_ambiguous_key_configuration():
             ":memory:", encryption_key=b"k" * 32,
             key_provider=provider, key_id="sessions",
         )
+
+
+def test_cookie_helpers_reject_non_url_safe_token_values():
+    credentials = OIDCSessionCredentials(";" + "s" * 42, "c" * 43, 1234)
+    with pytest.raises(OIDCSessionError):
+        OIDCSessionStore.session_cookie_header(credentials, max_age=600)
+    credentials = OIDCSessionCredentials("s" * 43, ";" + "c" * 42, 1234)
+    with pytest.raises(OIDCSessionError):
+        OIDCSessionStore.csrf_cookie_header(credentials, max_age=600)
