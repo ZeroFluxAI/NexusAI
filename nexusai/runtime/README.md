@@ -22,8 +22,12 @@ the OS/container/hypervisor boundary and cryptographically verify attestations.
 The Python protocol is not proof of isolation.
 
 The dispatcher requires a job already moved to RUNNING through the
-policy-bound coordinator. It derives dispatch authorization from the durable
-job record; it does not accept authorization from AI output. The supervisor
+policy-bound coordinator and a trusted launch-spec validator backed by an
+immutable adapter manifest. That validator must confirm the executable,
+argument vector, pinned image, mounts and network destinations are exactly
+permitted for the registered adapter and approved request. Missing or failed
+validation blocks provisioning. The dispatcher derives dispatch authorization
+from the durable job record; it does not accept authorization from AI output. The supervisor
 must poll the supplied execution guard during execution, enforce hard resource
 and output limits, and confirm process-tree termination.
 
