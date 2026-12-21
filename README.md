@@ -63,7 +63,7 @@ their use.
 
 The runtime dispatcher is not yet backed by a concrete production worker
 supervisor, and the evidence service still requires a concrete encrypted blob
-backend. Twelve JSON
+backend. Thirteen JSON
 Schemas are provided; JSON syntax parsing is not a substitute for formal
 schema validation or runtime testing. No integrations have been executed,
 and production readiness is not established.
