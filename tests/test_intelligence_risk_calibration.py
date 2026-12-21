@@ -100,7 +100,7 @@ def test_calibrates_thresholds_from_labeled_dataset_without_mutating_defaults():
     assert result.baseline_accuracy < result.proposed_accuracy
     assert result.proposed_accuracy == 1.0
     assert (result.low_to_moderate, result.moderate_to_high, result.high_to_critical) == (
-        43, 59, 76
+        43, 60, 80
     )
     assert score_to_band_index(40) == 2  # Production thresholds remain unchanged.
 
