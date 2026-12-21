@@ -70,17 +70,27 @@ control has been installed or verified.
 - [x] Infrastructure-as-code security: Checkov.
 
 ## Phase 2 — Advanced security domains and intelligence
+
+### Delivered foundation on `feature/phase2-security-intelligence`
+- [x] Exact-key cross-domain observation correlation with source/domain/evidence provenance.
+- [x] Independent-source indicator requiring more than one distinct source.
+- [x] Deterministic, explainable 0-100 triage heuristic with explicit confidence reduction and versioned factors.
+- [x] Unit tests for correlation, duplicate rejection, scoring, and input bounds.
+
+### Remaining Phase 2 work
 - [ ] Network telemetry and detection (Zeek, Suricata, Wireshark).
 - [ ] Cloud posture (Prowler, ScoutSuite).
 - [ ] Kubernetes and runtime security (Kubescape, kube-bench, Falco, Tetragon).
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
-- [ ] Cross-domain asset, dependency, cloud, identity, and vulnerability
-      correlation.
-- [ ] Risk scoring based on exposure, asset criticality, confidence, and
-      evidence quality.
+- [ ] Asset identity resolution and explicit relationship graph.
+- [ ] Evidence-backed attack-path candidates with uncertainty and provenance.
+- [ ] Risk model calibration and evidence-quality integration.
 - [ ] Remediation previews and vulnerability lifecycle tracking.
+- [ ] Domain-specific adapters, security tests, and authorized lab validation.
+
+See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
 
 ## Phase 3 — AI-assisted security operations
 - [ ] Local Ollama and optional compatible remote providers.
