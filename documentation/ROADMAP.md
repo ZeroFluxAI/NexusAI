@@ -28,6 +28,7 @@ Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEG
 - [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
 - [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
 - [x] Add SQLite-backed job metadata, transactional state transitions, idempotency, policy-decision binding, policy-version leases, cooperative cancellation, and a hash-chained job-event table.
+- [x] Add a policy-to-job coordinator for submit, approval, authorization, start, execution-guard, and finish transitions (adapter dispatch remains unimplemented).
 - [ ] Implement worker claiming, cross-process scheduling semantics, secure request-payload storage, and isolated adapter dispatch.
 - [ ] Define and implement resource isolation and per-integration environments.
 
