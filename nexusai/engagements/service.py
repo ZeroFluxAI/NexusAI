@@ -140,7 +140,7 @@ class EngagementAuthorizationService:
             ):
                 return False
             current_scope_digest = JobCoordinator.scope_digest(
-                self._store.scope_rules(job.engagement_id)
+                self._store.scope_rules(job.engagement_id, actor=job.requested_by)
             )
             return current_scope_digest == job.scope_digest
         except Exception:
@@ -344,7 +344,7 @@ class EngagementAuthorizationService:
         if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
         self._store.membership(engagement_id, principal.subject)
-        return self._store.scope_rules(engagement_id)
+        return self._store.scope_rules(engagement_id, actor=principal.subject)
 
     def replace_scope(
         self, principal: AuthenticatedPrincipal, engagement_id: str,
