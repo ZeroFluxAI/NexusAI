@@ -215,8 +215,8 @@ class PodmanWorkerSupervisor:
                 "--ulimit", f"fsize={spec.limits.file_size_bytes}:{spec.limits.file_size_bytes}",
                 "--ulimit", "nofile=256:256",
                 "--user", "65532:65532",
-                "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=67108864",
-                "--tmpfs", f"/output:rw,noexec,nosuid,nodev,size={spec.limits.output_bytes}",
+                "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=67108864,uid=65532,gid=65532",
+                "--tmpfs", f"/output:rw,noexec,nosuid,nodev,size={spec.limits.output_bytes},uid=65532,gid=65532",
                 *mount_args,
                 "--entrypoint", "/usr/bin/sleep",
                 spec.image_digest, "86400",
@@ -273,7 +273,7 @@ class PodmanWorkerSupervisor:
             raise PodmanSupervisorError("Container bind mounts differ from the exact authorized mount list.")
         tmpfs = host.get("Tmpfs") or {}
         if set(tmpfs) != {"/tmp", "/output"} or any(
-            not all(flag in str(value) for flag in ("noexec", "nosuid", "nodev"))
+            not all(flag in str(value) for flag in ("noexec", "nosuid", "nodev", "uid=65532", "gid=65532"))
             for value in tmpfs.values()
         ):
             raise PodmanSupervisorError("Container tmpfs mounts do not match the restricted worker layout.")
