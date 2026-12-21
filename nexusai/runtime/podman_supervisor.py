@@ -107,7 +107,7 @@ class PodmanWorkerSupervisor:
         self._lock = RLock()
         state = Path(state_path).expanduser()
         state.parent.mkdir(parents=True, exist_ok=True)
-        self._state_path = prepare_private_sqlite_path(state)
+        self._state_path = prepare_private_sqlite_path(state, encrypted=database_key is not None)
         self._database_key = database_key
         self._db = connect_database(self._state_path, timeout=5, encryption_key=database_key, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
