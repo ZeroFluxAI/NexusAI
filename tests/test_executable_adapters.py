@@ -118,6 +118,7 @@ def test_nmap_explicit_port_range_is_capped():
     "100.100.100.200",
     "168.63.129.16",
     "fd00:ec2::254",
+    "::ffff:169.254.169.254",
 ])
 def test_target_adapter_rejects_cloud_metadata_addresses(target):
     with pytest.raises(AdapterInputError, match="metadata"):
@@ -128,3 +129,19 @@ def test_target_adapter_accepts_valid_ipv4_ipv6_and_idna_hostname():
     assert EXECUTABLE_ADAPTERS.build("nmap", {"target": "192.0.2.10"}).argv[-1] == "192.0.2.10"
     assert EXECUTABLE_ADAPTERS.build("nmap", {"target": "2001:db8::1"}).argv[-1] == "2001:db8::1"
     assert EXECUTABLE_ADAPTERS.build("nmap", {"target": "xn--bcher-kva.example"}).argv[-1] == "xn--bcher-kva.example"
+
+
+
+@pytest.mark.parametrize("url", [
+    "https://example.org/%2e%2e/private.yaml",
+    "https://example.org/%252e%252e/private.yaml",
+    "https://metadata.google.internal/openapi.json",
+])
+def test_schema_url_rejects_encoded_traversal_and_metadata_hostnames(url):
+    with pytest.raises(AdapterInputError):
+        EXECUTABLE_ADAPTERS.build("schemathesis", {"schema_url": url})
+
+
+def test_target_adapter_rejects_scoped_ipv6_address():
+    with pytest.raises(AdapterInputError, match="Scoped IPv6"):
+        EXECUTABLE_ADAPTERS.build("nmap", {"target": "fe80::1%eth0"})
