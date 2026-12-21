@@ -3,7 +3,8 @@ import json
 import pytest
 
 from nexusai.intelligence.identity_providers import (
-    parse_entra_directory_audit_json,\n    parse_entra_signin_csv,
+    parse_entra_directory_audit_json,
+    parse_entra_signin_csv,
     parse_okta_system_log_jsonl,
 )
 
