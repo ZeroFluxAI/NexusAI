@@ -1,4 +1,4 @@
-﻿# NexusAI
+# NexusAI
 
 **An extensible, local-first AI-assisted cybersecurity platform.**
 
@@ -14,15 +14,19 @@ NexusAI is being developed as a modular security platform that coordinates secur
 - Evidence-backed findings and reproducible reports.
 - Modular integrations with independently maintained projects.
 
-## Architecture
+## Architecture and planning
 
-See [Architecture](documentation/ARCHITECTURE.md), [Security Model](documentation/SECURITY_MODEL.md), and [Roadmap](documentation/ROADMAP.md).
+- [Architecture](documentation/ARCHITECTURE.md)
+- [Security Model](documentation/SECURITY_MODEL.md)
+- [Roadmap](documentation/ROADMAP.md)
+- [Preliminary Source Assessment and Integration Plan](documentation/SOURCE_ASSESSMENT.md)
+- [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 ## Source integrations
 
 Third-party projects are maintained as Git submodules under `integrations/`.
-Their original licences and notices remain applicable.
+Their original licences and notices remain applicable. NexusAI will use adapter boundaries rather than treating the projects as one merged codebase.
 
 ## Development status
 
-Foundation and architecture preparation. No production-readiness or security-validation claim is made at this stage.
+Foundation and preliminary source-assessment phase. The assessment is documentation/manifest-based and is not a full source-code audit. No production-readiness or security-validation claim is made at this stage.
