@@ -52,6 +52,8 @@ class AdapterManifest:
             not isinstance(name, str) or not name for name in self.allowed_environment_names
         ):
             raise TypeError("allowed_environment_names must be a tuple of non-empty strings.")
+        if len(self.allowed_environment_names) > 64:
+            raise ValueError("At most 64 environment names may be allowlisted.")
         if len(set(self.allowed_environment_names)) != len(self.allowed_environment_names):
             raise ValueError("Allowed environment names must be unique.")
         if not isinstance(self.allowed_mounts, tuple) or any(
@@ -64,6 +66,8 @@ class AdapterManifest:
             for item in self.allowed_mounts
         ):
             raise TypeError("allowed_mounts must contain (source_ref, absolute_destination, access) tuples.")
+        if len(self.allowed_mounts) > 32:
+            raise ValueError("At most 32 filesystem mounts may be allowlisted.")
         if len(set(self.allowed_mounts)) != len(self.allowed_mounts):
             raise ValueError("Allowed mounts must be unique.")
         if not isinstance(self.allowed_egress_ports, tuple):
