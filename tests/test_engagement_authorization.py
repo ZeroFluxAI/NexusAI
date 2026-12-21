@@ -62,6 +62,7 @@ def setup_services(tmp_path):
     coordinator = JobCoordinator(engine, jobs)
     service = EngagementAuthorizationService(
         store, engine, coordinator, role_capabilities=role_caps,
+        trusted_issuers=frozenset({"https://identity.example.test"}),
     )
     return store, engine, jobs, service, engagement_id
 
@@ -223,3 +224,14 @@ def test_caller_constructed_authenticated_principal_is_not_trusted(tmp_path):
     )
     with pytest.raises(EngagementAccessDenied, match="verified authenticated principal"):
         service.bind(forged, make_request(engagement_id))
+
+
+
+def test_verified_principal_from_untrusted_issuer_is_denied(tmp_path):
+    _, _, _, service, engagement_id = setup_services(tmp_path)
+    foreign = _principal_from_verified_identity(
+        subject="owner-1", issuer="https://attacker.example.test",
+        authentication_context="mfa",
+    )
+    with pytest.raises(EngagementAccessDenied, match="verified authenticated principal"):
+        service.bind(foreign, make_request(engagement_id))
