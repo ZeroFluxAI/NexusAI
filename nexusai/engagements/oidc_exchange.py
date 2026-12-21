@@ -1,6 +1,7 @@
-"""Bounded HTTPS OIDC authorization-code token exchange (public PKCE client)."""
+"""Bounded HTTPS OIDC authorization-code exchange for public/confidential PKCE clients."""
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Callable
 from urllib.error import HTTPError, URLError
@@ -43,6 +44,7 @@ class OIDCTokenExchange:
         *,
         token_endpoint: str,
         client_id: str,
+        client_secret: str | None = None,
         timeout_seconds: float = 8.0,
         max_response_bytes: int = 65_536,
         opener=None,
@@ -62,12 +64,18 @@ class OIDCTokenExchange:
             raise ValueError("token_endpoint must be HTTPS without credentials or fragment.")
         if not isinstance(client_id, str) or not client_id or len(client_id) > 512 or any(ord(ch) < 33 for ch in client_id):
             raise ValueError("client_id must be a bounded non-empty string.")
+        if client_secret is not None and (
+            not isinstance(client_secret, str) or not client_secret or len(client_secret) > 4096
+            or any(ord(char) < 33 for char in client_secret)
+        ):
+            raise ValueError("client_secret must be a bounded non-empty secret without controls.")
         if type(timeout_seconds) not in (int, float) or not 1 <= timeout_seconds <= 20:
             raise ValueError("timeout_seconds must be between 1 and 20.")
         if type(max_response_bytes) is not int or not 1024 <= max_response_bytes <= 262_144:
             raise ValueError("max_response_bytes must be between 1024 and 262144.")
         self._endpoint = token_endpoint
         self._client_id = client_id
+        self._client_secret = client_secret
         self._timeout = float(timeout_seconds)
         self._max_response = max_response_bytes
         self._opener = opener or build_opener(_NoRedirect())
@@ -82,20 +90,28 @@ class OIDCTokenExchange:
             or len(redirect_uri) > 2048
         ):
             raise OIDCTokenExchangeError("OIDC token exchange failed.")
-        body = urlencode({
+        form = {
             "grant_type": "authorization_code",
             "code": code,
             "redirect_uri": redirect_uri,
-            "client_id": self._client_id,
             "code_verifier": code_verifier,
-        }).encode("ascii")
+        }
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+            "Cache-Control": "no-store",
+        }
+        if self._client_secret is None:
+            form["client_id"] = self._client_id
+        else:
+            basic_credentials = urlencode({
+                "client_id": self._client_id,
+                "client_secret": self._client_secret,
+            }).encode("ascii")
+            headers["Authorization"] = "Basic " + base64.b64encode(basic_credentials).decode("ascii")
+        body = urlencode(form).encode("ascii")
         request = Request(
-            self._endpoint, data=body, method="POST",
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Accept": "application/json",
-                "Cache-Control": "no-store",
-            },
+            self._endpoint, data=body, method="POST", headers=headers,
         )
         try:
             response = self._opener.open(request, timeout=self._timeout)
