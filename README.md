@@ -6,12 +6,13 @@ evidence provenance, normalized observations, and reporting.
 
 ## Phase 1 tool ecosystem
 
-The metadata catalogue covers 27 tools across network discovery,
-attack-surface mapping, web and API testing, SAST, secrets, dependency
-security, SBOM, and IaC. It does not install, enable, or execute listed
-projects. Bounded importers cover selected native formats plus conservative
-generic JSON, JSONL, text-line, SBOM JSON, and hardened XML ingestion for
-additional tools.
+The 27-tool catalogue covers network discovery, attack-surface mapping,
+web and API testing, SAST, secrets, dependency security, SBOM, and IaC.
+Dedicated shell-free command builders validate each tool's arguments and
+output contract, but they do not install or automatically activate third-party
+projects. Exact upstream-version conformance and real-tool execution tests
+remain release gates. Bounded importers cover selected native formats plus
+conservative generic JSON, JSONL, text-line, SBOM JSON, and hardened XML.
 
 All imported observations remain `tool_reported`, not independently
 validated findings.
