@@ -78,7 +78,13 @@ control has been installed or verified.
 - [x] Bounded graph traversal over explicitly supplied evidence-backed asset relationships; paths retain edge provenance.
 - [x] Typed network/cloud/Kubernetes/identity domain signal contracts with bounded attributes and evidence provenance.
 - [x] Explicit identity/network edge signal conversion into graph edges without inferred relationships.
-- [x] Unit tests for correlation, duplicate rejection, scoring, and input bounds.
+- [x] Offline Zeek conn.log and Suricata EVE flow/alert telemetry importers.
+- [x] Offline Prowler OCSF and ScoutSuite cloud posture report importers.
+- [x] Offline kube-bench CIS Kubernetes benchmark report importer.
+- [x] Explicit signal-to-weakness mapping bridge into cross-domain correlation.
+- [x] Conservative asset identity resolution with collision/confidence handling.
+- [x] Append-only finding lifecycle transition validation and replay.
+- [x] Unit tests for parsers, correlation, identity, lifecycle, duplicate rejection, scoring, and input bounds.
 
 ### Remaining Phase 2 work
 - [x] Offline network telemetry report ingestion: Zeek conn.log and Suricata EVE flow/alert.
@@ -116,6 +122,7 @@ documented source/security/licence gates. Pentest-AI's AUP has not been accepted
 
 ## Validation status
 Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
-3.13. Phase 2 CI is run on the PR head across the same Python versions; the
-latest result must be checked before treating this branch snapshot as passed.
+3.13. Phase 2 head `9af0fff390ee2cd4dca51511f4fc58196df175bf` passed 148 tests
+on Python 3.11, 3.12, and 3.13, plus the intelligence Ruff lint job:
+https://github.com/ZeroFluxAI/NexusAI/actions/runs/50785707502.
 No external scanner has been launched, and no end-to-end scan is claimed complete.
