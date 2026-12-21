@@ -48,16 +48,22 @@ class DomainSignal:
             raise TypeError("domain must be a SecurityDomain.")
         if not isinstance(self.kind, SignalKind):
             raise TypeError("kind must be a SignalKind.")
+        if any(ord(char) < 32 for value in (self.signal_id, self.source, self.asset_key, self.summary) for char in value):
+            raise ValueError("Signal text fields must not contain control characters.")
         if len(self.signal_id) > 128 or len(self.source) > 128:
             raise ValueError("signal_id and source are limited to 128 characters.")
         if len(self.asset_key) > 512 or len(self.summary) > 500:
             raise ValueError("asset_key or summary exceeds its size limit.")
+        if not isinstance(self.evidence_ids, tuple):
+            raise TypeError("evidence_ids must be an immutable tuple.")
         if not self.evidence_ids:
             raise ValueError("Domain signals require at least one evidence reference.")
         if any(not isinstance(x, str) or not x.strip() or len(x) > 128 for x in self.evidence_ids):
             raise ValueError("Evidence references must be non-empty strings up to 128 characters.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("Evidence references must be unique.")
+        if not isinstance(self.attributes, tuple):
+            raise TypeError("attributes must be an immutable tuple.")
         if len(self.attributes) > 32:
             raise ValueError("At most 32 normalized attributes are allowed.")
         keys: set[str] = set()
