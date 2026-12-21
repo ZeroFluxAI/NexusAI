@@ -17,12 +17,17 @@
 Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEGRATION_PLAN.md). This is a preliminary documentation/source review, not a complete security audit or execution validation.
 
 ## Phase 3 — Core platform
-- [ ] Define normalized data models and JSON schemas.
+- [x] Define initial normalized domain model and JSON Schema contracts (proposed v1; not yet runtime-enforced).
+- [x] Specify policy engine decision flow, target handling, risk tiers, approval binding, and budgets.
+- [x] Specify evidence provenance and finding lifecycle.
+- [x] Specify adapter lifecycle, request/response envelopes, and isolation requirements.
 - [ ] Implement policy and authorization layer.
-- [ ] Implement evidence and provenance model.
-- [ ] Implement capability registry and adapter contracts.
-- [ ] Implement orchestrator lifecycle and cancellation.
-- [ ] Define resource isolation and per-integration environments.
+- [ ] Implement evidence storage and provenance services.
+- [ ] Implement capability registry and adapter runtime.
+- [ ] Implement orchestrator lifecycle, job state machine, and cancellation.
+- [ ] Define and implement resource isolation and per-integration environments.
+
+Core contracts: [Domain Model](CORE_DOMAIN_MODEL.md), [Adapter Contract](ADAPTER_CONTRACT.md), [Policy Engine](POLICY_ENGINE_SPEC.md), [Evidence and Findings](EVIDENCE_AND_FINDINGS.md).
 
 ## Phase 4 — Integrations, AI and user interfaces
 - [ ] Pentest-AI adapter (first candidate; approval-gated).
