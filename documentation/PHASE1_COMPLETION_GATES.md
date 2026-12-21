@@ -51,8 +51,7 @@ complete SBOM or license-compliance conclusion.
 - [ ] Expose authenticated engagement/job APIs and connect dashboard.
 - [ ] Prove end-to-end idempotency, cancellation, lease expiry and restart recovery.
 
-AuthenticatedPrincipal is a trusted-middleware assertion, not a JWT/SAML
-validator. The service must not be exposed directly to untrusted clients.
+AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. OIDC ID-token verification is implemented, but authorization-code/session middleware, CSRF/state/nonce storage, JWKS refresh and authenticated HTTP routes remain deployment/API work. The service must not be exposed directly to untrusted clients.
 
 ### 4. Isolation and evidence
 - [x] Concrete rootless Podman supervisor for network-disabled workers.
