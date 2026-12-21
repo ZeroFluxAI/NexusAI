@@ -51,6 +51,8 @@ class ResourceBudget:
             self.max_output_bytes,
             self.max_concurrency,
         )
+        if any(type(value) is not int for value in limits):
+            raise TypeError("Resource budget limits must be integers.")
         if any(value <= 0 for value in limits):
             raise ValueError("All resource budget limits must be positive.")
         if self.timeout_seconds > 86_400:
@@ -79,6 +81,10 @@ class ScopeRule:
             raise ValueError("target_pattern must not be empty.")
         if not self.operations:
             raise ValueError("A scope rule must name at least one operation.")
+        if any(not isinstance(operation, str) or not operation.strip() for operation in self.operations):
+            raise ValueError("Scope rule operations must be non-empty strings.")
+        if len(set(self.operations)) != len(self.operations):
+            raise ValueError("Scope rule operations must be unique.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +100,10 @@ class CapabilityDescriptor:
     enabled: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.risk_level, RiskLevel):
+            raise TypeError("risk_level must be a RiskLevel value.")
+        if not isinstance(self.enabled, bool):
+            raise TypeError("enabled must be a boolean.")
         for field_name in (
             "capability_id",
             "adapter_id",
