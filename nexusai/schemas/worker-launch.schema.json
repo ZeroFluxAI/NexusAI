@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerofluxai.github.io/NexusAI/schemas/worker-launch.schema.json",
+  "title": "NexusAI Worker Launch Contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "job_id", "engagement_id", "request_digest", "adapter_id", "adapter_version", "capability_id", "executable", "argv", "image_digest", "limits", "mounts", "network"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "job_id": { "type": "string", "format": "uuid" },
+    "engagement_id": { "type": "string", "format": "uuid" },
+    "request_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "adapter_id": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "adapter_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "capability_id": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "executable": { "type": "string", "pattern": "^/" },
+    "argv": { "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "string", "maxLength": 4096 } },
+    "image_digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeout_seconds", "memory_bytes", "cpu_millicores", "process_count", "file_size_bytes", "output_bytes"],
+      "properties": {
+        "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "memory_bytes": { "type": "integer", "minimum": 1, "maximum": 8589934592 },
+        "cpu_millicores": { "type": "integer", "minimum": 1, "maximum": 16000 },
+        "process_count": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "file_size_bytes": { "type": "integer", "minimum": 1, "maximum": 1073741824 },
+        "output_bytes": { "type": "integer", "minimum": 1, "maximum": 1073741824 }
+      }
+    },
+    "mounts": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_ref", "destination", "access"],
+        "properties": {
+          "source_ref": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "destination": { "type": "string", "pattern": "^/(?!$)" },
+          "access": { "enum": ["read_only", "read_write"] }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowed_destinations", "allow_dns", "allow_control_plane", "redirect_revalidation_required", "destination_pinning_required"],
+      "properties": {
+        "allowed_destinations": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 253 } },
+        "allow_dns": { "type": "boolean" },
+        "allow_control_plane": { "type": "boolean" },
+        "redirect_revalidation_required": { "const": true },
+        "destination_pinning_required": { "const": true }
+      }
+    },
+    "environment_names": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,63}$" } }
+  }
+}
