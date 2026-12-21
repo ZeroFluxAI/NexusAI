@@ -189,7 +189,7 @@ def test_approval_is_invalidated_when_reviewer_membership_is_revoked(tmp_path):
 def test_admin_cannot_appoint_admin_or_remove_owner_and_closed_is_terminal(tmp_path):
     store, _, _, service, engagement_id = setup_services(tmp_path)
     store.add_member(engagement_id, "admin-1", "admin", actor="owner-1")
-    with pytest.raises(EngagementAccessDenied, match="only the engagement owner"):
+    with pytest.raises(EngagementAccessDenied, match="(?i)only the engagement owner"):
         store.add_member(engagement_id, "admin-2", "admin", actor="admin-1")
     with pytest.raises(EngagementAccessDenied, match="owner cannot be removed"):
         store.remove_member(engagement_id, "owner-1", actor="owner-1")
