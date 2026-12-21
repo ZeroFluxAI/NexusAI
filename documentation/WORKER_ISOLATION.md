@@ -33,7 +33,10 @@ minimum boundary; it is not evidence that a deployment has implemented it.
 - Separate worker process/container/VM from the control plane.
 - Network namespace or equivalent isolation; deny egress by default.
 - Explicit destination allowlist enforced outside the worker.
-- DNS answer validation, destination pinning and redirect revalidation.
+- The supervisor resolves and validates targets before launch, then supplies only
+  canonical IP literals to the worker's egress allowlist. Worker DNS and
+  control-plane egress are disabled; destination pinning and redirect
+  revalidation are mandatory.
 - Read-only root filesystem and explicit, minimal mounts.
 - No host Docker socket, host PID namespace, host network or unrestricted
   host filesystem access.
