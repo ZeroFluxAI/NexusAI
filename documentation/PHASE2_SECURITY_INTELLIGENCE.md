@@ -44,7 +44,7 @@ score rather than increasing it.
   prioritization score. It does not validate evidence or infer missing facts.
 
 ### Typed domain ingestion contracts
-- Define bounded, immutable signal records for network, cloud, Kubernetes, and identity domains.
+- Define bounded, immutable signal records for network, cloud, Kubernetes, identity, and general security domains.
 - Require source identity and evidence references for every normalized signal.
 - Bound attribute count and size; reject duplicate IDs, duplicate evidence, and duplicate attribute keys.
 - Explicit identity-edge and network-edge signals can be converted into graph edges only when both target and relationship type are supplied.
@@ -222,6 +222,8 @@ score rather than increasing it.
 from nexusai.intelligence import (
     analyze_evidence_backed_attack_paths,
     parse_bloodhound_opengraph_json,
+    DefectDojoReadOnlyClient,
+    FaradayReadOnlyClient,
     parse_defectdojo_findings_json,
     parse_faraday_vulnerabilities_json,
     parse_kubescape_json,
@@ -233,6 +235,10 @@ bloodhound_signals = parse_bloodhound_opengraph_json(bloodhound_export_json)
 defectdojo_signals = parse_defectdojo_findings_json(defectdojo_findings_json)
 faraday_signals = parse_faraday_vulnerabilities_json(faraday_vulnerabilities_json)
 threat_model = parse_threat_dragon_json(threat_dragon_export_json)
+
+# Optional live read-only pulls (credentials supplied by the operator):
+# dojo_signals = DefectDojoReadOnlyClient(base_url, api_token).fetch_findings()
+# faraday_signals = FaradayReadOnlyClient(base_url, workspace, session_cookie).fetch_vulnerabilities()
 
 # Convert only explicit BloodHound edge signals to relationships, then pass
 # those relationships and an exact observation-ID -> source map to the
