@@ -15,7 +15,7 @@ import hashlib
 import io
 import json
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from nexusai.intelligence.domain_signals import DomainSignal, SecurityDomain, SignalKind, validate_domain_signal_batch
@@ -52,7 +52,7 @@ def _timestamp(value: str, field: str) -> str:
         raise ValueError(f"{field} must be an ISO-8601 timestamp.") from exc
     if parsed.tzinfo is None:
         raise ValueError(f"{field} must include a timezone.")
-    return parsed.astimezone(timezone.utc).isoformat()
+    return parsed.astimezone(UTC).isoformat()
 
 
 def _ip_digest(value: str) -> str:
