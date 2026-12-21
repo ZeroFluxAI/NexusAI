@@ -251,3 +251,16 @@ def test_supervisor_inventory_database_can_be_sqlcipher_encrypted(tmp_path):
     connection = connect_database(database, encryption_key=key)
     assert connection.execute("SELECT count(*) FROM workers").fetchone()[0] == 0
     connection.close()
+
+
+
+def test_recovery_snapshot_is_unknown_when_container_identity_changes(tmp_path):
+    supervisor, runner = make_supervisor(tmp_path)
+    spec = make_spec()
+    handle = supervisor.provision(spec)
+    runner.containers[handle]["Config"]["Labels"]["nexusai.spec_digest"] = "tampered"
+    snapshot = supervisor.inspect_job(spec.job_id)
+    assert snapshot.state == "unknown"
+    assert snapshot.worker_id is None
+    assert supervisor.verify_recovery_snapshot(snapshot)
+    supervisor.close()
