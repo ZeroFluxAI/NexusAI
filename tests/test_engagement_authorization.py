@@ -1,0 +1,152 @@
+import uuid
+
+import pytest
+
+from nexusai.core.models import CapabilityDescriptor, ResourceBudget, RiskLevel, ScopeRule
+from nexusai.engagements import (
+    AuthenticatedPrincipal, EngagementAccessDenied,
+    EngagementAuthorizationService, EngagementStore,
+)
+from nexusai.orchestrator import JobCoordinator, JobStore
+from nexusai.policy.engine import PolicyEngine, PolicyRequest
+
+
+def principal(subject, *, authenticated=True):
+    return AuthenticatedPrincipal(
+        subject=subject, issuer="https://identity.example.test",
+        authentication_context="mfa", authenticated=authenticated,
+    )
+
+
+def make_request(engagement_id, *, actor="untrusted-spoof", role="owner"):
+    capability = CapabilityDescriptor(
+        capability_id="network.scan", adapter_id="nmap", adapter_version="1.0.0",
+        name="Network scan", version="1", risk_level=RiskLevel.HIGH,
+        side_effects=("network_probe",), input_schema_id="nmap.input",
+        output_schema_id="nmap.output", enabled=True,
+    )
+    return PolicyRequest(
+        engagement_id=engagement_id, actor=actor, actor_role=role,
+        actor_authenticated=True, capability=capability,
+        targets=("8.8.8.8",), operations=("scan",),
+        parameters={"ports": "443"},
+        budget=ResourceBudget(30, 10, 1024 * 1024, 1),
+    )
+
+
+def setup_services(tmp_path):
+    store = EngagementStore(tmp_path / "engagement.sqlite")
+    engagement_id = str(uuid.uuid4())
+    rules = (ScopeRule(engagement_id, "allow-dns", "allow", "8.8.8.8", ("scan",)),)
+    store.create(
+        engagement_id=engagement_id, name="Authorized lab", owner="owner-1",
+        scope=rules, status="active",
+    )
+    store.add_member(engagement_id, "operator-1", "operator", actor="owner-1")
+    store.add_member(engagement_id, "reviewer-1", "reviewer", actor="owner-1")
+    role_caps = {
+        "owner": ("network.scan",), "admin": ("network.scan",),
+        "operator": ("network.scan",), "reviewer": (), "viewer": (),
+    }
+    engine = PolicyEngine(
+        audit_recorder=store.record_policy_event,
+        role_capabilities=role_caps,
+    )
+    jobs = JobStore(tmp_path / "jobs.sqlite")
+    coordinator = JobCoordinator(engine, jobs)
+    service = EngagementAuthorizationService(
+        store, engine, coordinator, role_capabilities=role_caps,
+    )
+    return store, engine, jobs, service, engagement_id
+
+
+def test_membership_role_overrides_untrusted_request_role_and_actor(tmp_path):
+    store, _, _, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    bound = service.bind(principal("operator-1"), request)
+    assert bound.request.actor == "operator-1"
+    assert bound.request.actor_role == "operator"
+    assert bound.request.actor_authenticated is True
+    assert bound.request.engagement_active is True
+    store.close()
+
+
+def test_unverified_or_nonmember_principal_is_denied(tmp_path):
+    store, _, _, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    with pytest.raises(EngagementAccessDenied):
+        service.bind(principal("operator-1", authenticated=False), request)
+    with pytest.raises(EngagementAccessDenied):
+        service.bind(principal("stranger"), request)
+    store.close()
+
+
+def test_viewer_cannot_submit_scan_capability(tmp_path):
+    store, _, _, service, engagement_id = setup_services(tmp_path)
+    store.add_member(engagement_id, "viewer-1", "viewer", actor="owner-1")
+    with pytest.raises(EngagementAccessDenied):
+        service.bind(principal("viewer-1"), make_request(engagement_id))
+    store.close()
+
+
+def test_high_risk_job_requires_independent_durable_approval_and_is_one_use(tmp_path):
+    store, _, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="Approved scheduled assessment",
+    )
+    assert approval.status == "pending"
+    with pytest.raises(EngagementAccessDenied):
+        service.decide_approval(principal("operator-1"), approval.approval_id, approve=True)
+    decided = service.decide_approval(
+        principal("reviewer-1"), approval.approval_id, approve=True, reason="Scope verified",
+    )
+    assert decided.status == "approved"
+    submission = service.submit(
+        principal("operator-1"), request, approval_id=approval.approval_id,
+    )
+    assert submission.job.status.value == "authorized"
+    assert store.get_approval(approval.approval_id).status == "consumed"
+    with pytest.raises(EngagementAccessDenied):
+        service.submit(principal("operator-1"), request, approval_id=approval.approval_id)
+    assert store.verify_audit_chain()
+    jobs.close()
+    store.close()
+
+
+def test_approval_cannot_be_reused_for_changed_request_or_self_approved(tmp_path):
+    store, _, _, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    with pytest.raises(EngagementAccessDenied):
+        service.request_approval(
+            principal("operator-1"), request,
+            designated_approver="operator-1", reason="self approval",
+        )
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="valid request",
+    )
+    service.decide_approval(principal("reviewer-1"), approval.approval_id, approve=True)
+    changed = make_request(engagement_id)
+    changed = PolicyRequest(
+        **{**changed.__dict__, "parameters": {"ports": "22"}}
+    ) if hasattr(changed, "__dict__") else changed
+    # Altering a request's target is sufficient to invalidate the exact digest.
+    changed = PolicyRequest(
+        engagement_id=changed.engagement_id, actor=changed.actor,
+        actor_role=changed.actor_role, actor_authenticated=changed.actor_authenticated,
+        capability=changed.capability, targets=("1.1.1.1",), operations=changed.operations,
+        parameters=changed.parameters, budget=changed.budget,
+    )
+    with pytest.raises(EngagementAccessDenied):
+        service.submit(principal("operator-1"), changed, approval_id=approval.approval_id)
+    store.close()
+
+
+def test_paused_engagement_fails_closed(tmp_path):
+    store, _, _, service, engagement_id = setup_services(tmp_path)
+    store.set_status(engagement_id, "paused", actor="owner-1")
+    bound = service.bind(principal("operator-1"), make_request(engagement_id))
+    assert bound.request.engagement_active is False
+    store.close()
