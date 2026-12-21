@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 
-from nexusai.core.models import CapabilityDescriptor, ResourceBudget, RiskLevel, ScopeRule
+from nexusai.core.models import CapabilityDescriptor, JobStatus, ResourceBudget, RiskLevel, ScopeRule
 from nexusai.engagements import (
     AuthenticatedPrincipal, EngagementAccessDenied, EngagementConflict,
     EngagementAuthorizationService, EngagementStore,
