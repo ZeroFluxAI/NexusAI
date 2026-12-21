@@ -113,9 +113,9 @@ score rather than increasing it.
 
 ### SharpHound Active Directory collection importer
 
-- Parse bounded SharpHound v3-v6 JSON collection files supplied together
-  (for example users and groups) and preserve object identifiers, object
-  types, display metadata, and report-level integrity evidence.
+- Parse bounded SharpHound v3-v6 JSON collection files supplied together or a
+  bounded ZIP archive (without extracting files), preserving object IDs,
+  object types, display metadata, and report-level integrity evidence.
 - Normalize explicit group membership as member-to-group `MemberOf` edges and
   explicit ACEs as principal-to-object edges carrying the reported right name
   and inherited flag.
