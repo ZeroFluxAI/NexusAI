@@ -152,6 +152,8 @@ class WorkerLaunchSpec:
             raise WorkerContractError("environment_names must be an immutable tuple.")
         if len(self.mounts) > 32 or len({m.destination for m in self.mounts}) != len(self.mounts):
             raise WorkerContractError("Mount destinations must be unique and limited to 32.")
+        if any(not isinstance(name, str) for name in self.environment_names):
+            raise WorkerContractError("Environment names must be strings.")
         if len(self.environment_names) > 64 or len(set(self.environment_names)) != len(self.environment_names):
             raise WorkerContractError("Environment names must be unique and limited to 64.")
         reserved = {"PATH", "PYTHONPATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "HOME", "SHELL"}
