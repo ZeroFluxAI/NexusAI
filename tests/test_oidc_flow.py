@@ -145,3 +145,15 @@ def test_exchange_failure_is_generic_and_consumes_transaction():
     assert authenticator.calls == []
     assert len(exchanges) == 1
     assert flow.pending_count == 0
+
+
+def test_authorization_endpoint_rejects_unpinned_query_parameters():
+    with pytest.raises(ValueError, match="HTTPS"):
+        OIDCAuthorizationFlow(
+            StubAuthenticator(),
+            authorization_endpoint="https://issuer.example/authorize?tenant=untrusted",
+            client_id="client",
+            redirect_uri="https://app.example/callback",
+            allowed_redirect_uris=frozenset({"https://app.example/callback"}),
+            code_exchange=lambda code, verifier, redirect: "token",
+        )
