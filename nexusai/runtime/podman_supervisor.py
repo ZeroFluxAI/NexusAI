@@ -177,9 +177,6 @@ class PodmanWorkerSupervisor:
             raise TypeError("spec must be a WorkerLaunchSpec.")
         if not self._ceiling.permits(spec.limits, spec.budget):
             raise PodmanSupervisorError("Worker request exceeds the supervisor's host resource ceiling.")
-        active = self._db.execute("SELECT count(*) FROM workers WHERE state IN ('created','running')").fetchone()[0]
-        if active >= self._ceiling.max_concurrency:
-            raise PodmanSupervisorError("Supervisor concurrency ceiling has been reached.")
         if spec.network.allowed_destinations or spec.network.allow_dns or spec.network.allow_control_plane:
             raise PodmanSupervisorError("This supervisor is network-disabled; requested egress is unsupported.")
         if spec.network.redirect_revalidation_required is not True or spec.network.destination_pinning_required is not True:
@@ -190,6 +187,9 @@ class PodmanWorkerSupervisor:
                 if existing["spec_digest"] != spec.spec_digest:
                     raise PodmanSupervisorError("Job ID is already bound to a different worker specification.")
                 return existing["container_name"]
+            active = self._db.execute("SELECT count(*) FROM workers WHERE state IN ('created','running')").fetchone()[0]
+            if active >= self._ceiling.max_concurrency:
+                raise PodmanSupervisorError("Supervisor concurrency ceiling has been reached.")
             worker_id = uuid.uuid4().hex
             container = f"nexusai-{spec.job_id}"
             created = self._now().isoformat()
