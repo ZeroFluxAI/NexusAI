@@ -614,6 +614,28 @@ class EngagementStore:
                 raise
         return self.get_approval(approval_id)
 
+    def list_pending_approvals(
+        self, approver: str, *, limit: int = 100,
+    ) -> tuple[ApprovalRequest, ...]:
+        approver = self._subject(approver)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Approval list limit must be between 1 and 100.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT a.* FROM approvals a
+                   JOIN memberships m ON m.engagement_id=a.engagement_id
+                   WHERE a.designated_approver=? AND a.status='pending'
+                     AND a.expires_at>? AND m.subject=?
+                     AND m.role IN ('reviewer','admin')
+                   ORDER BY a.created_at,a.approval_id LIMIT ?""",
+                (approver, now, approver, limit),
+            ).fetchall()
+        return tuple(ApprovalRequest(*(row[key] for key in (
+            "approval_id","engagement_id","request_digest","requester","designated_approver",
+            "status","reason_digest","created_at","expires_at","decided_at","decision_reason_digest",
+        ))) for row in rows)
+
     def get_approval(self, approval_id: str) -> ApprovalRequest:
         self._uuid(approval_id, "approval_id")
         row = self._db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
