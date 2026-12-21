@@ -32,7 +32,9 @@ adapter manifests. It must confirm the executable,
 argument vector, pinned image, mounts and network destinations are exactly
 permitted for the registered adapter and approved request. Missing or failed
 validation blocks provisioning. The dispatcher derives dispatch authorization
-from the durable job record; it does not accept authorization from AI output. The supervisor
+from the durable job record and re-reads that record at each provisioning/start
+gate to reject stale or caller-forged snapshots; it does not accept authorization
+from AI output. The supervisor
 must poll the supplied execution guard during execution, enforce hard resource
 and output limits, and confirm process-tree termination.
 
