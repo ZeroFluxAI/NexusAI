@@ -101,7 +101,8 @@ control has been installed or verified.
 - [x] Offline OWASP Threat Dragon v1/v2 threat-model JSON importer.
 - [x] Offline DefectDojo API v2 findings-export importer.
 - [x] Offline Faraday Server API v3 vulnerability-export importer.
-- [x] Bounded read-only DefectDojo API v2 and Faraday API v3 clients (caller-supplied credentials; no write-back).\n- [ ] Optional write-back/workflow integration.
+- [x] Bounded read-only DefectDojo API v2 and Faraday API v3 clients (caller-supplied credentials; no write-back).
+- [ ] Optional write-back/workflow integration.
 - [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
 - [ ] Live domain-specific adapters and relationship extraction with uncertainty; explicit-edge attack-path candidates are implemented offline.
 - [x] Deterministic evidence-quality scoring with explicit provenance factors and independent-source safeguards.
