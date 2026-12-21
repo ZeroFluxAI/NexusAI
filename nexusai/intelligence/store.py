@@ -13,7 +13,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from nexusai.core.sqlite_security import prepare_private_sqlite_path
+from nexusai.core.sqlite_security import (
+    backup_sqlite_connection,
+    prepare_private_sqlite_path,
+)
 
 from nexusai.intelligence.approvals import ApprovalEvent, ApprovalRecord, ApprovalStatus
 from nexusai.intelligence.lifecycle import (
@@ -84,6 +87,7 @@ class SQLiteFindingStore:
             ":memory:" if str(database) == ":memory:"
             else prepare_private_sqlite_path(database)
         )
+        self._database_path = database_path
         self._lock = threading.RLock()
         self._connection = sqlite3.connect(
             database_path, timeout=float(timeout), isolation_level=None,
@@ -406,6 +410,13 @@ class SQLiteFindingStore:
         record = self.get_approval_request(approval_id)
         assert record is not None
         return record
+
+    def backup_to(self, destination: str | Path) -> str:
+        """Write an atomic, integrity-checked snapshot of this store."""
+        with self._lock:
+            return backup_sqlite_connection(
+                self._connection, destination, source_path=self._database_path
+            )
 
     def close(self) -> None:
         with self._lock:
