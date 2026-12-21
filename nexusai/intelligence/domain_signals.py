@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from nexusai.intelligence.correlation import (
-    MAX_OBSERVATIONS, CorrelationGroup,
+    CorrelationGroup,
     SecurityObservation,
     SignalConfidence,
     correlate_observations,
