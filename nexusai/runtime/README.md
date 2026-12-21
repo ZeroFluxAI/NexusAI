@@ -95,15 +95,20 @@ arguments. No concrete registry configuration or supervisor instance is enabled 
 ## Executable adapter handoff
 
 The curated command builders in nexusai/adapters/executable.py are now
-connected to the worker launch contract through adapter_factory.py.
+connected to the worker launch contract through adapter_factory.py. JobCoordinator
+must be configured with EncryptedJobRequestStore so the exact policy request is
+persisted as an encrypted blob and bound to the durable job digest.
 WorkerAdapterProfile is administrator-owned configuration that pins the
 adapter/capability identity and versions, image digest, resource limits,
-network-policy resolver, mount resolver and environment allowlist.
-build_worker_launch_spec loads the live DispatchAuthorization from the
-JobCoordinator, builds only the exact catalog command, verifies profile
-identity and ensures resolved egress is a subset of persisted policy-approved
-addresses. dispatch_tool_job hands the resulting immutable WorkerLaunchSpec
-to WorkerDispatcher; it does not invoke subprocess itself.
+network-policy resolver, mount resolver, target extractor, operation extractor
+and environment allowlist. build_worker_launch_spec loads the live
+DispatchAuthorization and the immutable encrypted request payload from the
+JobCoordinator, verifies the payload digest, verifies the adapter's actual
+targets/operations are covered by the original policy request, builds only the
+exact catalog command, verifies profile identity and ensures resolved egress
+is a subset of persisted policy-approved addresses. dispatch_tool_job hands the
+resulting immutable WorkerLaunchSpec to WorkerDispatcher; it does not invoke
+subprocess itself.
 
 Every tool still requires its own administrator-reviewed WorkerAdapterProfile,
 matching AdapterManifest, preloaded digest-pinned image and trusted mount/
