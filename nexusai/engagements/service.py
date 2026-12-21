@@ -12,9 +12,9 @@ from datetime import datetime
 from typing import Mapping
 from urllib.parse import urlsplit
 
-from nexusai.core.models import RiskLevel
+from nexusai.core.models import RiskLevel, ScopeRule
 from nexusai.engagements.store import (
-    ApprovalRequest, EngagementAccessDenied, EngagementRecord, EngagementStore,
+    ApprovalRequest, EngagementAccessDenied, EngagementRecord, EngagementStore, Membership,
 )
 from nexusai.orchestrator.service import JobCoordinator, JobSubmission
 from nexusai.policy.engine import ApprovalGrant, PolicyDecision, PolicyEngine, PolicyRequest
@@ -136,6 +136,122 @@ class EngagementAuthorizationService:
             _is_verified_principal(principal)
             and principal.issuer in self._trusted_issuers
         )
+
+    def create_engagement(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        name: str,
+        scope: tuple[ScopeRule, ...],
+        engagement_id: str | None = None,
+        status: str = "draft",
+        policy_profile: str = "default",
+        approval_policy: str = "two_person",
+    ) -> EngagementRecord:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.create(
+            name=name, owner=principal.subject, scope=scope,
+            engagement_id=engagement_id, status=status,
+            policy_profile=policy_profile, approval_policy=approval_policy,
+        )
+
+    def list_engagements(
+        self, principal: AuthenticatedPrincipal, *, limit: int = 100,
+    ) -> tuple[EngagementRecord, ...]:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.list_for_subject(principal.subject, limit=limit)
+
+    def get_engagement(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+    ) -> EngagementRecord:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.membership(engagement_id, principal.subject)
+        return self._store.get(engagement_id)
+
+    def list_members(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+    ) -> tuple[Membership, ...]:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.list_members(engagement_id, actor=principal.subject)
+
+    def add_member(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+        *, subject: str, role: str,
+    ) -> Membership:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.add_member(
+            engagement_id, subject, role, actor=principal.subject,
+        )
+
+    def remove_member(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+        *, subject: str,
+    ) -> None:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.remove_member(engagement_id, subject, actor=principal.subject)
+
+    def set_engagement_status(
+        self, principal: AuthenticatedPrincipal, engagement_id: str, *, status: str,
+    ) -> EngagementRecord:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.set_status(
+            engagement_id, status, actor=principal.subject,
+        )
+
+    def replace_scope(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+        *, scope: tuple[ScopeRule, ...],
+    ) -> None:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.replace_scope(engagement_id, scope, actor=principal.subject)
+
+    def get_scope_rules(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+    ) -> tuple[ScopeRule, ...]:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.scope_rules(engagement_id, actor=principal.subject)
+
+    def list_jobs(
+        self, principal: AuthenticatedPrincipal, engagement_id: str, *, limit: int = 100,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.membership(engagement_id, principal.subject)
+        return self._jobs.list_jobs(engagement_id, limit=limit)
+
+    def cancel_job(
+        self, principal: AuthenticatedPrincipal, job_id: str,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        job = self._jobs.get_job(job_id)
+        membership = self._store.membership(job.engagement_id, principal.subject)
+        if membership.role not in {"owner", "admin", "operator"}:
+            raise EngagementAccessDenied("Engagement role is not permitted to cancel jobs.")
+        return self._jobs.cancel(job_id, actor=principal.subject)
+
+    def get_approval(
+        self, principal: AuthenticatedPrincipal, approval_id: str,
+    ) -> ApprovalRequest:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        approval = self._store.get_approval(approval_id)
+        membership = self._store.membership(approval.engagement_id, principal.subject)
+        if (
+            principal.subject not in {approval.requester, approval.designated_approver}
+            and membership.role not in {"owner", "admin"}
+        ):
+            raise EngagementAccessDenied("Engagement role is not permitted to view this approval.")
+        return approval
 
     def bind(self, principal: AuthenticatedPrincipal, request: PolicyRequest) -> AuthorizedRequest:
         """Derive actor role and engagement state from trusted persistent records."""
