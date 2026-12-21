@@ -13,8 +13,10 @@ minimum boundary; it is not evidence that a deployment has implemented it.
 
 1. The coordinator creates a job and obtains a fresh policy decision bound to
    the exact request digest, engagement, capability, adapter version and budget.
-2. The runtime constructs an immutable WorkerLaunchSpec bound to the capability's
-   risk level and approved budget. High/critical risk requires an approval ID
+2. The runtime constructs an immutable WorkerLaunchSpec bound to the durable job's
+   capability risk level, adapter ID/version, capability version and approved
+   budget. These values are compared against the job record; launch-spec fields
+   are not trusted as the source of authorization. High/critical risk requires an approval ID
    from the authoritative job record. The executable and arguments are explicit;
    shell command strings are not accepted.
 3. The supervisor provisions a dormant sandbox from a digest-pinned image and
@@ -28,7 +30,8 @@ minimum boundary; it is not evidence that a deployment has implemented it.
    receive bounded request material. Any failure prevents dispatch and causes
    termination.
 7. The supervisor's wait operation must poll the durable execution guard while
-   the worker runs and enforce timeout/output limits. The complete process
+   the worker runs and enforce timeout/output limits. The runtime requires
+   confirmed process-tree cleanup before recording a terminal result. The complete process
    tree is terminated on cancellation, lease expiry or a failed guard.
 8. Output is size-limited and stored through the evidence service. The job
    receives only an opaque evidence reference and bounded metadata.
