@@ -418,3 +418,27 @@ def test_authorized_job_runner_builds_and_dispatches_from_encrypted_request(tmp_
     assert service._jobs.get_job(submission.job.job_id).status == JobStatus.RUNNING
     jobs.close()
     store.close()
+
+
+def test_designated_approver_inbox_and_membership_revocation(tmp_path):
+    store, policy, jobs, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    approval = service.request_approval(
+        principal("operator-1"), request,
+        designated_approver="reviewer-1", reason="Independent review",
+    )
+    inbox = service.list_pending_approvals(principal("reviewer-1"))
+    assert [item.approval_id for item in inbox] == [approval.approval_id]
+    assert service.list_pending_approvals(principal("operator-1")) == ()
+
+    service.decide_approval(
+        principal("reviewer-1"), approval.approval_id,
+        approve=False, reason="Rejected by reviewer",
+    )
+    assert service.list_pending_approvals(principal("reviewer-1")) == ()
+
+    service.remove_member(principal("owner-1"), engagement_id, "operator-1")
+    with pytest.raises(EngagementAccessDenied):
+        service.bind(principal("operator-1"), request)
+    jobs.close()
+    store.close()
