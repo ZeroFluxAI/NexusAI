@@ -111,6 +111,7 @@ def test_adapter_factory_rejects_profile_mismatch_and_unapproved_egress():
 def test_adapter_factory_rejects_unsafe_target_before_worker_spec_creation():
     authorization = make_authorization()
     payload = StubCoordinator(authorization).payload
+    payload["targets"] = ["169.254.169.254"]
     payload["parameters"] = {"target": "169.254.169.254", "ports": "80"}
     with pytest.raises(ValueError, match="metadata"):
         build_worker_launch_spec(
