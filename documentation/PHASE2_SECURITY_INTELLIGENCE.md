@@ -233,6 +233,20 @@ score rather than increasing it.
   database, multi-user authorization layer, workflow approval UI, or automatic
   remediation executor in this milestone.
 
+### Two-person approval workflow
+
+- Add schema-v2 SQLite approval requests with a four-eyes rule: requester and
+  approver must be different identities, only the designated approver can
+  approve/reject, and only the requester can cancel a pending request.
+- Every request, decision, and cancellation appends an audit event in the same
+  transaction as its state change. Decisions are single-use and timestamps
+  must be timezone-aware and monotonic relative to the request.
+- Existing schema-v1 finding databases migrate additively to schema v2.
+- Approval decisions do not automatically change finding lifecycle state or
+  execute remediation. The embedding application must authenticate actor
+  identities; these records do not provide an authentication/authorization
+  system by themselves.
+
 ### Example imports and offline analysis
 
 ```python
