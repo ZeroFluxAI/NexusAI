@@ -65,6 +65,15 @@ class HostResourceCeiling:
         )
         if any(type(value) is not int or value <= 0 for value in values):
             raise WorkerContractError("Host resource ceilings must be positive integers.")
+        if (
+            self.timeout_seconds > 86_400
+            or self.memory_bytes > 8 * 1024**3
+            or self.cpu_millicores > 16_000
+            or self.process_count > 256
+            or self.file_size_bytes > 1024**3
+            or self.output_bytes > 1024**3
+        ):
+            raise WorkerContractError("Host resource ceilings cannot exceed the v1 absolute maxima.")
 
     def permits(self, limits: WorkerLimits) -> bool:
         return (
