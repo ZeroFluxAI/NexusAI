@@ -216,6 +216,28 @@ score rather than increasing it.
   absolute band error, signed band bias, and a confusion matrix.
   Duplicate/empty datasets and malformed labels are rejected.
 - Benchmark labels use the same five score bands as the priority heuristic: informational (0), low (1–34), moderate (35–59), high (60–79), and critical (80–100). Mean absolute/signed errors are measured in ordinal band steps.
+After splitting a reviewed dataset into training and holdout partitions:
+
+```python
+from nexusai.intelligence import (
+    calibrate_risk_thresholds,
+    evaluate_risk_calibration,
+    parse_risk_benchmark_json,
+)
+
+training = parse_risk_benchmark_json(training_json)
+holdout = parse_risk_benchmark_json(holdout_json)
+proposal = calibrate_risk_thresholds(training)
+holdout_report = evaluate_risk_calibration(
+    holdout,
+    thresholds=(
+        proposal.low_to_moderate,
+        proposal.moderate_to_high,
+        proposal.high_to_critical,
+    ),
+)
+```
+
 Example benchmark input (labels must come from a reviewed dataset, not be
 generated from the same model):
 
