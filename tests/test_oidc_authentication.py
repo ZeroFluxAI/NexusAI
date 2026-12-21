@@ -128,7 +128,7 @@ def test_oidc_verifier_rejects_private_jwk_material_and_malformed_issuer(oidc_ma
 
 
 def test_oidc_verifier_rejects_weak_rsa_signing_key(oidc_material):
-    authenticator, _, _, nonce, _, valid_token = oidc_material
+    _, _, _, nonce, _, valid_token = oidc_material
     weak_key = rsa.generate_private_key(public_exponent=65537, key_size=1024)
     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(weak_key.public_key()))
     jwk.update({"kid": "signing-key-1", "use": "sig", "alg": "RS256"})
