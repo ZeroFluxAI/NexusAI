@@ -3,7 +3,7 @@ import json
 import pytest
 
 from nexusai.intelligence.identity_providers import (
-    parse_entra_signin_csv,
+    parse_entra_directory_audit_json,\n    parse_entra_signin_csv,
     parse_okta_system_log_jsonl,
 )
 
@@ -90,3 +90,40 @@ def test_entra_import_rejects_duplicate_headers_and_missing_timezone():
 def test_entra_import_is_bounded():
     with pytest.raises(ValueError, match="25 MiB"):
         parse_entra_signin_csv("x" * (25 * 1024 * 1024 + 1))
+
+
+
+def test_entra_directory_audit_import_creates_explicit_membership_edge_without_pii():
+    event = {
+        "id": "audit-001",
+        "activityDisplayName": "Add member to group",
+        "activityDateTime": "2026-12-21T12:00:00Z",
+        "result": "success",
+        "initiatedBy": {
+            "user": {"id": "admin-id", "userPrincipalName": "private.admin@example.org"}
+        },
+        "targetResources": [
+            {"id": "user-id", "type": "User", "userPrincipalName": "private.user@example.org"},
+            {"id": "group-id", "type": "Group", "displayName": "Privileged Group"},
+        ],
+    }
+    signals = parse_entra_directory_audit_json(json.dumps({"value": [event]}))
+    edge = next(item for item in signals if item.kind.value == "identity_edge")
+    assert edge.asset_key == "entra:user:user-id"
+    assert dict(edge.attributes)["target_asset"] == "entra:group:group-id"
+    assert "private.user@example.org" not in str(signals)
+    assert "private.admin@example.org" not in str(signals)
+    assert "Privileged Group" not in str(signals)
+
+
+def test_entra_directory_audit_rejects_duplicate_event_ids_and_oversized_targets():
+    event = {
+        "id": "audit-1", "activityDisplayName": "Update user",
+        "activityDateTime": "2026-12-21T12:00:00Z", "result": "success",
+        "initiatedBy": {"app": {"appId": "app-id"}}, "targetResources": [],
+    }
+    with pytest.raises(ValueError, match="Duplicate Entra"):
+        parse_entra_directory_audit_json(json.dumps({"value": [event, event]}))
+    event["targetResources"] = [{}] * 65
+    with pytest.raises(ValueError, match="targetResources"):
+        parse_entra_directory_audit_json(json.dumps({"value": [event]}))
