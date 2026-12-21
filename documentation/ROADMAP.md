@@ -75,6 +75,7 @@ control has been installed or verified.
 - [x] Exact-key cross-domain observation correlation with source/domain/evidence provenance.
 - [x] Independent-source indicator requiring more than one distinct source.
 - [x] Deterministic, explainable 0-100 triage heuristic with explicit confidence reduction and versioned factors.
+- [x] Bounded graph traversal over explicitly supplied evidence-backed asset relationships; paths retain edge provenance.
 - [x] Unit tests for correlation, duplicate rejection, scoring, and input bounds.
 
 ### Remaining Phase 2 work
@@ -84,8 +85,8 @@ control has been installed or verified.
 - [ ] Identity relationship and attack-path analysis (BloodHound).
 - [ ] Threat modeling (OWASP Threat Dragon).
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
-- [ ] Asset identity resolution and explicit relationship graph.
-- [ ] Evidence-backed attack-path candidates with uncertainty and provenance.
+- [ ] Asset identity resolution and relationship confidence/collision handling.
+- [ ] Domain-specific relationship extraction and evidence-backed attack-path candidates with uncertainty.
 - [ ] Risk model calibration and evidence-quality integration.
 - [ ] Remediation previews and vulnerability lifecycle tracking.
 - [ ] Domain-specific adapters, security tests, and authorized lab validation.
