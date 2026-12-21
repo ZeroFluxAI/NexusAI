@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from nexusai.intelligence.approvals import ApprovalEvent, ApprovalRecord, ApprovalStatus
 from nexusai.intelligence.lifecycle import (
     FindingLifecycleEvent,
     FindingLifecycleSnapshot,
@@ -70,7 +71,7 @@ def _record(row: sqlite3.Row) -> FindingRecord:
 class SQLiteFindingStore:
     """Small local store with atomic event append and lifecycle replay."""
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     def __init__(self, database: str | Path, *, timeout: float = 5.0) -> None:
         if not isinstance(database, (str, Path)) or not str(database).strip():
@@ -122,14 +123,238 @@ class SQLiteFindingStore:
                 CREATE INDEX IF NOT EXISTS idx_findings_asset ON findings(asset_key);
                 CREATE INDEX IF NOT EXISTS idx_events_finding_time
                     ON lifecycle_events(finding_id, sequence);
+                CREATE TABLE IF NOT EXISTS approval_requests (
+                    approval_id TEXT PRIMARY KEY,
+                    finding_id TEXT NOT NULL REFERENCES findings(finding_id),
+                    requester TEXT NOT NULL,
+                    approver TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    request_reason TEXT NOT NULL,
+                    requested_at TEXT NOT NULL,
+                    decided_at TEXT,
+                    decision_reason TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS approval_events (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT NOT NULL UNIQUE,
+                    approval_id TEXT NOT NULL REFERENCES approval_requests(approval_id),
+                    action TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_approval_finding
+                    ON approval_requests(finding_id, status);
+                CREATE INDEX IF NOT EXISTS idx_approval_events
+                    ON approval_events(approval_id, sequence);
             """)
             rows = self._connection.execute("SELECT version FROM schema_meta").fetchall()
             if not rows:
                 self._connection.execute(
                     "INSERT INTO schema_meta(version) VALUES (?)", (self.SCHEMA_VERSION,)
                 )
-            elif len(rows) != 1 or rows[0]["version"] != self.SCHEMA_VERSION:
+            elif len(rows) != 1:
                 raise RuntimeError("Unsupported NexusAI finding-store schema version.")
+            elif rows[0]["version"] == 1:
+                self._connection.execute(
+                    "UPDATE schema_meta SET version = ?", (self.SCHEMA_VERSION,)
+                )
+            elif rows[0]["version"] != self.SCHEMA_VERSION:
+                raise RuntimeError("Unsupported NexusAI finding-store schema version.")
+
+    @staticmethod
+    def _validate_timestamp(value: str, field: str) -> datetime:
+        if not isinstance(value, str) or not value.strip() or len(value) > 64:
+            raise ValueError(f"{field} must be a non-empty ISO-8601 timestamp.")
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{field} must be a valid ISO-8601 timestamp.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(f"{field} must include a timezone offset.")
+        return parsed
+
+    @staticmethod
+    def _approval_record(row: sqlite3.Row) -> ApprovalRecord:
+        return ApprovalRecord(
+            approval_id=row["approval_id"], finding_id=row["finding_id"],
+            requester=row["requester"], approver=row["approver"],
+            status=ApprovalStatus(row["status"]), request_reason=row["request_reason"],
+            requested_at=row["requested_at"], decided_at=row["decided_at"],
+            decision_reason=row["decision_reason"],
+        )
+
+    @staticmethod
+    def _approval_event(row: sqlite3.Row) -> ApprovalEvent:
+        return ApprovalEvent(
+            event_id=row["event_id"], approval_id=row["approval_id"],
+            action=row["action"], actor=row["actor"], reason=row["reason"],
+            occurred_at=row["occurred_at"],
+        )
+
+    def create_approval_request(
+        self, *, approval_id: str, event_id: str, finding_id: str,
+        requester: str, approver: str, reason: str, requested_at: str,
+    ) -> ApprovalRecord:
+        for field, value, limit in (
+            ("approval_id", approval_id, 128), ("event_id", event_id, 128),
+            ("finding_id", finding_id, 128), ("requester", requester, 128),
+            ("approver", approver, 128), ("reason", reason, 1000),
+        ):
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
+        if requester == approver:
+            raise ValueError("Requester and approver must be different people (four-eyes rule).")
+        self._validate_timestamp(requested_at, "requested_at")
+        with self._lock:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                if self._connection.execute(
+                    "SELECT 1 FROM findings WHERE finding_id=?", (finding_id,)
+                ).fetchone() is None:
+                    raise ValueError("Finding does not exist.")
+                self._connection.execute(
+                    """INSERT INTO approval_requests
+                    (approval_id,finding_id,requester,approver,status,request_reason,requested_at)
+                    VALUES (?,?,?,?,?,?,?)""",
+                    (approval_id, finding_id, requester, approver,
+                     ApprovalStatus.PENDING.value, reason, requested_at),
+                )
+                self._connection.execute(
+                    """INSERT INTO approval_events
+                    (event_id,approval_id,action,actor,reason,occurred_at)
+                    VALUES (?,?,?,?,?,?)""",
+                    (event_id, approval_id, "requested", requester, reason, requested_at),
+                )
+                self._connection.execute("COMMIT")
+            except sqlite3.IntegrityError as exc:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise ValueError("Approval or audit event ID already exists.") from exc
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+        record = self.get_approval_request(approval_id)
+        assert record is not None
+        return record
+
+    def get_approval_request(self, approval_id: str) -> ApprovalRecord | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM approval_requests WHERE approval_id=?", (approval_id,)
+            ).fetchone()
+        return None if row is None else self._approval_record(row)
+
+    def list_approval_events(self, approval_id: str) -> tuple[ApprovalEvent, ...]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM approval_events WHERE approval_id=? ORDER BY sequence",
+                (approval_id,),
+            ).fetchall()
+        return tuple(self._approval_event(row) for row in rows)
+
+    def decide_approval(
+        self, *, approval_id: str, event_id: str, actor: str,
+        decision: ApprovalStatus, reason: str, occurred_at: str,
+    ) -> ApprovalRecord:
+        if decision not in {ApprovalStatus.APPROVED, ApprovalStatus.REJECTED}:
+            raise ValueError("Decision must be approved or rejected.")
+        for field, value, limit in (
+            ("approval_id", approval_id, 128), ("event_id", event_id, 128),
+            ("actor", actor, 128), ("reason", reason, 1000),
+        ):
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
+        decision_time = self._validate_timestamp(occurred_at, "occurred_at")
+        with self._lock:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                row = self._connection.execute(
+                    "SELECT * FROM approval_requests WHERE approval_id=?", (approval_id,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError("Approval request does not exist.")
+                if row["status"] != ApprovalStatus.PENDING.value:
+                    raise ValueError("Only pending approval requests can be decided.")
+                if row["approver"] != actor:
+                    raise ValueError("Only the designated approver may decide this request.")
+                requested_time = self._validate_timestamp(row["requested_at"], "requested_at")
+                if decision_time < requested_time:
+                    raise ValueError("Decision timestamp cannot precede the request.")
+                self._connection.execute(
+                    """INSERT INTO approval_events
+                    (event_id,approval_id,action,actor,reason,occurred_at)
+                    VALUES (?,?,?,?,?,?)""",
+                    (event_id, approval_id, decision.value, actor, reason, occurred_at),
+                )
+                self._connection.execute(
+                    """UPDATE approval_requests SET status=?,decided_at=?,decision_reason=?
+                    WHERE approval_id=?""",
+                    (decision.value, occurred_at, reason, approval_id),
+                )
+                self._connection.execute("COMMIT")
+            except sqlite3.IntegrityError as exc:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise ValueError("Approval audit event ID already exists.") from exc
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+        record = self.get_approval_request(approval_id)
+        assert record is not None
+        return record
+
+    def cancel_approval_request(
+        self, *, approval_id: str, event_id: str, actor: str,
+        reason: str, occurred_at: str,
+    ) -> ApprovalRecord:
+        for field, value, limit in (
+            ("approval_id", approval_id, 128), ("event_id", event_id, 128),
+            ("actor", actor, 128), ("reason", reason, 1000),
+        ):
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"{field} must be a non-empty string up to {limit} characters.")
+        self._validate_timestamp(occurred_at, "occurred_at")
+        with self._lock:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                row = self._connection.execute(
+                    "SELECT * FROM approval_requests WHERE approval_id=?", (approval_id,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError("Approval request does not exist.")
+                if row["status"] != ApprovalStatus.PENDING.value:
+                    raise ValueError("Only pending approval requests can be cancelled.")
+                if row["requester"] != actor:
+                    raise ValueError("Only the requester may cancel this approval request.")
+                requested_time = self._validate_timestamp(row["requested_at"], "requested_at")
+                if self._validate_timestamp(occurred_at, "occurred_at") < requested_time:
+                    raise ValueError("Cancellation timestamp cannot precede the request.")
+                self._connection.execute(
+                    """INSERT INTO approval_events
+                    (event_id,approval_id,action,actor,reason,occurred_at)
+                    VALUES (?,?,?,?,?,?)""",
+                    (event_id, approval_id, ApprovalStatus.CANCELLED.value, actor, reason, occurred_at),
+                )
+                self._connection.execute(
+                    """UPDATE approval_requests SET status=?,decided_at=?,decision_reason=?
+                    WHERE approval_id=?""",
+                    (ApprovalStatus.CANCELLED.value, occurred_at, reason, approval_id),
+                )
+                self._connection.execute("COMMIT")
+            except sqlite3.IntegrityError as exc:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise ValueError("Approval audit event ID already exists.") from exc
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+        record = self.get_approval_request(approval_id)
+        assert record is not None
+        return record
 
     def close(self) -> None:
         with self._lock:
