@@ -65,6 +65,8 @@ class FindingValidation:
         if not self.evidence_ids:
             raise ValueError("Validation requires at least one evidence reference.")
         normalized = tuple(str(uuid.UUID(item)) for item in self.evidence_ids)
+        if normalized != self.evidence_ids:
+            raise ValueError("Validation evidence IDs must use canonical UUID formatting.")
         if len(set(normalized)) != len(normalized):
             raise ValueError("Validation evidence references must be unique.")
         if not isinstance(self.notes, str) or len(self.notes) > 4000:
@@ -117,6 +119,8 @@ class FindingRecord:
                 raise ValueError("Finding timestamps must include a timezone.")
         normalized_observations = tuple(str(uuid.UUID(item)) for item in self.observation_ids)
         normalized_evidence = tuple(str(uuid.UUID(item)) for item in self.evidence_ids)
+        if normalized_observations != self.observation_ids or normalized_evidence != self.evidence_ids:
+            raise ValueError("Finding evidence and observation IDs must use canonical UUID formatting.")
         if len(set(normalized_observations)) != len(normalized_observations):
             raise ValueError("Observation IDs must be unique.")
         if len(set(normalized_evidence)) != len(normalized_evidence):
