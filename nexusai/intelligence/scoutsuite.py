@@ -103,7 +103,8 @@ def parse_scoutsuite_report(
     if len(services) > MAX_RULES:
         raise ValueError("ScoutSuite report contains too many service entries.")
 
-    report_digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    canonical_report = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    report_digest = hashlib.sha256(canonical_report.encode("utf-8")).hexdigest()
     evidence_id = f"scoutsuite-report:{report_digest}"
     domain = SecurityDomain.KUBERNETES if provider_name == "kubernetes" else SecurityDomain.CLOUD
     signals: list[DomainSignal] = []
@@ -112,6 +113,9 @@ def parse_scoutsuite_report(
 
     for service_name, service_data in services.items():
         service = _required_text(service_name, "service name", limit=64)
+        if service_data is None:
+            # ScoutSuite can retain null entries for provider services that were unavailable.
+            continue
         if not isinstance(service_data, Mapping):
             raise ValueError(f"services[{service!r}] must be an object.")
         findings = service_data.get("findings", {})
@@ -129,6 +133,10 @@ def parse_scoutsuite_report(
                 raise ValueError(f"Finding rule {rule!r} must be an object.")
             description = _required_text(finding.get("description"), f"{rule}.description", limit=400)
             level = _optional_text(finding.get("level"), f"{rule}.level", limit=32) or "unknown"
+            display_path = _optional_text(finding.get("display_path"), f"{rule}.display_path", limit=512)
+            display_parts = display_path.split(".") if display_path else []
+            if len(display_parts) > 64 or any(not part or len(part) > 128 for part in display_parts):
+                raise ValueError(f"{rule}.display_path must be a bounded dotted path.")
             items = finding.get("items", [])
             if not isinstance(items, list) or len(items) > MAX_ITEMS_PER_RULE:
                 raise ValueError(f"{rule}.items must be a list of at most {MAX_ITEMS_PER_RULE} entries.")
@@ -158,6 +166,7 @@ def parse_scoutsuite_report(
                         ("service", service),
                         ("rule_key", rule),
                         ("level", level),
+                        ("resource_path", resource_path),
                         ("finding_path", item_path),
                     ),
                 ))
