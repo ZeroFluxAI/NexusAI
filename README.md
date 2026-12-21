@@ -1,4 +1,4 @@
-﻿# NexusAI
+# NexusAI
 
 **An extensible, local-first AI-assisted cybersecurity platform.**
 
@@ -18,6 +18,13 @@ NexusAI is being developed as a modular security platform that coordinates secur
 
 See [Architecture](documentation/ARCHITECTURE.md), [Security Model](documentation/SECURITY_MODEL.md), and [Roadmap](documentation/ROADMAP.md).
 
+Core platform contracts:
+- [Core Domain Model](documentation/CORE_DOMAIN_MODEL.md)
+- [Adapter Contract](documentation/ADAPTER_CONTRACT.md)
+- [Policy Engine Specification](documentation/POLICY_ENGINE_SPEC.md)
+- [Evidence and Finding Lifecycle](documentation/EVIDENCE_AND_FINDINGS.md)
+- [JSON Schemas](nexusai/schemas/)
+
 ## Source integrations
 
 Third-party projects are maintained as Git submodules under `integrations/`.
@@ -25,4 +32,4 @@ Their original licences and notices remain applicable.
 
 ## Development status
 
-Foundation and architecture preparation. No production-readiness or security-validation claim is made at this stage.
+Foundation and architecture preparation. Core contracts are proposed and schemas are syntax-checked; runtime enforcement, integration validation, and production readiness are not yet established.
