@@ -41,22 +41,40 @@ class RiskCalibrationReport:
     methodology: str = "nexusai-risk-benchmark-v1"
 
 
-def score_to_band_index(score: int) -> int:
+def _validate_thresholds(thresholds: tuple[int, int, int] | None) -> tuple[int, int, int]:
+    if thresholds is None:
+        return (35, 60, 80)
+    if (
+        not isinstance(thresholds, tuple) or len(thresholds) != 3
+        or any(type(value) is not int or not 2 <= value <= 100 for value in thresholds)
+        or not thresholds[0] < thresholds[1] < thresholds[2]
+    ):
+        raise ValueError("thresholds must be three increasing integers from 2 to 100.")
+    return thresholds
+
+
+def score_to_band_index(
+    score: int, thresholds: tuple[int, int, int] | None = None
+) -> int:
     if type(score) is not int or not 0 <= score <= 100:
         raise ValueError("score must be an integer from 0 to 100.")
+    low_to_moderate, moderate_to_high, high_to_critical = _validate_thresholds(thresholds)
     if score == 0:
         return 0
-    if score >= 80:
+    if score >= high_to_critical:
         return 4
-    if score >= 60:
+    if score >= moderate_to_high:
         return 3
-    if score >= 35:
+    if score >= low_to_moderate:
         return 2
     return 1
 
 
-def evaluate_risk_calibration(cases: Iterable[RiskBenchmarkCase]) -> RiskCalibrationReport:
-    """Evaluate ordinal band alignment; require unique labeled benchmark cases."""
+def evaluate_risk_calibration(
+    cases: Iterable[RiskBenchmarkCase],
+    *, thresholds: tuple[int, int, int] | None = None,
+) -> RiskCalibrationReport:
+    """Evaluate ordinal alignment using defaults or explicit proposed boundaries."""
     matrix = [[0 for _ in _BANDS] for _ in _BANDS]
     seen: set[str] = set()
     absolute_error = 0
@@ -69,7 +87,7 @@ def evaluate_risk_calibration(cases: Iterable[RiskBenchmarkCase]) -> RiskCalibra
         if case.case_id in seen:
             raise ValueError("Duplicate benchmark case_id.")
         seen.add(case.case_id)
-        predicted = score_to_band_index(case.predicted_score)
+        predicted = score_to_band_index(case.predicted_score, thresholds)
         observed = _LABEL_TO_INDEX[case.observed_band]
         matrix[observed][predicted] += 1
         error = predicted - observed
@@ -221,6 +239,10 @@ def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
     return tuple(parsed)
 
 
-def evaluate_risk_calibration_json(payload: str) -> RiskCalibrationReport:
-    """Parse and evaluate a caller-supplied labeled JSON benchmark dataset."""
-    return evaluate_risk_calibration(parse_risk_benchmark_json(payload))
+def evaluate_risk_calibration_json(
+    payload: str, *, thresholds: tuple[int, int, int] | None = None
+) -> RiskCalibrationReport:
+    """Parse and evaluate a labeled JSON benchmark using selected boundaries."""
+    return evaluate_risk_calibration(
+        parse_risk_benchmark_json(payload), thresholds=thresholds
+    )
