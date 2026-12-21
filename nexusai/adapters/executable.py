@@ -51,26 +51,32 @@ def _target(value: object) -> str:
         raise AdapterInputError("target contains URL syntax, whitespace or control characters.")
     try:
         address = ipaddress.ip_address(value)
-        if address in {
+    except ValueError:
+        address = None
+    if address is not None:
+        metadata_addresses = {
             ipaddress.ip_address("169.254.169.254"),
             ipaddress.ip_address("169.254.170.2"),
             ipaddress.ip_address("100.100.100.200"),
             ipaddress.ip_address("168.63.129.16"),
             ipaddress.ip_address("fd00:ec2::254"),
-        }:
+        }
+        if address in metadata_addresses:
             raise AdapterInputError("Cloud metadata service addresses are never valid tool targets.")
         return address.compressed
-    except ValueError:
+    try:
         host = value.rstrip(".").encode("idna").decode("ascii").lower()
-        if len(host) > 253 or not host or any(
-            not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
-            or not re.fullmatch(r"[a-z0-9-]+", label)
-            for label in host.split(".")
-        ):
-            raise AdapterInputError("target is not a valid DNS hostname or IP literal.")
-        if host.split(".")[-1].isdigit():
-            raise AdapterInputError("ambiguous numeric hostname is not permitted.")
-        return host
+    except UnicodeError as exc:
+        raise AdapterInputError("target is not a valid IDNA hostname.") from exc
+    if len(host) > 253 or not host or any(
+        not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
+        or not re.fullmatch(r"[a-z0-9-]+", label)
+        for label in host.split(".")
+    ):
+        raise AdapterInputError("target is not a valid DNS hostname or IP literal.")
+    if host.split(".")[-1].isdigit():
+        raise AdapterInputError("ambiguous numeric hostname is not permitted.")
+    return host
 
 
 def _url(value: object, *, allow_path: bool = False) -> str:
