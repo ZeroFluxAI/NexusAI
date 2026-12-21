@@ -37,6 +37,10 @@ class JobCoordinator:
         job = self._jobs.create_job(
             engagement_id=request.engagement_id,
             capability_id=request.capability.capability_id,
+            adapter_id=request.capability.adapter_id,
+            adapter_version=request.capability.adapter_version,
+            capability_version=request.capability.version,
+            capability_risk_level=request.capability.risk_level,
             requested_by=request.actor,
             request_digest=request.request_digest,
             budget=request.budget,
