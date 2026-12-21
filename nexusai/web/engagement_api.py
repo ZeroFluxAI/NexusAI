@@ -48,7 +48,12 @@ def _reject_json_constant(_value):
 
 def _json_value(value):
     if is_dataclass(value):
-        return asdict(value)
+        data = asdict(value)
+        # Opaque encrypted request-blob references are internal-only and must
+        # never be returned to browser clients.
+        if {"job_id", "request_digest", "request_ref"}.issubset(data):
+            data.pop("request_ref", None)
+        return _json_value(data)
     if isinstance(value, tuple):
         return [_json_value(item) for item in value]
     if isinstance(value, list):
