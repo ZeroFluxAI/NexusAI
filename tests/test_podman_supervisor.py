@@ -1,0 +1,175 @@
+import io
+import json
+import uuid
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
+
+from nexusai.core.models import ResourceBudget, RiskLevel
+from nexusai.runtime.contracts import NetworkEgressPolicy, WorkerLaunchSpec, WorkerLimits
+from nexusai.runtime.podman_supervisor import PodmanSupervisorError, PodmanWorkerSupervisor
+
+
+class FakePodman:
+    def __init__(self, *, rootless=True):
+        self.rootless = rootless
+        self.containers = {}
+
+    def __call__(self, command, **kwargs):
+        args = command[1:]
+        if args[:2] == ["info", "--format"]:
+            value = {"host": {"security": {"rootless": self.rootless}}}
+            return CompletedProcess(command, 0, json.dumps(value), "")
+        if args and args[0] == "create":
+            name = args[args.index("--name") + 1]
+            labels = {}
+            for index, arg in enumerate(args):
+                if arg == "--label":
+                    key, value = args[index + 1].split("=", 1)
+                    labels[key] = value
+            self.containers[name] = {
+                "Config": {"Labels": labels, "User": "65532:65532", "Image": args[-2]},
+                "HostConfig": {
+                    "NetworkMode": "none", "ReadonlyRootfs": True, "CapDrop": ["ALL"],
+                    "SecurityOpt": ["no-new-privileges"], "PidsLimit": 16,
+                    "Memory": 128 * 1024 * 1024, "NanoCpus": 500_000_000,
+                },
+                "State": {"Running": False},
+            }
+            return CompletedProcess(command, 0, name, "")
+        if args and args[0] == "inspect":
+            name = args[-1]
+            if name not in self.containers:
+                return CompletedProcess(command, 1, "", "not found")
+            return CompletedProcess(command, 0, json.dumps([self.containers[name]]), "")
+        if args and args[0] == "start":
+            self.containers[args[-1]]["State"]["Running"] = True
+            return CompletedProcess(command, 0, "", "")
+        if args and args[0] in {"stop", "kill"}:
+            name = args[-1]
+            if name in self.containers:
+                self.containers[name]["State"]["Running"] = False
+            return CompletedProcess(command, 0, "", "")
+        if args and args[0] == "rm":
+            self.containers.pop(args[-1], None)
+            return CompletedProcess(command, 0, "", "")
+        return CompletedProcess(command, 0, "", "")
+
+
+class FakeProcess:
+    def __init__(self, *args, **kwargs):
+        self.stdout = io.BytesIO(b"synthetic scanner output")
+        self.pid = 12345
+
+    def poll(self):
+        return 0
+
+    def wait(self, timeout=None):
+        return 0
+
+
+def make_spec(*, network=None):
+    return WorkerLaunchSpec(
+        job_id=str(uuid.uuid4()),
+        engagement_id=str(uuid.uuid4()),
+        request_digest="a" * 64,
+        adapter_id="bandit",
+        adapter_version="1.0.0",
+        capability_version="1",
+        capability_id="bandit.scan",
+        risk_level=RiskLevel.READ_ONLY,
+        executable="/usr/bin/bandit",
+        argv=("/usr/bin/bandit", "-r", "/workspace"),
+        image_digest="sha256:" + "b" * 64,
+        limits=WorkerLimits(30, 128 * 1024 * 1024, 500, 16, 1024 * 1024, 1024 * 1024),
+        budget=ResourceBudget(30, 100, 1024 * 1024, 1),
+        network=network or NetworkEgressPolicy(),
+    )
+
+
+def make_supervisor(tmp_path: Path, *, rootless=True):
+    runner = FakePodman(rootless=rootless)
+    supervisor = PodmanWorkerSupervisor(
+        tmp_path / "state.sqlite",
+        supervisor_id="test-supervisor",
+        signing_key=b"K" * 32,
+        podman_binary="/usr/bin/podman",
+        run_factory=runner,
+        popen_factory=FakeProcess,
+        output_directory=tmp_path / "encrypted-output",
+    )
+    return supervisor, runner
+
+
+def test_supervisor_requires_rootless_podman(tmp_path):
+    runner = FakePodman(rootless=False)
+    with pytest.raises(PodmanSupervisorError, match="rootless"):
+        PodmanWorkerSupervisor(
+            tmp_path / "state.sqlite", supervisor_id="test",
+            signing_key=b"K" * 32, podman_binary="/usr/bin/podman",
+            run_factory=runner,
+        )
+
+
+def test_supervisor_rejects_any_network_egress_by_default(tmp_path):
+    from nexusai.runtime.contracts import EgressDestination
+    supervisor, _ = make_supervisor(tmp_path)
+    spec = make_spec(network=NetworkEgressPolicy(
+        allowed_destinations=(EgressDestination("8.8.8.8", (443,)),)
+    ))
+    with pytest.raises(PodmanSupervisorError, match="network-disabled"):
+        supervisor.provision(spec)
+    supervisor.close()
+
+
+def test_rootless_worker_attestation_start_wait_and_encrypted_output(tmp_path):
+    supervisor, runner = make_supervisor(tmp_path)
+    spec = make_spec()
+    handle = supervisor.provision(spec)
+    attestation = supervisor.attest(handle, challenge="one-time-challenge")
+    assert supervisor.verify_attestation(
+        attestation, worker_handle=handle, challenge="one-time-challenge"
+    )
+    assert not supervisor.verify_attestation(
+        attestation, worker_handle=handle, challenge="wrong-challenge"
+    )
+    assert supervisor.start(handle, spec)
+    result = supervisor.wait(handle, timeout_seconds=30, execution_guard=lambda: True)
+    assert result.status == "succeeded"
+    assert result.output_bytes == len(b"synthetic scanner output")
+    output = supervisor.read_output(handle, result.output_ref, max_bytes=1024)
+    assert output == b"synthetic scanner output"
+    assert handle not in runner.containers
+    supervisor.close()
+
+
+def test_supervisor_never_interprets_missing_container_as_stopped(tmp_path):
+    supervisor, _ = make_supervisor(tmp_path)
+    spec = make_spec()
+    supervisor.provision(spec)
+    snapshot = supervisor.inspect_job(spec.job_id)
+    assert snapshot.state == "stopped"
+    assert supervisor.verify_recovery_snapshot(snapshot)
+    # Simulate a missing runtime record: it must become unknown, not stopped.
+    row = supervisor._db.execute(
+        "SELECT container_name FROM workers WHERE job_id=?", (spec.job_id,)
+    ).fetchone()
+    supervisor._command("rm", "--force", row["container_name"])
+    snapshot = supervisor.inspect_job(spec.job_id)
+    assert snapshot.state == "unknown"
+    assert supervisor.verify_recovery_snapshot(snapshot)
+    supervisor.close()
+
+
+def test_output_reference_is_bound_to_worker_and_size_limit(tmp_path):
+    supervisor, _ = make_supervisor(tmp_path)
+    spec = make_spec()
+    handle = supervisor.provision(spec)
+    supervisor.start(handle, spec)
+    result = supervisor.wait(handle, timeout_seconds=30, execution_guard=lambda: True)
+    with pytest.raises(ValueError, match="maximum byte limit"):
+        supervisor.read_output(handle, result.output_ref, max_bytes=1)
+    with pytest.raises(KeyError):
+        supervisor.read_output("nexusai-" + str(uuid.uuid4()), result.output_ref, max_bytes=1024)
+    supervisor.close()
