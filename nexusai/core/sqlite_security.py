@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import sqlite3
+import stat
 
 
 def prepare_private_sqlite_path(value: str | Path) -> str:
@@ -18,10 +19,20 @@ def prepare_private_sqlite_path(value: str | Path) -> str:
     path = Path(value).expanduser()
     if path.is_symlink():
         raise ValueError("SQLite database path must not be a symbolic link.")
-    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-    os.close(descriptor)
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
     if os.name == "posix":
-        os.chmod(path, 0o600)
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags, 0o600)
+    except OSError as exc:
+        raise ValueError("SQLite database path could not be opened safely.") from exc
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError("SQLite database path must be a regular file.")
+        if os.name == "posix":
+            os.fchmod(descriptor, 0o600)
+    finally:
+        os.close(descriptor)
     return str(path)
 
 
