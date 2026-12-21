@@ -71,7 +71,7 @@ class DomainSignal:
             or any(ord(char) < 32 for char in x)
             for x in self.evidence_ids
         ):
-            raise ValueError("Evidence references must be non-empty strings up to 128 characters without controls.")
+            raise ValueError("Evidence references must be at most 64 non-empty strings up to 128 characters without controls.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("Evidence references must be unique.")
         if not isinstance(self.attributes, tuple):
