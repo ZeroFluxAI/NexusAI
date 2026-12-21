@@ -191,3 +191,8 @@ or authorized lab testing.
 
 All these mutation routes require the same authenticated session, exact Origin
 and Host, and double-submit CSRF checks as job submission and cancellation.
+
+- `POST /api/engagements/{engagement_id}/members/role` accepts a subject and
+  new role. Owner/admin assignment restrictions are enforced in the store, and
+  role changes are audited. A changed role invalidates any active job bound to
+  the member's previous role on the next execution guard poll.
