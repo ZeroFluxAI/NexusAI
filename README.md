@@ -6,12 +6,13 @@ evidence provenance, normalized observations, and reporting.
 
 ## Phase 1 tool ecosystem
 
-The metadata catalogue covers 27 tools across network discovery,
-attack-surface mapping, web and API testing, SAST, secrets, dependency
-security, SBOM, and IaC. It does not install, enable, or execute listed
-projects. Bounded importers cover selected native formats plus conservative
-generic JSON, JSONL, text-line, SBOM JSON, and hardened XML ingestion for
-additional tools.
+The 27-tool catalogue covers network discovery, attack-surface mapping,
+web and API testing, SAST, secrets, dependency security, SBOM, and IaC.
+Dedicated shell-free command builders validate each tool's arguments and
+output contract, but they do not install or automatically activate third-party
+projects. Exact upstream-version conformance and real-tool execution tests
+remain release gates. Bounded importers cover selected native formats plus
+conservative generic JSON, JSONL, text-line, SBOM JSON, and hardened XML.
 
 All imported observations remain `tool_reported`, not independently
 validated findings.
@@ -47,9 +48,13 @@ See [Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
 ## Security boundary
 
 Active testing requires explicit authorized scope, policy approval, resource
-limits, and a trusted isolated worker supervisor. The repository currently
-defines supervisor contracts but does not ship a concrete production
-supervisor. Do not assess systems without explicit authorization.
+limits, and a trusted isolated worker supervisor. NexusAI includes a concrete
+rootless Podman supervisor for **offline-only workers**: it enforces
+`--network=none`, uses digest-pinned preloaded images, and applies restricted
+mounts, namespaces, capabilities, and resource ceilings. It does not provide
+network-enabled scanning. Live host/kernel/cgroup verification, deployment key
+vault integration, and real tool/image conformance remain release gates. Do
+not assess systems without explicit authorization.
 
 The four source repositories under `integrations/` are pinned references,
 not activated adapters. See their individual integration reviews.
