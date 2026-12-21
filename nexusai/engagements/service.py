@@ -1,9 +1,10 @@
 """Trusted-principal to engagement authorization and job submission boundary.
 
-Authentication is performed by deployment middleware (OIDC/SAML/session
-verification). Callers must pass an AuthenticatedPrincipal created only after
-that verification; this service adds persistent engagement RBAC, exact scope,
-two-person approval and durable job submission.
+OIDC ID-token verification is provided by the companion verifier; authorization-code
+and session management remain deployment responsibilities. Callers must pass a
+verifier-issued AuthenticatedPrincipal from an allowlisted issuer. This service
+adds persistent engagement RBAC, exact scope, two-person approval, durable job
+submission and membership-scoped engagement/job management.
 """
 from __future__ import annotations
 
