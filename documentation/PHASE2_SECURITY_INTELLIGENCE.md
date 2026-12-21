@@ -160,6 +160,15 @@ score rather than increasing it.
   or a write-back connector.
 
 ### Faraday vulnerability importer
+- Read-only API clients are also available: DefectDojo uses its API v2 token
+  and follows only same-origin findings pagination; Faraday reads a workspace's
+  API v3 vulnerability endpoint using a caller-supplied session cookie.
+- Clients use TLS verification defaults, reject unencrypted non-loopback HTTP,
+  block redirects, bound response sizes/timeouts/page counts, and perform GET
+  requests only. They do not create/update/delete findings or auto-remediate.
+- API clients are not invoked by default; the caller must explicitly construct
+  them with their own endpoint and credentials. Credentials are not persisted.
+
 
 - Parse offline Faraday Server API v3 vulnerability JSON exports (paginated
   `results`/ `vulnerabilities` envelope or direct list).
