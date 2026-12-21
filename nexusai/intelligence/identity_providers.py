@@ -15,7 +15,7 @@ import hashlib
 import io
 import json
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from nexusai.intelligence.domain_signals import DomainSignal, SecurityDomain, SignalKind, validate_domain_signal_batch
@@ -52,7 +52,7 @@ def _timestamp(value: str, field: str) -> str:
         raise ValueError(f"{field} must be an ISO-8601 timestamp.") from exc
     if parsed.tzinfo is None:
         raise ValueError(f"{field} must include a timezone.")
-    return parsed.astimezone().isoformat()
+    return parsed.astimezone(timezone.utc).isoformat()
 
 
 def _ip_digest(value: str) -> str:
@@ -127,7 +127,7 @@ def parse_okta_system_log_jsonl(payload: str) -> tuple[DomainSignal, ...]:
             raise ValueError("Okta target must be a list of at most 64 entries.")
         if "group.user_membership." in event_type:
             users = [x for x in targets if isinstance(x, Mapping) and x.get("type") == "User"]
-            groups = [x for x in targets if isinstance(x, Mapping) and x.get("type") == "AppUser"]
+            groups = [x for x in targets if isinstance(x, Mapping) and x.get("type") in {"Group", "AppGroup"}]
             for user in users:
                 for group in groups:
                     user_id = _text(user.get("id"), "Okta target user id", limit=256)
@@ -168,14 +168,15 @@ def parse_entra_signin_csv(payload: str) -> tuple[DomainSignal, ...]:
         if None in row or any(value is not None and len(value) > MAX_FIELD_LENGTH for value in row.values()):
             raise ValueError(f"Entra CSV row {index} has excess columns or an oversized field.")
         def field(name: str, *, required_value: bool = True) -> str:
-            raw_value = row.get(names.get(name, ""), "")
+            header = column(name)
+            raw_value = row.get(header, "") if header else ""
             return _text(raw_value or "", f"Entra {name}", required=required_value, limit=MAX_FIELD_LENGTH)
         user_id = field("userid")
         created = _timestamp(field("createddatetime"), "createdDateTime")
         app = field("appdisplayname", required_value=False)
         status = field("status")
-        app_id = field("appid", required_value=False) if "appid" in names else ""
-        ip_value = field("ipaddress", required_value=False) if "ipaddress" in names else ""
+        app_id = field("appid", required_value=False)
+        ip_value = field("ipaddress", required_value=False)
         ip_hash = _ip_digest(ip_value)
         event_key = hashlib.sha256(f"{user_id}:{created}:{app_id}:{status}:{index}".encode()).hexdigest()
         if event_key in seen:
