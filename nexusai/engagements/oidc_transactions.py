@@ -21,6 +21,7 @@ class OIDCTransaction:
     code_verifier: str = field(repr=False)
     redirect_uri: str = field(repr=False)
     expires_at: float
+    browser_binding: str = field(default="", repr=False)
 
 
 class OIDCTransactionStore:
@@ -72,9 +73,13 @@ class OIDCTransactionStore:
                     nonce TEXT NOT NULL CHECK(length(nonce) BETWEEN 32 AND 256),
                     code_verifier TEXT NOT NULL CHECK(length(code_verifier) BETWEEN 43 AND 128),
                     redirect_uri TEXT NOT NULL CHECK(length(redirect_uri) BETWEEN 1 AND 2048),
-                    expires_at REAL NOT NULL
+                    expires_at REAL NOT NULL,
+                    browser_binding_hash BLOB NOT NULL DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000' CHECK(length(browser_binding_hash)=32)
                 )
             """)
+            columns = {row["name"] for row in self._db.execute("PRAGMA table_info(oidc_transactions)")}
+            if "browser_binding_hash" not in columns:
+                self._db.execute("ALTER TABLE oidc_transactions ADD COLUMN browser_binding_hash BLOB NOT NULL DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000'")
             self._db.execute("CREATE INDEX IF NOT EXISTS idx_oidc_transactions_expiry ON oidc_transactions(expires_at)")
 
     @staticmethod
@@ -89,6 +94,7 @@ class OIDCTransactionStore:
             or not 32 <= len(transaction.nonce) <= 256
             or not 43 <= len(transaction.code_verifier) <= 128
             or not 1 <= len(transaction.redirect_uri) <= 2048
+            or (transaction.browser_binding and not 43 <= len(transaction.browser_binding) <= 256)
         ):
             raise ValueError("OIDC transaction fields are outside their bounds.")
         now = self._clock()
@@ -101,17 +107,18 @@ class OIDCTransactionStore:
                     raise ValueError("OIDC pending transaction capacity has been reached.")
                 self._db.execute(
                     """INSERT INTO oidc_transactions
-                       (state_hash,nonce,code_verifier,redirect_uri,expires_at)
-                       VALUES (?,?,?,?,?)""",
+                       (state_hash,nonce,code_verifier,redirect_uri,expires_at,browser_binding_hash)
+                       VALUES (?,?,?,?,?,?)""",
                     (self._state_hash(transaction.state), transaction.nonce,
-                     transaction.code_verifier, transaction.redirect_uri, transaction.expires_at),
+                     transaction.code_verifier, transaction.redirect_uri, transaction.expires_at,
+                     self._state_hash(transaction.browser_binding)),
                 )
                 self._db.execute("COMMIT")
             except Exception:
                 self._db.execute("ROLLBACK")
                 raise
 
-    def consume(self, state: str) -> OIDCTransaction | None:
+    def consume(self, state: str, *, browser_binding: str = "") -> OIDCTransaction | None:
         if not isinstance(state, str) or not 32 <= len(state) <= 256:
             return None
         digest = self._state_hash(state)
@@ -121,17 +128,19 @@ class OIDCTransactionStore:
             try:
                 row = self._db.execute(
                     """SELECT nonce,code_verifier,redirect_uri,expires_at
-                       FROM oidc_transactions WHERE state_hash=? AND expires_at>?""",
-                    (digest, now),
+                       FROM oidc_transactions
+                       WHERE state_hash=? AND expires_at>? AND browser_binding_hash=?""",
+                    (digest, now, self._state_hash(browser_binding)),
                 ).fetchone()
-                self._db.execute("DELETE FROM oidc_transactions WHERE state_hash=?", (digest,))
+                if row is not None:
+                    self._db.execute("DELETE FROM oidc_transactions WHERE state_hash=?", (digest,))
                 self._db.execute("COMMIT")
             except Exception:
                 self._db.execute("ROLLBACK")
                 raise
         if row is None:
             return None
-        return OIDCTransaction(state, row["nonce"], row["code_verifier"], row["redirect_uri"], row["expires_at"])
+        return OIDCTransaction(state, row["nonce"], row["code_verifier"], row["redirect_uri"], row["expires_at"], browser_binding)
 
     def cleanup_expired(self) -> int:
         with self._lock:
