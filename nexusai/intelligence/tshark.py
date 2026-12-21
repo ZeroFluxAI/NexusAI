@@ -70,7 +70,7 @@ def parse_tshark_fields_tsv(
         raise ValueError("capture_id must be a non-empty string up to 128 characters.")
     if type(max_records) is not int or not 1 <= max_records <= MAX_RECORDS:
         raise ValueError("max_records must be an integer from 1 to 100000.")
-    reader = csv.DictReader(io.StringIO(payload, newline=""), delimiter="\\t")
+    reader = csv.DictReader(io.StringIO(payload, newline=""), delimiter="\t")
     if reader.fieldnames is None or len(reader.fieldnames) > 128:
         raise ValueError("TShark TSV must include a header with at most 128 columns.")
     if len(set(reader.fieldnames)) != len(reader.fieldnames):
