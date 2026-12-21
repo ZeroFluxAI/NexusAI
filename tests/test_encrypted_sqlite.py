@@ -2,6 +2,7 @@ import sqlite3
 
 import pytest
 
+from nexusai.core.sqlite_security import prepare_private_sqlite_path
 from nexusai.core.encrypted_sqlite import (
     CallbackKeyProvider,
     EncryptedDatabaseError,
@@ -151,3 +152,17 @@ def test_vault_key_identifier_rejects_control_characters():
     provider = CallbackKeyProvider(lambda _key_id: b"K" * 32)
     with pytest.raises(ValueError, match="control characters"):
         provider.get_key("metadata\nprod")
+
+
+
+def test_production_path_preparation_refuses_to_create_plaintext_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUSAI_ENV", "production")
+    path = tmp_path / "must-not-exist.sqlite"
+    with pytest.raises(ValueError, match="encryption is mandatory"):
+        prepare_private_sqlite_path(path)
+    assert not path.exists()
+
+    # Explicit encrypted setup is permitted; connect_database authenticates
+    # the key before schema access and applies SQLCipher encryption.
+    prepared = prepare_private_sqlite_path(path, encrypted=True)
+    assert Path(prepared).exists()
