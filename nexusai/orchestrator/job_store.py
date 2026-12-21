@@ -405,15 +405,16 @@ class JobStore:
                 expiry_value = row["policy_expires_at"]
                 if not row["policy_decision_id"] or not expiry_value or not row["policy_version"]:
                     raise InvalidTransition("Job has no complete bound policy decision.")
-                if row["policy_version"] != policy_version:
-                    raise InvalidTransition("Policy version changed; re-evaluation is required.")
-                if not row["policy_decision_id"] or not expiry_value:
-                    raise InvalidTransition("Job has no bound policy decision.")
                 expiry = datetime.fromisoformat(expiry_value)
-                if expiry.tzinfo is None or expiry <= now:
+                stale_policy = row["policy_version"] != policy_version
+                expired_policy = expiry.tzinfo is None or expiry <= now
+                if stale_policy or expired_policy:
+                    reason = "policy_version_changed" if stale_policy else "policy_decision_expired"
                     payload_digest = sha256_digest({
-                        "reason": "policy_decision_expired",
+                        "reason": reason,
                         "policy_decision_id": row["policy_decision_id"],
+                        "stored_policy_version": row["policy_version"],
+                        "current_policy_version": policy_version,
                     })
                     self._connection.execute(
                         """UPDATE jobs SET status=?, updated_at=?, finished_at=?
@@ -423,7 +424,7 @@ class JobStore:
                     self._append_event(
                         engagement_id=row["engagement_id"],
                         job_id=job_id,
-                        event_type="job.denied.policy_expired",
+                        event_type=f"job.denied.{reason}",
                         actor=actor,
                         correlation_id=job_id,
                         payload_digest=payload_digest,
