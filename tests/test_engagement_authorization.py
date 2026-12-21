@@ -324,3 +324,12 @@ def test_authorized_request_repr_does_not_disclose_targets_or_parameters(tmp_pat
     assert "8.8.8.8" not in rendered
     assert "ports" not in rendered
     assert "allow-dns" not in rendered
+
+
+def test_policy_request_repr_omits_actor_target_and_sensitive_parameters(tmp_path):
+    _, _, _, service, engagement_id = setup_services(tmp_path)
+    request = make_request(engagement_id)
+    rendered = repr(request)
+    assert "untrusted-spoof" not in rendered
+    assert "8.8.8.8" not in rendered
+    assert "ports" not in rendered
