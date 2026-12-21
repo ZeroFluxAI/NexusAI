@@ -62,6 +62,7 @@ def test_band_boundaries():
             has_source_identity=True, has_collection_timestamp=True,
             has_integrity_digest=True, has_raw_artifact_reference=True,
             has_asset_identity=True, independently_verified=True,
+            independent_source_count=1, evidence_item_count=1,
         ), 80, "strong"),
     ]
     for item, expected_score, expected_band in cases:
