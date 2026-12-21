@@ -95,7 +95,7 @@ control has been installed or verified.
 - [x] Offline Tetragon process-event JSONL ingestion (bounded import; no live collection).
 - [ ] Kubescape report formats and live Kubernetes/runtime collection.
 - [ ] Identity relationship and attack-path analysis (BloodHound).
-- [ ] Threat modeling (OWASP Threat Dragon).
+- [x] Offline OWASP Threat Dragon v1/v2 threat-model JSON importer.
 - [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
 - [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
 - [ ] Live domain-specific adapters and relationship extraction with evidence-backed attack-path candidates and uncertainty.
