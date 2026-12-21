@@ -503,3 +503,16 @@ tests against pinned upstream releases.
 The latest CI run for the current branch is still required before treating
 these changes as verified. Live IdP, TLS proxy, vault ACL, Podman host/kernel,
 upstream tool and authorized lab tests remain separate gates.
+
+
+## Encrypted blob key rotation
+
+EncryptedFileBlobStore now supports staged re-encryption to a fresh destination
+under a different AES-256-GCM key while preserving every opaque blob reference.
+It decrypts each source blob with no-follow bounded file reads, re-encrypts with
+a fresh nonce, verifies the destination by decrypting it again, and leaves the
+source untouched. EncryptedJobRequestStore exposes the same operation and can
+resolve its active key through a deployment key provider. Operators must retain
+the old root and key until the new root is fully verified and the application
+configuration has been switched; this is a staged migration, not an automatic
+multi-store transaction.
