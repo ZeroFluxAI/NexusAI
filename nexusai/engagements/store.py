@@ -279,6 +279,23 @@ class EngagementStore:
                 raise
         return self.get(engagement_id)
 
+    def list_for_member(self, subject: str, *, limit: int = 100) -> tuple[EngagementRecord, ...]:
+        subject = self._subject(subject)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT e.* FROM engagements e
+                   JOIN memberships m ON m.engagement_id=e.engagement_id
+                   WHERE m.subject=?
+                   ORDER BY e.updated_at DESC,e.engagement_id DESC LIMIT ?""",
+                (subject, limit),
+            ).fetchall()
+        return tuple(EngagementRecord(*(row[key] for key in (
+            "engagement_id","name","owner","status","policy_profile",
+            "approval_policy","created_at","updated_at",
+        ))) for row in rows)
+
     def get(self, engagement_id: str) -> EngagementRecord:
         self._uuid(engagement_id, "engagement_id")
         row = self._db.execute("SELECT * FROM engagements WHERE engagement_id=?", (engagement_id,)).fetchone()
