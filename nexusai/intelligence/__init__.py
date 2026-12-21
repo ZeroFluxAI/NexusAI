@@ -1,6 +1,6 @@
 """Advanced security intelligence primitives."""
 
-from nexusai.intelligence.correlation import (
+from nexusai.intelligence.relationships import AssetRelationship, RelationshipPath, enumerate_explicit_paths\n\nfrom nexusai.intelligence.correlation import (
     CorrelationGroup,
     RiskAssessment,
     RiskInput,
@@ -12,7 +12,7 @@ from nexusai.intelligence.correlation import (
 )
 
 __all__ = [
-    "CorrelationGroup",
+    "AssetRelationship",\n    "RelationshipPath",\n    "enumerate_explicit_paths",\n    "CorrelationGroup",
     "RiskAssessment",
     "RiskInput",
     "SecurityObservation",
