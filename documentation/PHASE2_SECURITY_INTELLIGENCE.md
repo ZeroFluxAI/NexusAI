@@ -46,11 +46,11 @@ score rather than increasing it.
   each path.
 - Does not infer edges, claim exploitability, or execute any action.
 
-## Security and trust boundaries
+### Network telemetry importers\n- Add strict, bounded JSONL importers for Zeek `conn.log` records and Suricata EVE `flow`/`alert` records.\n- Validate IP addresses, ports, event types, stable source identifiers, and record sizes before normalization.\n- Zeek connections and Suricata flow events become explicitly observed network edges with source/evidence provenance. Suricata alerts become detection signals, not vulnerability claims or graph edges.\n- Importers parse caller-supplied text only; they do not launch sensors, capture traffic, or contact remote systems.\n\n## Security and trust boundaries
 - Correlation is a prioritization aid, not proof of a vulnerability.
 - Multiple observations from one source do not count as independent sourcing.
 - Tool-reported observations remain tool-reported.
-- No scanner, network integration, cloud connector, Kubernetes component,
+- No scanner execution, live network integration, cloud connector, Kubernetes component,
   identity engine, or threat-modeling engine is installed or executed here.
 - The graph enumerator reports candidate paths through explicitly supplied relationships; it does not infer missing edges or prove exploitability.
 - Human or independent-tool validation requirements in the finding lifecycle
