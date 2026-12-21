@@ -5,7 +5,7 @@ import pytest
 from nexusai.intelligence.identity_providers import (
     parse_entra_directory_audit_json,
     parse_entra_signin_csv,
-    parse_okta_system_log_jsonl,
+    parse_okta_system_log_jsonl,\n    parse_windows_security_event_xml,
 )
 
 
@@ -128,3 +128,48 @@ def test_entra_directory_audit_rejects_duplicate_event_ids_and_oversized_targets
     event["targetResources"] = [{}] * 65
     with pytest.raises(ValueError, match="targetResources"):
         parse_entra_directory_audit_json(json.dumps({"value": [event]}))
+
+
+
+def test_windows_security_xml_imports_explicit_group_membership_without_usernames():
+    xml = """<Events xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+      <Event><System>
+        <Provider Name="Microsoft-Windows-Security-Auditing" />
+        <EventID>4728</EventID><EventRecordID>9001</EventRecordID>
+        <TimeCreated SystemTime="2026-12-21T12:00:00.000Z" />
+      </System><EventData>
+        <Data Name="SubjectUserSid">S-1-5-21-1-2-3-500</Data>
+        <Data Name="SubjectUserName">sensitive.admin</Data>
+        <Data Name="MemberSid">S-1-5-21-1-2-3-1101</Data>
+        <Data Name="MemberName">private.user</Data>
+        <Data Name="TargetSid">S-1-5-21-1-2-3-2000</Data>
+        <Data Name="TargetUserName">Sensitive-Group</Data>
+        <Data Name="IpAddress">203.0.113.15</Data>
+      </EventData></Event></Events>"""
+    signals = parse_windows_security_event_xml(xml)
+    edge = next(item for item in signals if item.kind.value == "identity_edge")
+    assert edge.asset_key == "ad:sid:S-1-5-21-1-2-3-1101"
+    attrs = dict(edge.attributes)
+    assert attrs["target_asset"] == "ad:group:S-1-5-21-1-2-3-2000"
+    assert attrs["relationship_action"] == "added"
+    assert "private.user" not in str(signals)
+    assert "sensitive.admin" not in str(signals)
+    assert "Sensitive-Group" not in str(signals)
+    assert "203.0.113.15" not in str(signals)
+
+
+def test_windows_security_xml_rejects_entities_duplicate_records_and_bad_sids():
+    with pytest.raises(ValueError, match="DTD and entity"):
+        parse_windows_security_event_xml("<!DOCTYPE x [<!ENTITY y 'z'>]><Events />")
+    event = """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+      <System><Provider Name="Microsoft-Windows-Security-Auditing" />
+      <EventID>4728</EventID><EventRecordID>1</EventRecordID>
+      <TimeCreated SystemTime="2026-12-21T12:00:00Z" /></System>
+      <EventData><Data Name="SubjectUserSid">S-1-5-21-1</Data>
+      <Data Name="MemberSid">S-1-5-21-2</Data>
+      <Data Name="TargetSid">S-1-5-21-3</Data></EventData></Event>"""
+    with pytest.raises(ValueError, match="Duplicate Windows"):
+        parse_windows_security_event_xml(f"<Events>{event}{event}</Events>")
+    invalid = event.replace("S-1-5-21-2", "not-a-sid")
+    with pytest.raises(ValueError, match="valid Windows SID"):
+        parse_windows_security_event_xml(invalid)
