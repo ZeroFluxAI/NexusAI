@@ -23,6 +23,10 @@ class WorkerContractError(ValueError):
     """Raised when a worker contract is incomplete or unsafe."""
 
 
+class WorkerTerminationUnconfirmed(WorkerContractError):
+    """Raised when the supervisor cannot prove that a worker process tree stopped."""
+
+
 @dataclass(frozen=True, slots=True)
 class WorkerLimits:
     timeout_seconds: int
