@@ -189,6 +189,23 @@ class EngagementAuthorizationService:
                 f"Request is not eligible for approval: {preview.reason_code}."
             )
         request_payload = bound.request.digest_payload()
+        safe_parameter_names = {
+            "ports", "protocols", "method", "depth", "severity", "format",
+            "include_subdomains", "rate_limit", "timeout", "paths", "extensions",
+            "max_pages", "recursive", "follow_redirects", "max_depth",
+            "exclude_paths", "include_paths",
+        }
+        safe_parameters = {
+            key: value for key, value in bound.request.parameters.items()
+            if key in safe_parameter_names
+            and (
+                isinstance(value, (str, int, float, bool))
+                or (
+                    isinstance(value, (list, tuple)) and len(value) <= 64
+                    and all(isinstance(item, str) and len(item) <= 256 for item in value)
+                )
+            )
+        }
         summary = {
             "capability_id": bound.request.capability.capability_id,
             "adapter_id": bound.request.capability.adapter_id,
@@ -198,6 +215,7 @@ class EngagementAuthorizationService:
             "operations": list(bound.request.operations),
             "side_effects": list(bound.request.capability.side_effects),
             "budget": dict(request_payload["budget"]),
+            "parameters": safe_parameters,
         }
         return self._store.request_approval(
             bound.request.engagement_id, bound.request.request_digest,
