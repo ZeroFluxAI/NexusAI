@@ -66,6 +66,8 @@ class DomainSignal:
             raise TypeError("evidence_ids must be an immutable tuple.")
         if not self.evidence_ids:
             raise ValueError("Domain signals require at least one evidence reference.")
+        if len(self.evidence_ids) > 64:
+            raise ValueError("Domain signals allow at most 64 evidence references.")
         if any(
             not isinstance(x, str) or not x.strip() or len(x) > 128
             or any(ord(char) < 32 for char in x)
