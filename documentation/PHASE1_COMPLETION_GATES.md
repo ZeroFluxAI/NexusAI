@@ -71,7 +71,8 @@ No production supervisor is currently shipped.
 
 ### 5. Interface and reporting
 - [x] Offline JSON and standalone HTML report export.
-- [ ] Engagement API and authenticated dashboard.
+- [x] Loopback-only catalogue and offline report-import dashboard with token-gated import API.
+- [ ] Authenticated engagement API and full engagement dashboard with roles, scope rules, approvals and job controls.
 - [ ] Live job state, progress, bounded logs, cancellation, and failure display.
 - [ ] Asset, finding, evidence, and scan-history views.
 - [ ] Report export validation and access-control tests.
