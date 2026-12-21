@@ -389,6 +389,14 @@ def authenticated_api_handler(
                     )
                     self._send(200, approval)
                     return
+                if len(parts) == 5 and parts[:2] == ["api", "engagements"] and parts[3:] == ["members", "role"]:
+                    if set(payload) != {"subject", "role"}:
+                        raise ValueError("invalid_member_role_change")
+                    membership = authorization.change_member_role(
+                        principal, parts[2], payload["subject"], payload["role"],
+                    )
+                    self._send(200, membership)
+                    return
                 if len(parts) == 5 and parts[:2] == ["api", "engagements"] and parts[3:] == ["members", "remove"]:
                     if set(payload) != {"subject"}:
                         raise ValueError("invalid_member_removal")
