@@ -125,7 +125,7 @@ def parse_okta_system_log_jsonl(payload: str) -> tuple[DomainSignal, ...]:
         targets = event.get("target", [])
         if not isinstance(targets, list) or len(targets) > 64:
             raise ValueError("Okta target must be a list of at most 64 entries.")
-        if "group.user_membership." in event_type:
+        if event_type.endswith(".add"):
             users = [x for x in targets if isinstance(x, Mapping) and x.get("type") == "User"]
             groups = [x for x in targets if isinstance(x, Mapping) and x.get("type") in {"Group", "AppGroup"}]
             for user in users:
