@@ -9,9 +9,7 @@ reach the address that was checked.
 from __future__ import annotations
 
 import copy
-import fnmatch
 import ipaddress
-import socket
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from threading import RLock
@@ -55,6 +53,8 @@ class PolicyRequest:
             "engagement_id": self.engagement_id,
             "actor": self.actor,
             "actor_role": self.actor_role,
+            "actor_authenticated": self.actor_authenticated,
+            "engagement_active": self.engagement_active,
             "capability_id": self.capability.capability_id,
             "adapter_id": self.capability.adapter_id,
             "capability_version": self.capability.version,
@@ -86,11 +86,6 @@ class PolicyDecision:
     expires_at: datetime
     matched_rules: tuple[str, ...] = ()
     resolved_addresses: tuple[str, ...] = ()
-
-
-def _system_resolver(host: str) -> tuple[str, ...]:
-    answers = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    return tuple(sorted({item[4][0] for item in answers}))
 
 
 def _canonical_host(value: str) -> str:
@@ -170,17 +165,28 @@ def _rule_matches(rule: ScopeRule, target: str, kind: str, operation: str) -> bo
     target_network = _network_for(target) if kind == "cidr" else None
     if pattern_network is not None:
         if kind == "ip":
-            return ipaddress.ip_address(target) in pattern_network
+            address = ipaddress.ip_address(target)
+            return address.version == pattern_network.version and address in pattern_network
         if kind == "cidr" and target_network is not None:
-            return target_network.subnet_of(pattern_network)
+            return target_network.version == pattern_network.version and target_network.subnet_of(pattern_network)
         return False
     if kind == "cidr":
         return False
     pattern = rule.target_pattern.strip().lower()
     if pattern.startswith("*."):
-        suffix = pattern[2:]
-        return target != suffix and target.endswith("." + suffix)
-    return fnmatch.fnmatchcase(target, pattern)
+        try:
+            suffix, suffix_kind = canonicalize_target(pattern[2:])
+        except PolicyError:
+            return False
+        return suffix_kind == "hostname" and target != suffix and target.endswith("." + suffix)
+    # Host rules are exact; arbitrary glob syntax is intentionally unsupported.
+    if any(char in pattern for char in "*?[]"):
+        return False
+    try:
+        canonical_pattern, pattern_kind = canonicalize_target(pattern)
+    except PolicyError:
+        return False
+    return pattern_kind in {"hostname", "ip"} and target == canonical_pattern
 
 
 class PolicyEngine:
@@ -191,7 +197,12 @@ class PolicyEngine:
         *,
         policy_version: str = "1",
         resolver: Resolver | None = None,
+        role_capabilities: dict[str, tuple[str, ...]] | None = None,
         permitted_non_global_networks: tuple[str, ...] = (),
+        max_timeout_seconds: int = 3600,
+        max_operations: int = 1000,
+        max_output_bytes: int = 10_485_760,
+        max_concurrency: int = 4,
         allow_critical_operations: bool = False,
         decision_ttl_seconds: int = 30,
     ) -> None:
@@ -200,7 +211,14 @@ class PolicyEngine:
         if not 1 <= decision_ttl_seconds <= 300:
             raise ValueError("decision_ttl_seconds must be between 1 and 300.")
         self.policy_version = policy_version
-        self._resolver = resolver or _system_resolver
+        self._resolver = resolver
+        self._role_capabilities = {
+            role: frozenset(capabilities)
+            for role, capabilities in (role_capabilities or {}).items()
+        }
+        self._max_budget = (max_timeout_seconds, max_operations, max_output_bytes, max_concurrency)
+        if any(type(value) is not int or value <= 0 for value in self._max_budget):
+            raise ValueError("Policy budget ceilings must be positive integers.")
         try:
             self._permitted_non_global = tuple(
                 ipaddress.ip_network(item, strict=True)
@@ -256,8 +274,12 @@ class PolicyEngine:
             digest = request.request_digest
             if not request.engagement_id.strip() or not request.actor.strip() or not request.actor_role.strip():
                 return deny("IDENTITY_REQUIRED")
-            if not request.actor_authenticated:
+            if request.actor_authenticated is not True:
                 return deny("ACTOR_NOT_AUTHENTICATED")
+            if request.actor_role not in self._role_capabilities:
+                return deny("ROLE_NOT_CONFIGURED")
+            if request.capability.capability_id not in self._role_capabilities[request.actor_role]:
+                return deny("ROLE_NOT_AUTHORIZED_FOR_CAPABILITY")
             if not request.engagement_active:
                 return deny("ENGAGEMENT_NOT_ACTIVE")
             if not request.capability.enabled:
@@ -270,6 +292,14 @@ class PolicyEngine:
                 return deny("DUPLICATE_OPERATION")
             if request.capability.risk_level == RiskLevel.CRITICAL and not self._allow_critical:
                 return deny("CRITICAL_RISK_DISABLED")
+            budget_values = (
+                request.budget.timeout_seconds,
+                request.budget.max_operations,
+                request.budget.max_output_bytes,
+                request.budget.max_concurrency,
+            )
+            if any(value > ceiling for value, ceiling in zip(budget_values, self._max_budget)):
+                return deny("RESOURCE_BUDGET_EXCEEDS_POLICY")
 
             normalized = [canonicalize_target(target) for target in request.targets]
             rule_list = tuple(
@@ -293,6 +323,8 @@ class PolicyEngine:
                     matched.update(rule.rule_id for rule in allows)
 
                 if kind == "hostname" or kind == "url":
+                    if self._resolver is None:
+                        return deny("DNS_RESOLVER_NOT_CONFIGURED", tuple(sorted(matched)))
                     try:
                         addresses = tuple(sorted(set(self._resolver(target))))
                     except Exception:
