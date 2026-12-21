@@ -371,6 +371,26 @@ class EvidenceService:
                 pass
             raise
 
+    def get_ref(self, evidence_id: str, *, actor: str) -> EvidenceRef:
+        """Return audited immutable evidence metadata without reading its bytes."""
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required for evidence metadata access.")
+        evidence_id = self._uuid(evidence_id, "evidence_id")
+        ref = self._catalog.get(evidence_id)
+        digest = sha256_digest({
+            "evidence_id": ref.evidence_id,
+            "sha256": ref.sha256,
+            "source_job_id": ref.source_job_id,
+            "redaction_state": ref.redaction_state.value,
+        })
+        try:
+            self._audit_recorder(
+                ref.engagement_id, actor, "evidence.metadata_read", digest
+            )
+        except Exception as exc:
+            raise EvidenceAccessDenied("Evidence metadata audit is unavailable.") from exc
+        return ref
+
     def list_for_engagement(
         self,
         engagement_id: str,
