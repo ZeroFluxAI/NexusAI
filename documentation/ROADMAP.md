@@ -27,7 +27,8 @@ Assessment: [Source Assessment and Integration Plan](SOURCE_ASSESSMENT_AND_INTEG
 - [ ] Implement evidence storage and provenance services.
 - [x] Add dependency-free Python package foundation, capability metadata registry, adapter Protocol, and explicit job transition table.
 - [ ] Implement policy-enforced capability dispatch and isolated adapter runtime.
-- [ ] Implement persistent orchestrator lifecycle, job state machine, and cancellation.
+- [x] Add SQLite-backed job metadata, transactional state transitions, idempotency, policy-decision binding, policy-version leases, cooperative cancellation, and a hash-chained job-event table.
+- [ ] Implement worker claiming, cross-process scheduling semantics, secure request-payload storage, and isolated adapter dispatch.
 - [ ] Define and implement resource isolation and per-integration environments.
 
 Core contracts: [Domain Model](CORE_DOMAIN_MODEL.md), [Adapter Contract](ADAPTER_CONTRACT.md), [Policy Engine](POLICY_ENGINE_SPEC.md), [Evidence and Findings](EVIDENCE_AND_FINDINGS.md).
