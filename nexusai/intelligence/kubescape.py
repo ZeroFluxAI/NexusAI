@@ -118,12 +118,15 @@ def parse_kubescape_json(payload: str) -> tuple[DomainSignal, ...]:
             summary = f"Kubescape failed control {control_id}: {name}"
             if detail:
                 summary = f"{summary} — {detail}"
+            resource_asset_key = f"{cluster_key}:{resource_id}"
+            if len(resource_asset_key) > 512:
+                raise ValueError("Kubescape resource identity exceeds 512 characters.")
             signals.append(DomainSignal(
                 signal_id=f"kubescape:{signal_hash}",
                 domain=SecurityDomain.KUBERNETES,
                 kind=SignalKind.CONFIGURATION,
                 source="Kubescape",
-                asset_key=f"{cluster_key}:{resource_id}"[:512],
+                asset_key=resource_asset_key,
                 summary=summary[:500],
                 evidence_ids=(evidence_id,),
                 attributes=attributes,
