@@ -14,8 +14,11 @@ minimum boundary; it is not evidence that a deployment has implemented it.
 1. The coordinator creates a job and obtains a fresh policy decision bound to
    the exact request digest, engagement, capability, adapter version and budget.
 2. A trusted launch-spec validator checks the immutable adapter manifest and
-   confirms the exact executable, argv, image digest, mounts and network policy.
-   The runtime constructs an immutable WorkerLaunchSpec bound to the durable
+   confirms the exact executable, semantic argv policy, image digest, exact
+   opaque mount source/destination/access tuples and network policy. Separate
+   trusted argument and egress validators are mandatory; an argv-prefix match
+   alone cannot authorize dynamic tool arguments. The runtime constructs an
+   immutable WorkerLaunchSpec bound to the durable
    job's capability risk level, adapter ID/version, capability version and
    approved budget. These values are compared against the job record;
    launch-spec fields are not trusted as the source of authorization.
@@ -35,8 +38,11 @@ minimum boundary; it is not evidence that a deployment has implemented it.
    the worker runs and enforce timeout/output limits. The runtime requires
    confirmed process-tree cleanup before recording a terminal result. The complete process
    tree is terminated on cancellation, lease expiry or a failed guard.
-8. Output is size-limited and stored through the evidence service. The job
-   receives only an opaque evidence reference and bounded metadata.
+8. Output is size-limited, retrieved through the supervisor and captured by
+   the encrypted/access-controlled EvidenceService as NOT_REVIEWED evidence.
+   After the job becomes terminal, ObservationService links that exact evidence
+   to a tool_reported observation. The observation is not a validated finding;
+   independent review and finding lifecycle controls remain mandatory.
 
 ## Mandatory isolation controls
 
@@ -50,7 +56,9 @@ minimum boundary; it is not evidence that a deployment has implemented it.
   egress are disabled; metadata, loopback, link-local, multicast and reserved IPs
   are rejected. Destination pinning and redirect revalidation are mandatory.
   CIDR-only requests do not produce resolved IPs and cannot authorize worker egress.
-- Read-only root filesystem and explicit, minimal mounts.
+- Read-only root filesystem and explicit, minimal mounts. Each mount's opaque
+  source reference, destination and access mode must be allowlisted by the
+  administrator-controlled adapter manifest.
 - No host Docker socket, host PID namespace, host network or unrestricted
   host filesystem access.
 - Drop unnecessary Linux capabilities; block privilege escalation.
