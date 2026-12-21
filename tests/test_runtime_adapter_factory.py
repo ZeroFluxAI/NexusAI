@@ -129,3 +129,15 @@ def test_adapter_factory_rejects_targets_not_bound_to_policy_request():
             StubCoordinator(authorization, payload=payload),
             job_id=authorization.job_id, profile=make_profile(),
         )
+
+
+def test_adapter_factory_rejects_dns_egress_without_explicit_authorization():
+    authorization = make_authorization()
+    profile = make_profile(network_policy_resolver=lambda auth, params: NetworkEgressPolicy(
+        allowed_destinations=(), allow_dns=True,
+    ))
+    with pytest.raises(ValueError, match="DNS egress"):
+        build_worker_launch_spec(
+            StubCoordinator(authorization), job_id=authorization.job_id,
+            profile=profile,
+        )
