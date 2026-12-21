@@ -6,7 +6,6 @@ verified, issuer-pinned JWKS callback and an authorization-request nonce.
 from __future__ import annotations
 
 import hmac
-import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -36,8 +35,19 @@ class OIDCAuthenticator:
         for name, value in (("issuer", issuer), ("client_id", client_id)):
             if not isinstance(value, str) or not value or len(value) > 512 or value != value.strip():
                 raise ValueError(f"{name} must be a bounded non-empty string.")
+        if not issuer.startswith("https://"):
+            raise ValueError("OIDC issuer must use HTTPS.")
         if not callable(jwks_provider):
             raise TypeError("jwks_provider must be callable.")
+        if allowed_acr is not None and (
+            not isinstance(allowed_acr, frozenset)
+            or any(not isinstance(item, str) or not item or len(item) > 256 for item in allowed_acr)
+        ):
+            raise ValueError("allowed_acr must be a frozenset of bounded strings.")
+        if not isinstance(required_amr, frozenset) or any(
+            not isinstance(item, str) or not item or len(item) > 64 for item in required_amr
+        ):
+            raise ValueError("required_amr must be a frozenset of bounded strings.")
         if type(max_token_age_seconds) is not int or not 60 <= max_token_age_seconds <= 86400:
             raise ValueError("max_token_age_seconds must be between 60 and 86400.")
         if type(clock_skew_seconds) is not int or not 0 <= clock_skew_seconds <= 60:
@@ -128,12 +138,12 @@ class OIDCAuthenticator:
             ):
                 raise OIDCAuthenticationError("OIDC token lifetime exceeds the configured maximum.")
             acr = claims.get("acr", "")
-            if not isinstance(acr, str) or len(acr) > 256:
+            if not isinstance(acr, str) or len(acr) > 256 or any(ord(ch) < 32 for ch in acr):
                 raise OIDCAuthenticationError("OIDC authentication context is invalid.")
             if self._allowed_acr is not None and acr not in self._allowed_acr:
                 raise OIDCAuthenticationError("OIDC authentication assurance level is not accepted.")
             amr = claims.get("amr", [])
-            if not isinstance(amr, list) or len(amr) > 16 or any(not isinstance(x, str) or len(x) > 64 for x in amr):
+            if not isinstance(amr, list) or len(amr) > 16 or any(not isinstance(x, str) or len(x) > 64 or any(ord(ch) < 32 for ch in x) for x in amr):
                 raise OIDCAuthenticationError("OIDC authentication methods are invalid.")
             if not self._required_amr.issubset(set(amr)):
                 raise OIDCAuthenticationError("OIDC authentication methods do not meet policy.")
