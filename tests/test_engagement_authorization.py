@@ -315,3 +315,12 @@ def test_authenticated_principal_repr_does_not_disclose_identity():
     assert "sensitive-subject-id" not in rendered
     assert "identity.example.test" not in rendered
     assert "mfa" not in rendered
+
+
+def test_authorized_request_repr_does_not_disclose_targets_or_parameters(tmp_path):
+    _, _, _, service, engagement_id = setup_services(tmp_path)
+    bound = service.bind(principal("owner-1"), make_request(engagement_id))
+    rendered = repr(bound)
+    assert "8.8.8.8" not in rendered
+    assert "ports" not in rendered
+    assert "allow-dns" not in rendered
