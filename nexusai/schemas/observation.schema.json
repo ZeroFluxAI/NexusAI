@@ -1,0 +1,17 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/observation.schema.json",
+  "title":"NexusAI Observation","type":"object","additionalProperties":false,
+  "required":["id","schema_version","job_id","source","adapter_version","observed_at","kind","payload_digest","trust_level"],
+  "properties":{
+    "id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
+    "job_id":{"type":"string","format":"uuid"},
+    "source":{"type":"string","minLength":1,"maxLength":160},
+    "adapter_version":{"type":"string","minLength":1,"maxLength":64},
+    "observed_at":{"type":"string","format":"date-time"},
+    "kind":{"type":"string","minLength":1,"maxLength":128},
+    "payload_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "trust_level":{"enum":["untrusted","tool_reported","independently_verified"]},
+    "evidence_ids":{"type":"array","items":{"type":"string","format":"uuid"},"uniqueItems":true}
+  }
+}

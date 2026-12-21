@@ -1,0 +1,15 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zerofluxai.github.io/NexusAI/schemas/scope-rule.schema.json",
+  "title":"NexusAI Scope Rule","type":"object","additionalProperties":false,
+  "required":["id","schema_version","engagement_id","effect","target_pattern","operations","source","created_at"],
+  "properties":{
+    "id":{"type":"string","format":"uuid"},"schema_version":{"const":1},
+    "engagement_id":{"type":"string","format":"uuid"},
+    "effect":{"enum":["allow","deny"]},
+    "target_pattern":{"type":"string","minLength":1,"maxLength":512},
+    "operations":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"minItems":1,"uniqueItems":true},
+    "source":{"type":"string","minLength":1,"maxLength":256},
+    "created_at":{"type":"string","format":"date-time"}
+  }
+}
