@@ -91,6 +91,9 @@ class EngagementStore:
         self._encryption_key = encryption_key
         self._db = connect_database(path, timeout=5, encryption_key=encryption_key, check_same_thread=False)
         self._lock = RLock()
+        self._audit_cache_sequence = -1
+        self._audit_cache_digest = None
+        self._audit_cache_data_version = None
         with self._lock:
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.execute("PRAGMA trusted_schema=OFF")
@@ -183,7 +186,7 @@ class EngagementStore:
         return value
 
     def _event(self, engagement_id: str, actor: str, event_type: str, payload: object) -> None:
-        if not self.verify_audit_chain():
+        if not self._audit_chain_valid_for_write():
             raise EngagementConflict("Engagement audit chain is invalid; refusing writes.")
         now = datetime.now(timezone.utc).isoformat()
         digest = sha256_digest(payload)
@@ -205,9 +208,40 @@ class EngagementStore:
             (fields["event_id"], engagement_id, actor, event_type, digest, now, previous, event_digest),
         )
 
+    def _audit_chain_valid_for_write(self) -> bool:
+        with self._lock:
+            data_version = self._db.execute("PRAGMA data_version").fetchone()[0]
+            latest = self._db.execute(
+                "SELECT sequence,event_digest FROM engagement_events ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+            sequence = int(latest["sequence"]) if latest else 0
+            digest = latest["event_digest"] if latest else None
+            if data_version == self._audit_cache_data_version:
+                if sequence == self._audit_cache_sequence and digest == self._audit_cache_digest:
+                    return True
+                if sequence == self._audit_cache_sequence + 1:
+                    row = self._db.execute(
+                        "SELECT * FROM engagement_events WHERE sequence=?", (sequence,)
+                    ).fetchone()
+                    fields = {
+                        "event_id": row["event_id"], "engagement_id": row["engagement_id"],
+                        "actor": row["actor"], "event_type": row["event_type"],
+                        "payload_digest": row["payload_digest"], "occurred_at": row["occurred_at"],
+                        "previous_digest": self._audit_cache_digest,
+                    }
+                    if (
+                        row["previous_digest"] == self._audit_cache_digest
+                        and sha256_digest(fields) == row["event_digest"]
+                    ):
+                        self._audit_cache_sequence = sequence
+                        self._audit_cache_digest = row["event_digest"]
+                        return True
+            return self.verify_audit_chain()
+
     def verify_audit_chain(self) -> bool:
         with self._lock:
             previous = None
+            sequence = 0
             for row in self._db.execute("SELECT * FROM engagement_events ORDER BY sequence"):
                 fields = {
                     "event_id": row["event_id"], "engagement_id": row["engagement_id"],
@@ -216,8 +250,15 @@ class EngagementStore:
                     "previous_digest": previous,
                 }
                 if row["previous_digest"] != previous or sha256_digest(fields) != row["event_digest"]:
+                    self._audit_cache_sequence = -1
+                    self._audit_cache_digest = None
+                    self._audit_cache_data_version = None
                     return False
                 previous = row["event_digest"]
+                sequence = int(row["sequence"])
+            self._audit_cache_sequence = sequence
+            self._audit_cache_digest = previous
+            self._audit_cache_data_version = self._db.execute("PRAGMA data_version").fetchone()[0]
             return True
 
     def _member(self, engagement_id: str, subject: str) -> Membership:
