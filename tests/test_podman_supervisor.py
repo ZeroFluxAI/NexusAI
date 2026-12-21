@@ -323,3 +323,50 @@ def test_podman_errors_do_not_expose_stderr_host_paths_or_secrets(tmp_path):
         assert "/srv/nexusai" not in str(error.value)
     finally:
         supervisor.close()
+
+
+def test_supervisor_supports_vault_managed_independent_keys(tmp_path):
+    from nexusai.core.encrypted_sqlite import CallbackKeyProvider
+
+    keys = {
+        "signing": b"S" * 32,
+        "output": b"O" * 32,
+        "database": b"D" * 32,
+    }
+    provider = CallbackKeyProvider(lambda key_id: keys[key_id])
+    runner = FakePodman()
+    supervisor = PodmanWorkerSupervisor(
+        tmp_path / "vault-state.sqlite",
+        supervisor_id="vault-supervisor",
+        key_provider=provider,
+        signing_key_id="signing",
+        output_key_id="output",
+        database_key_id="database",
+        podman_binary="/usr/bin/podman",
+        run_factory=runner,
+        popen_factory=FakeProcess,
+        output_directory=tmp_path / "vault-output",
+    )
+    try:
+        assert supervisor._database_key == keys["database"]
+        assert supervisor._key == keys["signing"]
+    finally:
+        supervisor.close()
+
+
+def test_supervisor_rejects_reused_vault_key_material(tmp_path):
+    from nexusai.core.encrypted_sqlite import CallbackKeyProvider
+
+    provider = CallbackKeyProvider(lambda key_id: b"X" * 32)
+    with pytest.raises(PodmanSupervisorError, match="must be independent"):
+        PodmanWorkerSupervisor(
+            tmp_path / "reused-keys.sqlite",
+            supervisor_id="reused-keys",
+            key_provider=provider,
+            signing_key_id="signing",
+            output_key_id="output",
+            database_key_id="database",
+            podman_binary="/usr/bin/podman",
+            run_factory=FakePodman(),
+            popen_factory=FakeProcess,
+        )
