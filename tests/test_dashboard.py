@@ -33,10 +33,10 @@ def test_dashboard_import_endpoint_requires_bearer_token():
     import http.client
     import json
     import threading
-    from http.server import ThreadingHTTPServer
-    from nexusai.web.dashboard import _handler
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    assert server.max_concurrent_requests == 16
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
