@@ -25,7 +25,7 @@ class RiskBenchmarkCase:
             raise ValueError("case_id must be a non-empty string up to 128 characters.")
         if type(self.predicted_score) is not int or not 0 <= self.predicted_score <= 100:
             raise ValueError("predicted_score must be an integer from 0 to 100.")
-        if self.observed_band not in _LABEL_TO_INDEX:
+        if not isinstance(self.observed_band, str) or self.observed_band not in _LABEL_TO_INDEX:
             raise ValueError(f"observed_band must be one of {_BANDS}.")
 
 
