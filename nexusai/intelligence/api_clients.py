@@ -79,6 +79,9 @@ def _read_json(url: str, headers: Mapping[str, str], timeout: float) -> tuple[ob
             status = response.getcode()
             if status != 200:
                 raise RuntimeError(f"Read-only integration returned HTTP {status}.")
+            content_types = response.headers.get_all("Content-Type", [])
+            if len(content_types) != 1:
+                raise ValueError("API response must contain exactly one Content-Type header.")
             content_type = response.headers.get_content_type().lower()
             if content_type != "application/json" and not content_type.endswith("+json"):
                 raise ValueError("Read-only integration response is not JSON.")
