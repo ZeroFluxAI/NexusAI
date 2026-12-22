@@ -103,7 +103,7 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
 
     output_access = WorkerOutputAccessService(
         authorization, store,
-        output_loader=lambda job_id: b"api-key=secret-value",
+        output_loader=lambda job_id, max_bytes: b"api-key=secret-value",
         redactor=lambda data: data.replace(b"secret-value", b"[REDACTED]"),
     )
     handler = authenticated_api_handler(
