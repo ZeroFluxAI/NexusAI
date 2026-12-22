@@ -39,7 +39,8 @@ python -m nexusai.web.dashboard --host 127.0.0.1 --port 8766
 Set `NEXUSAI_API_TOKEN` in the current shell before starting the dashboard.
 See [Local Dashboard](documentation/LOCAL_DASHBOARD.md).
 
-See [Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
+See [Installation and Operations](documentation/INSTALLATION_AND_OPERATIONS.md),
+[Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
 [Phase 1 Completion Gates](documentation/PHASE1_COMPLETION_GATES.md),
 [Roadmap](documentation/ROADMAP.md), and
 [Adapter Contract](documentation/ADAPTER_CONTRACT.md).
