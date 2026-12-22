@@ -204,6 +204,21 @@ def test_output_reference_is_bound_to_worker_and_size_limit(tmp_path):
 
 
 
+def test_output_can_be_resolved_by_durable_job_id_with_size_bound(tmp_path):
+    supervisor, _ = make_supervisor(tmp_path)
+    spec = make_spec()
+    handle = supervisor.provision(spec)
+    supervisor.start(handle, spec)
+    result = supervisor.wait(handle, timeout_seconds=30, execution_guard=lambda: True)
+    assert result.status == "succeeded"
+    assert supervisor.read_output_for_job(spec.job_id, max_bytes=1024) == b"synthetic scanner output"
+    with pytest.raises(ValueError, match="maximum byte limit"):
+        supervisor.read_output_for_job(spec.job_id, max_bytes=1)
+    with pytest.raises(KeyError):
+        supervisor.read_output_for_job(str(uuid.uuid4()), max_bytes=1024)
+    supervisor.close()
+
+
 def test_supervisor_collects_report_files_into_encrypted_output(tmp_path):
     from dataclasses import replace
 
