@@ -90,7 +90,8 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 - [x] Offline JSON and standalone HTML report export.
 - [x] Loopback-only catalogue and offline report-import dashboard with token gate.
 - [x] Authenticated engagement/job API for membership, scope creation, status, job submission/read/cancel and bounded audit events.
-- [ ] Browser dashboard integration for roles, scope, approvals, progress and bounded worker logs.
+- [ ] Complete browser dashboard integration for role/scope administration, live progress refresh and bounded worker logs.
+- [x] Same-origin authenticated browser console for OIDC sign-in, session status/logout, engagement listing, approval inbox/detail, and engagement job listing/detail; static assets are packaged and served with a restrictive same-origin CSP.
 - [ ] Asset, finding, evidence and scan-history views.
 - [ ] Report export and access-control validation.
 
