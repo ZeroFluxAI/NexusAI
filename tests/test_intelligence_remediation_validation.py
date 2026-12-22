@@ -3,7 +3,7 @@ import pytest
 from nexusai.intelligence.remediation_validation import validate_remediation_retest
 
 
-def test_retest_distinguishes_persistent_missing_and_human_verified_findings():
+def test_retest_does_not_treat_unverified_human_claim_as_resolution():
     results = validate_remediation_retest(
         ("finding-a", "finding-b", "finding-c"),
         ("finding-a",),
@@ -13,8 +13,9 @@ def test_retest_distinguishes_persistent_missing_and_human_verified_findings():
     )
     by_id = {item.finding_fingerprint: item for item in results}
     assert by_id["finding-a"].status == "still_observed"
-    assert by_id["finding-b"].status == "human_verified_resolved"
-    assert by_id["finding-c"].status == "human_verified_resolved"
+    assert by_id["finding-b"].status == "verification_claim_pending"
+    assert by_id["finding-c"].status == "verification_claim_pending"
+    assert "does not authenticate the verifier" in by_id["finding-b"].explanation
 
 
 def test_missing_finding_without_human_verification_is_not_claimed_resolved():
