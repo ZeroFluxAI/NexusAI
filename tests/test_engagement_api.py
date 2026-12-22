@@ -116,6 +116,7 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert "Authenticated engagement console" in html
         assert "/assets/dashboard.js" in html
         assert "Membership administration" in html
+        assert "member-roster" in html
         assert "Scope rules" in html
         assert "script-src 'self'" in response.getheader("Content-Security-Policy")
 
@@ -129,6 +130,7 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert "data-member-action" in script
         assert "setInterval" in script
         assert "/events?limit=100" in script
+        assert "/members?limit=100" in script
         assert "innerHTML" not in script
 
         connection.request("GET", "/assets/dashboard.css", headers={"Host": "nexus.example"})
