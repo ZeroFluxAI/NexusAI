@@ -215,3 +215,17 @@ def test_oidc_exchange_supports_confidential_client_basic_auth_without_body_secr
     form = parse_qs(opener.request.data.decode())
     assert "client_id" not in form
     assert "client_secret" not in form
+
+
+
+def test_oidc_consume_rejects_malformed_state_and_browser_binding(tmp_path):
+    store = OIDCTransactionStore(
+        tmp_path / "transactions-validation.db", encryption_key=b"z" * 32,
+    )
+    try:
+        assert store.consume("s" * 43, browser_binding=None) is None
+        assert store.consume("s" * 43, browser_binding="invalid binding") is None
+        assert store.consume("s" * 43 + "!", browser_binding="") is None
+        assert store.consume("short", browser_binding="") is None
+    finally:
+        store.close()
