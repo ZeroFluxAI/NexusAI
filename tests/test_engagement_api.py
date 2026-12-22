@@ -138,6 +138,8 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert "setInterval" in script
         assert "/events?limit=100" in script
         assert "/members?limit=100" in script
+        assert "/output" in script
+        assert "Load redacted worker output" in script
         assert "innerHTML" not in script
 
         connection.request("GET", "/assets/dashboard.css", headers={"Host": "nexus.example"})
