@@ -103,7 +103,8 @@ Python protocols and mocked runtime tests do not prove live host isolation.
       SQLCipher, encrypted evidence, encrypted job requests, engagement approvals,
       browser CSRF/session flows, incremental audit integrity and mocked Podman.
 - [x] Incremental engagement/job audit-chain verification avoids a full history scan on every append while forcing a full recheck after external database changes.
-- [x] Latest verified CI for the dashboard/member-roster increment passed on commit `04b28cf5eea2932e5a554e60d83d4195542a7c57`: 462 tests passed on Python 3.11, 3.12 and 3.13; Ruff, Bandit/security-static, pip-audit and Gitleaks passed (GitHub Actions run 51017224860).
+- [x] A later full CI run passed on commit `8e12eaedb24059c6d32f1808f1dc0aeba8eb07ba` (GitHub Actions run 51028062379): Python 3.11/3.12/3.13 test jobs, Ruff intelligence lint, Bandit/security-static, pip-audit, and Gitleaks all succeeded.
+- [ ] Changes after `8e12eaedb24059c6d32f1808f1dc0aeba8eb07ba` are awaiting GitHub Actions; do not treat the earlier success as verification of the current branch head.
 - [ ] Adapter contract/integration tests against pinned disposable tools.
 - [ ] Security tests for scope bypass, redirects, DNS rebinding, metadata access,
       argv injection, secret leakage, mount escape, output overflow, orphan
