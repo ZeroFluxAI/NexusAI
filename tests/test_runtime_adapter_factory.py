@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -158,3 +159,9 @@ def test_worker_profile_registry_is_immutable_unique_and_capability_scoped():
         registry.get("unregistered.capability")
     with pytest.raises(ValueError, match="must be unique"):
         WorkerAdapterProfileRegistry((profile, profile))
+
+
+def test_dispatch_authorization_rejects_non_string_scope_digest():
+    authorization = make_authorization()
+    with pytest.raises(Exception, match="scope digest"):
+        replace(authorization, scope_digest=0)
