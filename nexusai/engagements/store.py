@@ -383,6 +383,25 @@ class EngagementStore:
         self._uuid(engagement_id, "engagement_id")
         return self._member(engagement_id, self._subject(subject))
 
+    def list_members(self, engagement_id: str, *, actor: str, limit: int = 100) -> tuple[Membership, ...]:
+        """Return a bounded roster only to a current engagement member."""
+        self._uuid(engagement_id, "engagement_id")
+        actor = self._subject(actor)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        with self._lock:
+            self._member(engagement_id, actor)
+            rows = self._db.execute(
+                """SELECT * FROM memberships WHERE engagement_id=?
+                   ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
+                   subject LIMIT ?""",
+                (engagement_id, limit),
+            ).fetchall()
+        return tuple(Membership(
+            row["engagement_id"], row["subject"], row["role"],
+            row["added_by"], row["added_at"],
+        ) for row in rows)
+
     def add_member(self, engagement_id: str, subject: str, role: str, *, actor: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
         actor, subject = self._subject(actor), self._subject(subject)
