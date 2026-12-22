@@ -28,6 +28,7 @@ from nexusai.engagements.store import EngagementStore
 from nexusai.engagements.oidc_flow import OIDCAuthorizationFlow, OIDCFlowError
 from nexusai.engagements.session_store import OIDCSessionError, OIDCSessionStore
 from nexusai.web.oidc_middleware import OIDCBrowserSessionMiddleware
+from nexusai.runtime.output_access import WorkerOutputAccessError, WorkerOutputAccessService
 
 
 MAX_API_BODY_BYTES = 256 * 1024
@@ -75,8 +76,11 @@ def authenticated_api_handler(
     authorization: EngagementAuthorizationService,
     engagements: EngagementStore,
     capabilities: CapabilityRegistry | None = None,
+    worker_output_access: WorkerOutputAccessService | None = None,
 ):
     """Build a bounded handler with explicit session/CSRF checks on mutations."""
+    if worker_output_access is not None and not isinstance(worker_output_access, WorkerOutputAccessService):
+        raise TypeError("worker_output_access must be a WorkerOutputAccessService when supplied.")
     for name, value in (
         ("authorization_flow", authorization_flow),
         ("session_store", session_store),
@@ -108,6 +112,20 @@ def authenticated_api_handler(
                 self.send_header("Location", location)
             for name, value in headers:
                 self.send_header(name, value)
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def _send_text(self, status: int, body: bytes, content_type: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             if body:
                 self.wfile.write(body)
@@ -333,6 +351,13 @@ def authenticated_api_handler(
                 if len(parts) == 3 and parts[:2] == ["api", "jobs"]:
                     self._send(200, authorization.get_job(principal, parts[2]))
                     return
+                if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "output":
+                    if worker_output_access is None:
+                        self._send(404, {"error": "not_found"})
+                        return
+                    output = worker_output_access.read(principal, parts[2])
+                    self._send_text(200, output, "text/plain; charset=utf-8")
+                    return
                 if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "events":
                     params = parse_qs(parsed.query)
                     limits = params.get("limit", ["100"])
@@ -345,7 +370,8 @@ def authenticated_api_handler(
                 self._send(404, {"error": "not_found"})
             except OIDCSessionError:
                 self._send(401, {"error": "authentication_required"})
-            except EngagementAccessDenied:
+            except (EngagementAccessDenied, WorkerOutputAccessError):
+                # Hide job/output existence and authorization details.
                 self._send(404, {"error": "not_found"})
             except (KeyError, ValueError):
                 self._send(404, {"error": "not_found"})

@@ -115,6 +115,10 @@ class OIDCTransactionStore:
         ):
             raise ValueError("OIDC transaction fields are outside their bounds.")
         parsed_redirect = urlsplit(transaction.redirect_uri)
+        try:
+            parsed_redirect.port
+        except ValueError as exc:
+            raise ValueError("OIDC transaction redirect URI has an invalid port.") from exc
         if (
             parsed_redirect.scheme != "https" or not parsed_redirect.hostname
             or parsed_redirect.username is not None or parsed_redirect.password is not None
@@ -145,7 +149,16 @@ class OIDCTransactionStore:
                 raise
 
     def consume(self, state: str, *, browser_binding: str = "") -> OIDCTransaction | None:
-        if not isinstance(state, str) or not 32 <= len(state) <= 256:
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        if (
+            not isinstance(state, str) or not 32 <= len(state) <= 256
+            or any(char not in alphabet for char in state)
+            or not isinstance(browser_binding, str)
+            or (browser_binding and (
+                not 43 <= len(browser_binding) <= 256
+                or any(char not in alphabet for char in browser_binding)
+            ))
+        ):
             return None
         digest = self._state_hash(state)
         now = self._clock()

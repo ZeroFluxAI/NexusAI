@@ -221,12 +221,21 @@ def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
             result[key] = value
         return result
 
+    def reject_constant(_value: str) -> None:
+        raise ValueError("Non-standard JSON numeric constants are not allowed.")
+
     try:
-        root = json.loads(payload, object_pairs_hook=reject_duplicates)
-    except (json.JSONDecodeError, RecursionError) as exc:
+        root = json.loads(
+            payload,
+            object_pairs_hook=reject_duplicates,
+            parse_constant=reject_constant,
+        )
+    except (json.JSONDecodeError, RecursionError, UnicodeError) as exc:
         raise ValueError("Risk benchmark must be valid JSON.") from exc
     if isinstance(root, Mapping):
-        cases = root.get("cases")
+        if set(root) != {"cases"}:
+            raise ValueError("Risk benchmark object must contain only the cases field.")
+        cases = root["cases"]
     else:
         cases = root
     if not isinstance(cases, list) or not cases or len(cases) > 100_000:
@@ -235,6 +244,18 @@ def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
     for index, value in enumerate(cases):
         if not isinstance(value, Mapping):
             raise ValueError(f"Risk benchmark case {index} must be an object.")
+        required_fields = {"case_id", "predicted_score", "observed_band"}
+        missing_fields = required_fields - set(value)
+        if missing_fields:
+            missing = ", ".join(sorted(missing_fields))
+            raise ValueError(f"Risk benchmark case {index} is missing {missing}.")
+        unexpected_fields = set(value) - required_fields
+        if unexpected_fields:
+            unexpected = ", ".join(sorted(unexpected_fields))
+            raise ValueError(
+                f"Risk benchmark case {index} must contain exactly case_id, "
+                f"predicted_score, and observed_band; unexpected fields: {unexpected}."
+            )
         try:
             parsed.append(RiskBenchmarkCase(
                 case_id=value["case_id"],

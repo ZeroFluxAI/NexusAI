@@ -16,6 +16,7 @@ from nexusai.orchestrator.job_store import JobStore
 from nexusai.orchestrator.request_store import EncryptedJobRequestStore
 from nexusai.orchestrator.service import JobCoordinator
 from nexusai.policy.engine import PolicyEngine
+from nexusai.runtime.output_access import WorkerOutputAccessService
 from nexusai.web.engagement_api import authenticated_api_handler
 from nexusai.web.oidc_middleware import OIDCBrowserSessionMiddleware
 
@@ -100,9 +101,15 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         + reviewer_csrf_cookie.split(";", 1)[0]
     )
 
+    output_access = WorkerOutputAccessService(
+        authorization, store,
+        output_loader=lambda job_id, max_bytes: b"api-key=secret-value",
+        redactor=lambda data: data.replace(b"secret-value", b"[REDACTED]"),
+    )
     handler = authenticated_api_handler(
         authorization_flow=flow, session_store=sessions_store, sessions=sessions,
         authorization=authorization, engagements=store, capabilities=capabilities,
+        worker_output_access=output_access,
     )
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -131,6 +138,8 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert "setInterval" in script
         assert "/events?limit=100" in script
         assert "/members?limit=100" in script
+        assert "/output" in script
+        assert "Load redacted worker output" in script
         assert "innerHTML" not in script
 
         connection.request("GET", "/assets/dashboard.css", headers={"Host": "nexus.example"})
@@ -213,6 +222,22 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         )
         assert stored_request["targets"] == ["8.8.8.8"]
         assert stored_request["parameters"] == {}
+        connection.request(
+            "GET", f"/api/jobs/{job_id}/output",
+            headers={"Host": "nexus.example", "Cookie": cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        output = response.read()
+        assert output == b"api-key=[REDACTED]"
+        assert b"secret-value" not in output
+        connection.request(
+            "GET", f"/api/jobs/{job_id}/output",
+            headers={"Host": "nexus.example", "Cookie": reviewer_cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 404
+        response.read()
         coordinator.start(job_id, actor="operator-1")
         assert coordinator.load_request_payload(job_id)["targets"] == ["8.8.8.8"]
         dispatch_authorization = coordinator.dispatch_authorization(job_id)

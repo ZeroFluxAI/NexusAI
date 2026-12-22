@@ -58,6 +58,31 @@
     pre.className = "item";
     pre.textContent = JSON.stringify(detail, null, 2);
     node.appendChild(pre);
+    const outputButton = document.createElement("button");
+    outputButton.type = "button";
+    outputButton.className = "item";
+    outputButton.textContent = "Load redacted worker output";
+    outputButton.addEventListener("click", async () => {
+      outputButton.disabled = true;
+      try {
+        const response = await fetch(
+          "/api/jobs/" + encodeURIComponent(job.job_id) + "/output",
+          { credentials: "same-origin", cache: "no-store", headers: { "Accept": "text/plain" } }
+        );
+        if (response.status === 401) throw new Error("Sign-in required");
+        if (!response.ok) throw new Error("Worker output unavailable or not authorized");
+        const output = await response.text();
+        const outputNode = document.createElement("pre");
+        outputNode.className = "item";
+        outputNode.textContent = output;
+        node.appendChild(outputNode);
+      } catch (error) {
+        setStatus(error.message, true);
+      } finally {
+        outputButton.disabled = false;
+      }
+    });
+    node.appendChild(outputButton);
     const events = await api("/api/jobs/" + encodeURIComponent(job.job_id) + "/events?limit=100");
     const heading = document.createElement("h3");
     heading.textContent = "Recent audit events (maximum 100)";

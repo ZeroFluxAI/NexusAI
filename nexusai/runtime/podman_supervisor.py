@@ -682,6 +682,30 @@ class PodmanWorkerSupervisor:
             raise PodmanSupervisorError("Encrypted worker output size does not match supervisor metadata.")
         return content
 
+    def read_output_for_job(self, job_id: str, max_bytes: int) -> bytes:
+        """Read completed encrypted output using only a durable job ID.
+
+        This is the server-side loader intended for WorkerOutputAccessService.
+        It resolves the opaque output reference internally and enforces the
+        caller's byte cap before decrypting/returning the blob.
+        """
+        if not isinstance(job_id, str) or not job_id.strip() or len(job_id) > 256:
+            raise ValueError("job_id must be a non-empty bounded string.")
+        if type(max_bytes) is not int or not 0 <= max_bytes <= 4_194_304:
+            raise ValueError("max_bytes must be between 0 and 4 MiB.")
+        with self._lock:
+            row = self._db.execute(
+                "SELECT container_name, output_ref, output_bytes, state FROM workers WHERE job_id=?",
+                (job_id,),
+            ).fetchone()
+            if row is None or row["state"] != "stopped" or not row["output_ref"]:
+                raise KeyError("Completed worker output is unavailable.")
+            if row["output_bytes"] > max_bytes:
+                raise ValueError("Output exceeds the caller's maximum byte limit.")
+            return self.read_output(
+                row["container_name"], row["output_ref"], max_bytes=max_bytes,
+            )
+
     def _collect_output_files(self, worker_handle: str, spec: WorkerLaunchSpec) -> bytes:
         paths: set[str] = set()
         args = spec.argv

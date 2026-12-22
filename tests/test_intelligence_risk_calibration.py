@@ -147,3 +147,19 @@ def test_threshold_calibration_bounds_generator_before_materializing():
 def test_risk_benchmark_case_id_rejects_control_characters():
     with pytest.raises(ValueError, match="without controls"):
         RiskBenchmarkCase("case\nforged", 10, "low")
+
+
+
+def test_rejects_nonstandard_numeric_constants_and_unknown_fields():
+    from nexusai.intelligence.risk_calibration import parse_risk_benchmark_json
+
+    with pytest.raises(ValueError, match="Non-standard JSON"):
+        parse_risk_benchmark_json(
+            '[{"case_id":"x","predicted_score":NaN,"observed_band":"low"}]'
+        )
+    with pytest.raises(ValueError, match="only the cases field"):
+        parse_risk_benchmark_json('{"cases":[],"metadata":"untrusted"}')
+    with pytest.raises(ValueError, match="exactly case_id"):
+        parse_risk_benchmark_json(
+            '[{"case_id":"x","predicted_score":10,"observed_band":"low","secret":"x"}]'
+        )
