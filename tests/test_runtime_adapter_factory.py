@@ -58,6 +58,7 @@ def make_authorization():
         policy_decision_id=str(uuid4()), policy_version="policy-v1",
         policy_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         approval_id=str(uuid4()), request_ref=uuid4().hex,
+        scope_digest="c" * 64,
     )
 
 
