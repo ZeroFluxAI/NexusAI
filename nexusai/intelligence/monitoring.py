@@ -114,14 +114,24 @@ def compare_repository_snapshots(
         if old[key].content_digest != new[key].content_digest
         or old[key].severity != new[key].severity
     )
+    def canonical_change(item: RepositoryChange) -> dict[str, str | None]:
+        return {
+            "fingerprint": item.fingerprint,
+            "change": item.change,
+            "previous_digest": item.previous_digest,
+            "current_digest": item.current_digest,
+            "previous_severity": item.previous_severity,
+            "current_severity": item.current_severity,
+        }
+
     canonical = json.dumps(
         {
             "repository_id": previous.repository_id,
             "previous_revision": previous.revision,
             "current_revision": current.revision,
-            "added": [item.fingerprint for item in added],
-            "removed": [item.fingerprint for item in removed],
-            "changed": [item.fingerprint for item in changed],
+            "added": [canonical_change(item) for item in added],
+            "removed": [canonical_change(item) for item in removed],
+            "changed": [canonical_change(item) for item in changed],
         },
         sort_keys=True, separators=(",", ":"),
     )
