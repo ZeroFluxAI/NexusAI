@@ -1,5 +1,6 @@
 from nexusai.adapters.normalizers import normalize_gitleaks_json, normalize_nuclei_jsonl
 from nexusai.reporting import render_html_report, render_json_report
+from nexusai.intelligence.attack_paths import AttackPathCandidate
 
 def test_html_report_escapes_untrusted_output():
     item='{"template-id":"x","matched-at":"<script>alert(1)</script>","info":{"name":"<img src=x onerror=alert(1)>","severity":"high"}}'
@@ -49,3 +50,35 @@ def test_report_priority_is_stable_and_html_disclaims_compliance():
     assert payload["summary"]["distinct_target_count"] == 2
     assert "does not establish control effectiveness" in html
     assert "Critical/high: 1" in html
+
+def test_reports_include_escaped_attack_path_provenance_and_safe_visualization():
+    import json
+
+    path = AttackPathCandidate(
+        path_id="nexusai-path:test",
+        entry_asset="<script>alert(1)</script>",
+        target_asset="db.internal",
+        assets=("<script>alert(1)</script>", "db.internal"),
+        relationship_types=("can_access",),
+        observation_ids=("obs-1",),
+        evidence_ids=("evidence-1",),
+        source_names=("scanner-a", "scanner-b"),
+        independently_sourced=True,
+        evidence_strength="multi-source",
+    )
+    payload = json.loads(render_json_report((), attack_paths=(path,)))
+    html = render_html_report((), attack_paths=(path,))
+
+    assert payload["attack_path_candidates"][0]["evidence_ids"] == ["evidence-1"]
+    assert payload["attack_path_candidates"][0]["is_exploitability_proof"] is False
+    assert "<script>" not in html
+    assert "sandbox=\"\"" in html
+    assert "Evidence-backed attack-path candidates" in html
+
+
+def test_report_rejects_untyped_attack_path_candidates():
+    import pytest
+
+    with pytest.raises(TypeError, match="AttackPathCandidate"):
+        render_json_report((), attack_paths=("untrusted",))
+
