@@ -110,7 +110,7 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 - [ ] Complete dependency, SBOM, secret and license compliance review.
 - [ ] Review newly added HTTP integration with independent security review and production configuration tests.
 - [ ] Authorized lab validation and performance profiling.
-- [ ] Installation, operations, backup, recovery and troubleshooting guides.
+- [x] Installation, operations, backup, recovery and troubleshooting guide published in `documentation/INSTALLATION_AND_OPERATIONS.md` (deployment restore/rotation drills remain a separate verification gate).
 - [ ] Reproducible release build and independent release-readiness review.
 
 ## Release rule
