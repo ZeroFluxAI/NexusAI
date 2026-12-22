@@ -28,12 +28,18 @@ class AdapterCommand:
     output_format: str
 
     def __post_init__(self) -> None:
-        if not self.tool_id or not self.executable.startswith("/"):
+        if (
+            not isinstance(self.tool_id, str) or not self.tool_id.strip()
+            or not isinstance(self.executable, str) or not self.executable.startswith("/")
+        ):
             raise AdapterInputError("Adapter command identity and absolute executable are required.")
-        if not self.argv or self.argv[0] != self.executable:
-            raise AdapterInputError("argv must begin with the absolute executable.")
-        if any(not isinstance(arg, str) or not arg or "\\x00" in arg or len(arg) > 4096 for arg in self.argv):
-            raise AdapterInputError("Command arguments must be non-empty, bounded strings.")
+        if not isinstance(self.argv, tuple) or not self.argv or self.argv[0] != self.executable:
+            raise AdapterInputError("argv must be an immutable tuple beginning with the absolute executable.")
+        if (
+            not isinstance(self.output_format, str) or not self.output_format.strip()
+            or any(not isinstance(arg, str) or not arg or "\\x00" in arg or len(arg) > 4096 for arg in self.argv)
+        ):
+            raise AdapterInputError("Command output format and arguments must be non-empty bounded strings.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +48,20 @@ class ToolCommandPolicy:
     build: Callable[[Mapping[str, object]], tuple[tuple[str, ...], str]]
     required: frozenset[str]
     optional: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.executable, str) or not self.executable.startswith("/"):
+            raise AdapterInputError("Tool policy executable must be an absolute path.")
+        if not callable(self.build):
+            raise AdapterInputError("Tool policy builder must be callable.")
+        for field_name, fields in (("required", self.required), ("optional", self.optional)):
+            if (
+                not isinstance(fields, frozenset)
+                or any(not isinstance(item, str) or not item.strip() for item in fields)
+            ):
+                raise AdapterInputError(f"Tool policy {field_name} fields must be immutable non-empty strings.")
+        if self.required & self.optional:
+            raise AdapterInputError("Tool policy required and optional fields must not overlap.")
 
 
 def _target(value: object) -> str:
