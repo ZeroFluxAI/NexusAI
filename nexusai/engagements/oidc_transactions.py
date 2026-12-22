@@ -115,6 +115,10 @@ class OIDCTransactionStore:
         ):
             raise ValueError("OIDC transaction fields are outside their bounds.")
         parsed_redirect = urlsplit(transaction.redirect_uri)
+        try:
+            parsed_redirect.port
+        except ValueError as exc:
+            raise ValueError("OIDC transaction redirect URI has an invalid port.") from exc
         if (
             parsed_redirect.scheme != "https" or not parsed_redirect.hostname
             or parsed_redirect.username is not None or parsed_redirect.password is not None
