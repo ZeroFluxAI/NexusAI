@@ -163,3 +163,11 @@ See [Phase 2 implementation notes](PHASE2_SECURITY_INTELLIGENCE.md) and the [aut
 - Offline integration tests use synthetic fixtures and mocked HTTP. No live
   DefectDojo/Faraday credentials were supplied, no external scanner has been
   launched, and no authorized lab validation or end-to-end live scan is claimed.
+
+
+### Monitoring and remediation implementation status
+- [x] Deterministic repository snapshot comparison for added, removed, and changed observations.
+- [x] Durable, integrity-checked SQLite snapshot persistence and comparison against the latest stored revision.
+- [x] Before/after remediation retest assessment that does not treat absence as proof of a fix; caller-supplied verifier/evidence labels remain untrusted claims pending authorized review.
+- [ ] Continuous collection scheduler, GitHub webhook/polling integration, durable alert delivery, and deployment SQLCipher/key-vault wiring.
+- [ ] Authenticated reviewer workflow that validates per-finding evidence linkage before a human-approved resolution can be recorded.
