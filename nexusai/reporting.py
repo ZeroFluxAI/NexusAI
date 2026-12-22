@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 from nexusai.adapters.normalizers import ToolObservation
+from nexusai.intelligence.attack_paths import AttackPathCandidate
+from nexusai.intelligence.attack_path_visualization import render_attack_path_html
 
 
 _SEVERITY_ORDER = {
@@ -35,9 +37,18 @@ def observation_dict(item: ToolObservation) -> dict[str, object]:
     }
 
 
-def build_report(observations: Iterable[ToolObservation]) -> dict[str, object]:
+def build_report(
+    observations: Iterable[ToolObservation],
+    *,
+    attack_paths: Iterable[AttackPathCandidate] = (),
+) -> dict[str, object]:
     """Build a reproducible report envelope without upgrading tool trust."""
     items = tuple(observations)
+    paths = tuple(attack_paths)
+    if len(paths) > 100:
+        raise ValueError("Report attack-path candidates exceed the 100-path limit.")
+    if any(not isinstance(item, AttackPathCandidate) for item in paths):
+        raise TypeError("attack_paths must contain AttackPathCandidate instances.")
     counts: dict[str, int] = {}
     for item in items:
         counts[item.severity.value] = counts.get(item.severity.value, 0) + 1
@@ -125,17 +136,43 @@ def build_report(observations: Iterable[ToolObservation]) -> dict[str, object]:
             )
         ],
         "observations": [observation_dict(item) for item in items],
+        "attack_path_candidates": [
+            {
+                "path_id": path.path_id,
+                "entry_asset": path.entry_asset,
+                "target_asset": path.target_asset,
+                "assets": list(path.assets),
+                "relationship_types": list(path.relationship_types),
+                "observation_ids": list(path.observation_ids),
+                "evidence_ids": list(path.evidence_ids),
+                "source_names": list(path.source_names),
+                "independently_sourced": path.independently_sourced,
+                "evidence_strength": path.evidence_strength,
+                "is_exploitability_proof": False,
+            }
+            for path in paths
+        ],
     }
 
 
-def render_json_report(observations: Iterable[ToolObservation]) -> str:
+def render_json_report(
+    observations: Iterable[ToolObservation],
+    *,
+    attack_paths: Iterable[AttackPathCandidate] = (),
+) -> str:
     return json.dumps(
-        build_report(observations), indent=2, ensure_ascii=False, sort_keys=True
+        build_report(observations, attack_paths=attack_paths),
+        indent=2, ensure_ascii=False, sort_keys=True,
     ) + "\n"
 
 
-def render_html_report(observations: Iterable[ToolObservation]) -> str:
-    report = build_report(observations)
+def render_html_report(
+    observations: Iterable[ToolObservation],
+    *,
+    attack_paths: Iterable[AttackPathCandidate] = (),
+) -> str:
+    paths = tuple(attack_paths)
+    report = build_report(observations, attack_paths=paths)
     rows = []
     for item in report["observations"]:
         rows.append(
@@ -146,6 +183,15 @@ def render_html_report(observations: Iterable[ToolObservation]) -> str:
         )
     body = "\n".join(rows) or '<tr><td colspan="6">No observations imported.</td></tr>'
     summary = report["executive_summary"]
+    attack_path_section = ""
+    if paths:
+        path_document = html.escape(render_attack_path_html(paths), quote=True)
+        attack_path_section = (
+            '<section><h2>Attack-path candidates</h2>'
+            '<iframe title="Evidence-backed attack-path candidates" sandbox="" '
+            'loading="lazy" style="width:100%;min-height:560px;border:1px solid #334653" '
+            f'srcdoc="{path_document}"></iframe></section>'
+        )
     return (
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -164,5 +210,5 @@ def render_html_report(observations: Iterable[ToolObservation]) -> str:
         f"<div class=\"notice\">{html.escape(str(report['assurance']['note']))}</div>"
         "<table><thead><tr><th>Severity</th><th>Title</th><th>Tool</th><th>Target</th>"
         "<th>Confidence</th><th>Trust</th></tr></thead><tbody>"
-        + body + "</tbody></table></main></body></html>\n"
+        + body + "</tbody></table>" + attack_path_section + "</main></body></html>\n"
     )
