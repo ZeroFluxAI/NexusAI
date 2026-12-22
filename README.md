@@ -39,7 +39,8 @@ python -m nexusai.web.dashboard --host 127.0.0.1 --port 8766
 Set `NEXUSAI_API_TOKEN` in the current shell before starting the dashboard.
 See [Local Dashboard](documentation/LOCAL_DASHBOARD.md).
 
-See [Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
+See [Installation and Operations](documentation/INSTALLATION_AND_OPERATIONS.md),
+[Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
 [Phase 1 Completion Gates](documentation/PHASE1_COMPLETION_GATES.md),
 [Roadmap](documentation/ROADMAP.md), and
 [Adapter Contract](documentation/ADAPTER_CONTRACT.md).
@@ -47,9 +48,15 @@ See [Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
 ## Security boundary
 
 Active testing requires explicit authorized scope, policy approval, resource
-limits, and a trusted isolated worker supervisor. The repository currently
-defines supervisor contracts but does not ship a concrete production
-supervisor. Do not assess systems without explicit authorization.
+limits, and a trusted isolated worker supervisor. The repository includes a
+rootless Podman supervisor implementation for **network-disabled jobs only**;
+its host/kernel/cgroup enforcement still requires live deployment verification.
+The 27 executable command builders are not enabled automatically: each tool
+requires a reviewed adapter profile, manifest, pinned image and upstream
+version conformance before activation. Network-dependent tools remain blocked
+by the fail-closed `--network=none` policy until a separate host-enforced
+egress backend is independently verified. Do not assess systems without
+explicit authorization.
 
 The four source repositories under `integrations/` are pinned references,
 not activated adapters. See their individual integration reviews.

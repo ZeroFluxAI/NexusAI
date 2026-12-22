@@ -115,6 +115,9 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert response.status == 200
         assert "Authenticated engagement console" in html
         assert "/assets/dashboard.js" in html
+        assert "Membership administration" in html
+        assert "member-roster" in html
+        assert "Scope rules" in html
         assert "script-src 'self'" in response.getheader("Content-Security-Policy")
 
         connection.request("GET", "/assets/dashboard.js", headers={"Host": "nexus.example"})
@@ -124,6 +127,10 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert "credentials: \"same-origin\"" in script
         assert "__Host-nexusai_csrf" in script
         assert "X-CSRF-Token" in script
+        assert "data-member-action" in script
+        assert "setInterval" in script
+        assert "/events?limit=100" in script
+        assert "/members?limit=100" in script
         assert "innerHTML" not in script
 
         connection.request("GET", "/assets/dashboard.css", headers={"Host": "nexus.example"})
@@ -348,6 +355,15 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         response = connection.getresponse()
         assert response.status == 200
         assert json.loads(response.read()) == []
+
+        connection.request(
+            "GET", f"/api/engagements/{engagement_id}/members",
+            headers={"Host": "nexus.example", "Cookie": cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        roster = json.loads(response.read())
+        assert any(member["subject"] == "operator-1" and member["role"] == "owner" for member in roster)
 
         connection.request(
             "GET", f"/api/engagements/{engagement_id}/jobs",

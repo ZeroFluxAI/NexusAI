@@ -60,7 +60,7 @@ manifest, pinned image and reviewed upstream tool version.
 - [x] Execution-time membership/role, active-engagement status and canonical scope digest are rechecked before start, dispatch authorization, request decryption and every worker execution poll; scope replacement revokes existing jobs.
 - [ ] Live issuer/JWKS rotation, production reverse-proxy, key-vault ACL and browser-flow integration tests.
 - [ ] SAML support if required by the deployment.
-- [x] Expose authenticated engagement/job HTTP API handler; frontend dashboard integration remains open.
+- [x] Expose authenticated engagement/job HTTP API handler and same-origin browser console with membership roster, role/status/scope administration, bounded job event views and periodic progress refresh.
 - [ ] Prove end-to-end idempotency, cancellation, lease expiry and restart recovery.
 
 AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. The HTTP integration provides bounded HTTPS token exchange, SQLCipher-backed cross-process OIDC transactions, browser-binding cookie, encrypted sessions, Secure/HttpOnly session cookies, double-submit CSRF, exact Origin/Host checks, logout/revocation and authenticated engagement/job routes. Sensitive job parameters and targets are stored in a separate AES-256-GCM blob store bound to the durable job digest; the job database keeps only an opaque reference, which is never returned by the API. The executable adapter factory retrieves that exact request and checks the tool's target/operation extraction against the authorized request before building argv. A live membership/role guard is polled throughout execution. The handler is a composition factory and must be deployed behind its TLS listener or a correctly configured TLS reverse proxy. Live issuer/JWKS, reverse-proxy and production key-vault verification remain open. The service must not be exposed directly to untrusted clients.
@@ -90,8 +90,9 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 - [x] Offline JSON and standalone HTML report export.
 - [x] Loopback-only catalogue and offline report-import dashboard with token gate.
 - [x] Authenticated engagement/job API for membership, scope creation, status, job submission/read/cancel and bounded audit events.
-- [ ] Complete browser dashboard integration for role/scope administration, live progress refresh and bounded worker logs.
-- [x] Same-origin authenticated browser console for OIDC sign-in, session status/logout, engagement listing, approval inbox/detail, and engagement job listing/detail; static assets are packaged and served with a restrictive same-origin CSP.
+- [x] Browser dashboard integration for role/scope/status/member administration, 15-second job-list refresh, and bounded (100-event) job audit-event views.
+- [ ] Bounded worker-log viewing remains unavailable: worker output is encrypted and must be exposed only through a separately authorized, redacted, size-bounded API backed by the deployment output store.
+- [x] Same-origin authenticated browser console for OIDC sign-in, session status/logout, engagement listing, approval inbox/detail, engagement job listing/detail, membership/status administration, scope replacement, and bounded audit-event inspection; static assets are packaged and served with a restrictive same-origin CSP. Mutations use CSRF-protected same-origin requests and remain subject to server-side RBAC.
 - [ ] Asset, finding, evidence and scan-history views.
 - [ ] Report export and access-control validation.
 
@@ -101,7 +102,7 @@ Python protocols and mocked runtime tests do not prove live host isolation.
       SQLCipher, encrypted evidence, encrypted job requests, engagement approvals,
       browser CSRF/session flows, incremental audit integrity and mocked Podman.
 - [x] Incremental engagement/job audit-chain verification avoids a full history scan on every append while forcing a full recheck after external database changes.
-- [x] Latest verified code CI passed on commit `6f0638dcf95e77122de075e455ea2c2fee7cd804`: 462 tests passed on Python 3.11, 3.12 and 3.13; Ruff, Bandit/security-static, pip-audit and Gitleaks passed (GitHub Actions run 50967998229).
+- [x] Latest verified CI for the dashboard/member-roster increment passed on commit `04b28cf5eea2932e5a554e60d83d4195542a7c57`: 462 tests passed on Python 3.11, 3.12 and 3.13; Ruff, Bandit/security-static, pip-audit and Gitleaks passed (GitHub Actions run 51017224860).
 - [ ] Adapter contract/integration tests against pinned disposable tools.
 - [ ] Security tests for scope bypass, redirects, DNS rebinding, metadata access,
       argv injection, secret leakage, mount escape, output overflow, orphan
@@ -109,7 +110,7 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 - [ ] Complete dependency, SBOM, secret and license compliance review.
 - [ ] Review newly added HTTP integration with independent security review and production configuration tests.
 - [ ] Authorized lab validation and performance profiling.
-- [ ] Installation, operations, backup, recovery and troubleshooting guides.
+- [x] Installation, operations, backup, recovery and troubleshooting guide published in `documentation/INSTALLATION_AND_OPERATIONS.md` (deployment restore/rotation drills remain a separate verification gate).
 - [ ] Reproducible release build and independent release-readiness review.
 
 ## Release rule

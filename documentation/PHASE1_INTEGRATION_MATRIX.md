@@ -1,6 +1,6 @@
 # Phase 1 Integration Matrix
 
-Status: curated scope. Catalog entries are metadata only, not executable integrations.
+Status: 27-tool catalog, dedicated shell-free command builders, offline normalizers and worker-profile contracts are implemented. Tool profiles remain disabled until exact upstream-version, image and isolation conformance is reviewed.
 
 | Area | Tool | Canonical repository | Planned output |
 |---|---|---|---|
@@ -39,14 +39,17 @@ Status: curated scope. Catalog entries are metadata only, not executable integra
 - Normalizers for Nuclei/httpx JSONL, SARIF 2.1.0, Gitleaks/Trivy/Bandit/OSV-Scanner/Checkov/Grype JSON, TruffleHog JSONL, bounded Nmap XML, and additional conservative JSON/JSONL/text/SBOM/XML import paths.
 - Imported observations remain tool_reported and unvalidated.
 - Gitleaks secret match values are excluded from displayed title and description.
-- Unit tests added for catalog, parser bounds, format parsing, severity mapping, secret redaction, and HTML escaping.\n- Read-only CLI supports catalog listing/details and offline scanner-output import to JSON or standalone HTML.
+- Unit tests added for catalog, parser bounds, format parsing, severity mapping, secret redaction, and HTML escaping.
+- Read-only CLI supports catalog listing/details and offline scanner-output import to JSON or standalone HTML.
 
 ## Still outstanding
-- Dedicated executable adapters for all 27 tools, plus output fixtures for each supported tool version. Generic report importers are not executable adapters and do not prove compatibility with every upstream release.
-- Complete source, licence, bundled asset, configuration, and transitive dependency audits.
-- Concrete isolated supervisor, immutable worker images, resource enforcement, and network egress enforcement.
-- Authenticated engagement API, full engagement dashboard, end-to-end tests, and authorized lab validation. A loopback-only catalogue/report-import dashboard and offline JSON/HTML reporting are implemented.
-- No upstream binaries, repositories, templates, or containers are installed or executed by this metadata catalog.
+- Exact upstream-version conformance and representative real-output/cancellation/timeout fixtures for each of the 27 command builders. The builders exist, but generic report importers and command-construction tests do not prove compatibility with every upstream release.
+- Complete source, licence, bundled asset, template, configuration, and transitive dependency audits, including the special licensing questions recorded in the Phase 1 completion gates.
+- Administrator-supplied per-tool profiles, matching manifests, reviewed immutable image digests and disposable-tool integration tests. The rootless Podman supervisor is implemented for network-disabled jobs; host-level resource enforcement and recovery still require verification.
+- A host-enforced IP/port egress backend with DNS, redirect and DNS-rebinding controls. The current worker runtime intentionally denies all network egress.
+- Authenticated engagement APIs and a same-origin dashboard are implemented, including member/scope/status administration, job refresh and bounded audit-event views. Worker-log, asset, finding, evidence and scan-history views and authenticated report export remain incomplete.
+- End-to-end restart/recovery, independent security review, performance profiling and authorized lab validation remain release gates.
+- No upstream binaries, repositories, templates, or containers are installed or executed by the metadata catalog itself.
 
 ## Safety
 Local scanners should receive read-only source mounts by default. Network scanners

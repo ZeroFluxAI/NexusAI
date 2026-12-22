@@ -1,6 +1,6 @@
 # Adapter Contract
 
-Status: Proposed contract, version 1.
+Status: Contract version 1; shell-free command builders for all 27 catalog tools and a frozen capability-to-worker-profile bridge are implemented. Per-tool upstream conformance and activation remain administrator-controlled release gates.
 
 Adapters translate between NexusAI's capability model and third-party tools.
 They are not authorization authorities and must not execute inside the
@@ -37,6 +37,10 @@ observations, evidence references, bounded diagnostics, operation/byte/time
 counters, and stable error codes. Partial output must be labeled partial.
 An adapter cannot mark its own observation independently validated.
 
+## Current implementation boundary
+
+The repository has dedicated shell-free argv builders for all 27 catalog entries, immutable capability/profile selection, encrypted request binding and a rootless Podman supervisor for offline-only jobs. These are implementation foundations, not proof that every upstream tool version is compatible or that the deployment host enforces the intended kernel isolation. Keep a profile disabled until its matching manifest, exact upstream version, image digest, mount resolver, parameter extractor and integration tests have been reviewed.
+
 ## Responsibilities
 
 The core owns authorization, scope, approval, budgets, job state, and audit.
@@ -59,7 +63,7 @@ At minimum:
 - Invoke executables with argument arrays, never shell-concatenated strings.
 - Use dedicated access-controlled working directories.
 - Bound CPU, memory, process count, file size, runtime, and output.
-- Restrict worker egress to policy-approved, resolved IP-and-port pairs only; worker DNS and control-plane egress are disabled. Use a separate trusted control channel.
+- The target design requires worker egress to be restricted to policy-approved, resolved IP-and-port pairs, with DNS and control-plane egress disabled. The current Podman supervisor enforces the stricter `--network=none` policy for every worker; do not enable network access until a separate host-enforced allowlist backend, redirect revalidation and DNS-rebinding defenses are implemented and independently verified.
 - Pass secrets through a secret broker or short-lived scoped handles, never command-line arguments or logs.
 - Clean temporary files under a defined retention policy.
 
