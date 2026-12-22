@@ -544,3 +544,14 @@ its vault.
   durable job metadata and the dispatch audit record. Scope replacement causes
   the live worker authorization guard to fail closed, alongside membership
   revocation and engagement closure.
+
+### Remediation retest trust boundary
+
+- A complete retest that no longer observes a baseline fingerprint is reported
+  as `not_observed_on_retest`, not as proof that remediation succeeded.
+- Caller-supplied verifier names and evidence IDs produce
+  `verification_claim_pending` only. The pure comparison function does not
+  authenticate the verifier, authorize the review, or validate that evidence
+  is linked to the specific finding.
+- A deployment must enforce reviewer authorization and evidence linkage in its
+  workflow before recording a separately audited, human-approved resolution.
