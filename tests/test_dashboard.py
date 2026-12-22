@@ -97,3 +97,110 @@ def test_dashboard_rejects_requests_when_concurrency_limit_is_reached():
         server.server_close()
         if thread is not None:
             thread.join(timeout=3)
+
+
+def test_dashboard_rejects_ambiguous_framing_and_non_json_content_type():
+    import http.client
+    import json
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        body = '{"tool_id":"subfinder","format":"projectdiscovery-jsonl","content":"{}"}'
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        connection.request("POST", "/api/import", body=body, headers={
+            "Content-Type": "text/plain",
+            "Authorization": "Bearer test-token",
+        })
+        response = connection.getresponse()
+        assert response.status == 415
+        response.read()
+        connection.close()
+
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        connection.putrequest("POST", "/api/import")
+        connection.putheader("Content-Type", "application/json")
+        connection.putheader("Authorization", "Bearer test-token")
+        connection.putheader("Content-Length", str(len(body)))
+        connection.putheader("Content-Length", str(len(body)))
+        connection.endheaders(body.encode("utf-8"))
+        response = connection.getresponse()
+        assert response.status == 400
+        assert json.loads(response.read())["error"] == "exactly_one_content_length_required"
+        connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+
+
+def test_dashboard_rejects_non_decimal_content_length():
+    import http.client
+    import json
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        body = b'{"tool_id":"subfinder","format":"projectdiscovery-jsonl","content":"{}"}'
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        connection.putrequest("POST", "/api/import")
+        connection.putheader("Content-Type", "application/json")
+        connection.putheader("Authorization", "Bearer test-token")
+        connection.putheader("Content-Length", f"+{len(body)}")
+        connection.endheaders(body)
+        response = connection.getresponse()
+        assert response.status == 411
+        assert json.loads(response.read())["error"] == "content_length_must_be_decimal"
+        connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+
+
+def test_dashboard_rejects_duplicate_security_headers_and_any_transfer_encoding():
+    import http.client
+    import json
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    body = b'{"tool_id":"subfinder","format":"projectdiscovery-jsonl","content":"{}"}'
+    try:
+        cases = (
+            (("Authorization", "Bearer test-token"), ("Authorization", "Bearer other"),
+             ("Content-Type", "application/json"), ("Content-Length", str(len(body))), 401,
+             "exactly_one_authorization_header_required"),
+            (("Authorization", "Bearer test-token"), ("Content-Type", "application/json"),
+             ("Content-Type", "text/plain"), ("Content-Length", str(len(body))), 400,
+             "exactly_one_content_type_required"),
+            (("Authorization", "Bearer test-token"), ("Content-Type", "application/json"),
+             ("Transfer-Encoding", ""), ("Transfer-Encoding", "chunked"),
+             ("Content-Length", str(len(body))), 400, "transfer_encoding_not_supported"),
+        )
+        for headers in cases:
+            expected_status, expected_error = headers[-2], headers[-1]
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.putrequest("POST", "/api/import")
+            for name, value in headers[:-2]:
+                connection.putheader(name, value)
+            connection.endheaders(body)
+            response = connection.getresponse()
+            assert response.status == expected_status
+            assert json.loads(response.read())["error"] == expected_error
+            connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)

@@ -188,24 +188,51 @@ def _handler(token: str | None):
             if not token:
                 self._json(503, {"error": "NEXUSAI_API_TOKEN is not configured"})
                 return
-            supplied = self.headers.get("Authorization", "")
+            authorization_headers = self.headers.get_all("Authorization", [])
+            if len(authorization_headers) != 1:
+                self._json(401, {"error": "exactly_one_authorization_header_required"})
+                return
+            supplied = authorization_headers[0]
             expected = "Bearer " + token
             if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
                 self._json(401, {"error": "unauthorized"})
                 return
-            if self.headers.get("Transfer-Encoding"):
+            if self.headers.get_all("Transfer-Encoding", []):
                 self._json(400, {"error": "transfer_encoding_not_supported"})
                 return
+            content_lengths = self.headers.get_all("Content-Length", [])
+            if len(content_lengths) != 1:
+                self._json(400, {"error": "exactly_one_content_length_required"})
+                return
+            content_types = self.headers.get_all("Content-Type", [])
+            if len(content_types) != 1:
+                self._json(400, {"error": "exactly_one_content_type_required"})
+                return
+            content_type = content_types[0]
+            if content_type.split(";", 1)[0].strip().lower() != "application/json":
+                self._json(415, {"error": "application_json_required"})
+                return
+            raw_length = content_lengths[0]
+            if not raw_length or not raw_length.isascii() or not raw_length.isdecimal():
+                self._json(411, {"error": "content_length_must_be_decimal"})
+                return
             try:
-                length = int(self.headers.get("Content-Length", ""))
-            except ValueError:
+                length = int(raw_length, 10)
+            except (TypeError, ValueError):
                 self._json(411, {"error": "content_length_required"})
                 return
-            if length < 0 or length > MAX_REQUEST_BYTES:
+            if length <= 0:
+                self._json(400, {"error": "empty_request_body"})
+                return
+            if length > MAX_REQUEST_BYTES:
                 self._json(413, {"error": "request_too_large"})
                 return
             try:
-                payload = json.loads(self.rfile.read(length))
+                raw_body = self.rfile.read(length)
+                if len(raw_body) != length:
+                    self._json(400, {"error": "incomplete_request_body"})
+                    return
+                payload = json.loads(raw_body)
                 if not isinstance(payload, dict):
                     raise ValueError("request body must be an object")
                 tool_id, output_format, content = payload.get("tool_id"), payload.get("format"), payload.get("content")
