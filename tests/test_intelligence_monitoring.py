@@ -2,6 +2,8 @@ import sqlite3
 
 import pytest
 
+import nexusai.intelligence.monitoring as monitoring
+
 from nexusai.intelligence.monitoring import (
     RepositorySnapshot,
     SnapshotFinding,
@@ -121,5 +123,16 @@ def test_sqlite_snapshot_store_detects_tampered_payload():
     )
     with pytest.raises(RuntimeError, match="corrupt|integrity"):
         store.get(digest)
+    connection.close()
+
+def test_sqlite_snapshot_store_rejects_oversized_serialized_snapshot(monkeypatch):
+    connection = sqlite3.connect(":memory:")
+    store = SQLiteRepositorySnapshotStore(connection)
+    snapshot = RepositorySnapshot(
+        "repo:one", "rev-a", "2026-12-21T10:00:00Z", (finding("one", "a"),),
+    )
+    monkeypatch.setattr(monitoring, "MAX_SNAPSHOT_BYTES", 1)
+    with pytest.raises(ValueError, match="64 MiB limit"):
+        store.save(snapshot)
     connection.close()
 
