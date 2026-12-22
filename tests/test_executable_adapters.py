@@ -160,3 +160,9 @@ def test_adapter_command_rejects_mutable_or_malformed_command_contracts():
             "/usr/bin/nmap", lambda _data: ((), "xml"),
             frozenset({"target"}), frozenset({"target"}),
         )
+
+
+
+def test_adapter_command_rejects_actual_nul_bytes():
+    with pytest.raises(AdapterInputError, match="arguments"):
+        AdapterCommand("nmap", "/usr/bin/nmap", ("/usr/bin/nmap", "bad\x00arg"), "xml")
