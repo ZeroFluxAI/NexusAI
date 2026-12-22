@@ -74,4 +74,21 @@ class WorkerOutputAccessService:
             redacted.decode("utf-8", errors="strict")
         except UnicodeDecodeError:
             raise WorkerOutputAccessError("Worker output is not valid UTF-8 text.") from None
+        # Recheck authorization after retrieval/redaction so a concurrent role
+        # change or job revocation does not disclose output after access loss.
+        try:
+            current_job = self._authorization.get_job(principal, durable_job_id)
+            current_membership = self._engagements.membership(
+                current_job.engagement_id, principal.subject,
+            )
+            current_role = current_membership.role
+        except Exception:
+            raise WorkerOutputAccessError("Worker output is not available.") from None
+        if (
+            current_job.job_id != durable_job_id
+            or current_job.engagement_id != job.engagement_id
+            or not isinstance(current_role, str)
+            or current_role not in self._ALLOWED_ROLES
+        ):
+            raise WorkerOutputAccessError("Engagement role cannot read worker output.")
         return redacted
