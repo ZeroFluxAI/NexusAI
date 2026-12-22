@@ -7,7 +7,9 @@ encrypted-output reference. The service verifies the principal and current job
 membership through `EngagementAuthorizationService`, checks the current
 engagement role, loads output through a server-owned callback, applies a
 server-owned redactor, enforces byte limits before and after redaction, and
-requires valid UTF-8 text.
+requires valid UTF-8 text. The loader receives the configured byte limit and
+must enforce it during storage retrieval/decryption, not only after returning
+the bytes to the service.
 
 The authenticated API can expose this service at
 `GET /api/jobs/{job_id}/output` when a deployment supplies it to
