@@ -1,22 +1,30 @@
-# Worker output access service
+# Worker output access
 
-The nexusai.runtime.output_access.WorkerOutputAccessService is a fail-closed
-authorization primitive for a future HTTP worker-output route. It accepts a
-job ID only; clients cannot submit a container name, filesystem path, or
-opaque encrypted-output reference. The service verifies the principal and
-job membership through EngagementAuthorizationService, checks the current
+The `nexusai.runtime.output_access.WorkerOutputAccessService` provides a
+fail-closed authorization boundary for worker output. It accepts a durable job
+ID only; clients cannot submit a container name, filesystem path, or opaque
+encrypted-output reference. The service verifies the principal and current job
+membership through `EngagementAuthorizationService`, checks the current
 engagement role, loads output through a server-owned callback, applies a
 server-owned redactor, enforces byte limits before and after redaction, and
 requires valid UTF-8 text.
 
+The authenticated API can expose this service at
+`GET /api/jobs/{job_id}/output` when a deployment supplies it to
+`authenticated_api_handler(worker_output_access=...)`. The route uses the
+existing authenticated browser session, returns non-cacheable plain text, and
+maps authorization/output denial to a generic 404 to avoid disclosing job or
+output existence. When no service is configured, the route is unavailable.
+
 Only owner, admin, and operator memberships can read output. Reviewer and
 viewer roles are denied. Loader or redactor failures return a generic access
-error and never disclose exception text. A production composition must use
-the supervisor's encrypted output store and a reviewed redaction implementation;
-a no-op redactor is suitable only for tests. The HTTP handler must not expose
-this service until those deployment callbacks are configured and independently
-reviewed.
+error and never disclose exception text. A production composition must use the
+supervisor's encrypted output store and a reviewed redaction implementation;
+a no-op redactor is suitable only for tests. The HTTP integration test verifies
+that an authorized operator receives redacted output and a reviewer is denied.
 
 This service does not claim to solve semantic secret detection. Redaction
 quality depends on the configured implementation and must be validated with
 representative secrets and adversarial output in the deployment environment.
+Production loader/redactor wiring, independent review, and live output-store
+verification remain deployment gates.
