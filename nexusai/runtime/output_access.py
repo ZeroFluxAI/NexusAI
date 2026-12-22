@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from nexusai.engagements.service import EngagementAuthorizationService
-from nexusai.engagements.store import EngagementStore
+from nexusai.engagements.store import EngagementAccessDenied, EngagementStore
 
 
 class WorkerOutputAccessError(PermissionError):
@@ -43,7 +43,6 @@ class WorkerOutputAccessService:
 
     def read(self, principal, job_id: str) -> bytes:
         """Return redacted UTF-8 worker output after live membership checks."""
-        from nexusai.engagements.store import EngagementAccessDenied
         try:
             job = self._authorization.get_job(principal, job_id)
             membership = self._engagements.membership(job.engagement_id, principal.subject)
