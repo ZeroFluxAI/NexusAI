@@ -1,8 +1,11 @@
+import sqlite3
+
 import pytest
 
 from nexusai.intelligence.monitoring import (
     RepositorySnapshot,
     SnapshotFinding,
+    SQLiteRepositorySnapshotStore,
     compare_repository_snapshots,
 )
 
@@ -76,3 +79,47 @@ def test_comparison_digest_binds_finding_content_and_severity():
     assert content_result.comparison_digest != severity_result.comparison_digest
     assert content_result.changed[0].current_digest == "b" * 64
     assert severity_result.changed[0].current_severity == "critical"
+
+def test_sqlite_snapshot_store_round_trips_and_compares_latest():
+    connection = sqlite3.connect(":memory:")
+    store = SQLiteRepositorySnapshotStore(connection)
+    baseline = RepositorySnapshot(
+        "repo:one", "rev-a", "2026-12-21T10:00:00+02:00",
+        (finding("existing", "a"),),
+    )
+    current = RepositorySnapshot(
+        "repo:one", "rev-b", "2026-12-21T08:30:00Z",
+        (finding("existing", "b"), finding("new", "c")),
+    )
+
+    first_digest = store.save(baseline)
+    assert len(first_digest) == 64
+    assert store.save(baseline) == first_digest
+    assert store.get(first_digest) == baseline
+    assert store.latest("repo:one") == baseline
+
+    comparison = store.compare_latest(current)
+    assert comparison is not None
+    assert comparison.previous_revision == "rev-a"
+    assert [item.fingerprint for item in comparison.added] == ["new"]
+    assert [item.fingerprint for item in comparison.changed] == ["existing"]
+    store.save(current)
+    assert store.latest("repo:one") == current
+    connection.close()
+
+
+def test_sqlite_snapshot_store_detects_tampered_payload():
+    connection = sqlite3.connect(":memory:")
+    store = SQLiteRepositorySnapshotStore(connection)
+    snapshot = RepositorySnapshot(
+        "repo:one", "rev-a", "2026-12-21T10:00:00Z", (finding("one", "a"),),
+    )
+    digest = store.save(snapshot)
+    connection.execute(
+        "UPDATE nexus_repository_snapshots SET payload_json='{}' WHERE snapshot_digest=?",
+        (digest,),
+    )
+    with pytest.raises(RuntimeError, match="corrupt|integrity"):
+        store.get(digest)
+    connection.close()
+
