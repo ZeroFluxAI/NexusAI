@@ -75,9 +75,12 @@ class DispatchAuthorization:
             int(self.request_digest, 16)
         except ValueError as exc:
             raise WorkerContractError("Dispatch request digest is malformed.") from exc
-        if self.scope_digest and (
-            not isinstance(self.scope_digest, str) or len(self.scope_digest) != 64
-            or any(char not in "0123456789abcdef" for char in self.scope_digest)
+        if (
+            not isinstance(self.scope_digest, str)
+            or (self.scope_digest and (
+                len(self.scope_digest) != 64
+                or any(char not in "0123456789abcdef" for char in self.scope_digest)
+            ))
         ):
             raise WorkerContractError("Dispatch scope digest must be lowercase SHA-256.")
         if self.request_ref is not None:
