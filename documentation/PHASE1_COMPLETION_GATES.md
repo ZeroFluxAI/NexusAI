@@ -91,7 +91,8 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 - [x] Loopback-only catalogue and offline report-import dashboard with token gate.
 - [x] Authenticated engagement/job API for membership, scope creation, status, job submission/read/cancel and bounded audit events.
 - [x] Browser dashboard integration for role/scope/status/member administration, 15-second job-list refresh, and bounded (100-event) job audit-event views.
-- [ ] Bounded worker-log viewing remains unavailable: worker output is encrypted and must be exposed only through a separately authorized, redacted, size-bounded API backed by the deployment output store.
+- [x] Authenticated `GET /api/jobs/{job_id}/output` route integrated with the role-gated, redacting and size-bounded worker-output service; route is disabled unless a deployment supplies the service.
+- [ ] Production encrypted-output loader and reviewed redactor wiring, independent redaction review, and live output-store verification.
 - [x] Same-origin authenticated browser console for OIDC sign-in, session status/logout, engagement listing, approval inbox/detail, engagement job listing/detail, membership/status administration, scope replacement, and bounded audit-event inspection; static assets are packaged and served with a restrictive same-origin CSP. Mutations use CSRF-protected same-origin requests and remain subject to server-side RBAC.
 - [ ] Asset, finding, evidence and scan-history views.
 - [ ] Report export and access-control validation.
