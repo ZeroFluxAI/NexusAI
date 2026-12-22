@@ -228,6 +228,9 @@ class SQLiteRepositorySnapshotStore:
             except Exception:
                 self._connection.rollback()
                 raise
+        stored = self.get(digest)
+        if stored is None or self._canonical(stored) != payload:
+            raise RuntimeError("Stored repository snapshot failed post-write verification.")
         return digest
 
     def get(self, snapshot_digest: str) -> RepositorySnapshot | None:
@@ -258,7 +261,7 @@ class SQLiteRepositorySnapshotStore:
                 observed_at=payload["observed_at"],
                 findings=tuple(SnapshotFinding(**item) for item in payload["findings"]),
             )
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, ValueError, RecursionError) as exc:
             raise RuntimeError("Stored repository snapshot is corrupt.") from exc
         actual = hashlib.sha256(self._canonical(snapshot).encode("utf-8")).hexdigest()
         if actual != snapshot_digest.lower():
