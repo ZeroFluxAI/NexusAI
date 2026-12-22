@@ -73,6 +73,7 @@
   async function loadJobs(engagementId) {
     state.engagementId = engagementId;
     state.selectedJobId = null;
+    await loadMembers();
     const node = byId("jobs");
     clear(node);
     byId("job-hint").textContent = "Loading jobs…";
@@ -84,6 +85,17 @@
       job.capability_id + " · " + job.status,
       "Job " + job.job_id + " · " + job.created_at,
       () => showJob(job).catch((error) => setStatus(error.message, true))
+    )));
+  }
+  async function loadMembers() {
+    if (!state.engagementId) throw new Error("Select an engagement first");
+    const roster = await api("/api/engagements/" + encodeURIComponent(state.engagementId) + "/members?limit=100");
+    const node = byId("member-roster");
+    clear(node);
+    if (!roster.length) return empty(node, "No members returned.");
+    roster.forEach((member) => node.appendChild(item(
+      member.subject + " · " + member.role,
+      "Added by " + member.added_by + " · " + member.added_at
     )));
   }
   async function loadScope() {
@@ -162,6 +174,7 @@
     if (action === "add") await post("/api/engagements/" + encodeURIComponent(state.engagementId) + "/members", { subject, role });
     if (action === "role") await post("/api/engagements/" + encodeURIComponent(state.engagementId) + "/members/role", { subject, role });
     if (action === "remove") await post("/api/engagements/" + encodeURIComponent(state.engagementId) + "/members/remove", { subject });
+    await loadMembers();
     setStatus("Membership request completed");
   }
   byId("login").addEventListener("click", () => { window.location.assign("/auth/login"); });
