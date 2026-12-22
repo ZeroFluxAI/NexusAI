@@ -2,7 +2,9 @@ import pytest
 
 from nexusai.adapters.catalog import TOOL_CATALOG
 from nexusai.adapters.executable import (
+    AdapterCommand,
     AdapterInputError,
+    ToolCommandPolicy,
     EXECUTABLE_ADAPTERS,
 )
 
@@ -145,3 +147,16 @@ def test_schema_url_rejects_encoded_traversal_and_metadata_hostnames(url):
 def test_target_adapter_rejects_scoped_ipv6_address():
     with pytest.raises(AdapterInputError, match="Scoped IPv6"):
         EXECUTABLE_ADAPTERS.build("nmap", {"target": "fe80::1%eth0"})
+
+
+
+def test_adapter_command_rejects_mutable_or_malformed_command_contracts():
+    with pytest.raises(AdapterInputError, match="immutable tuple"):
+        AdapterCommand("nmap", "/usr/bin/nmap", ["/usr/bin/nmap", "-n"], "xml")
+    with pytest.raises(AdapterInputError, match="absolute path"):
+        ToolCommandPolicy("nmap", lambda _data: ((), "json"), frozenset({"target"}))
+    with pytest.raises(AdapterInputError, match="must not overlap"):
+        ToolCommandPolicy(
+            "/usr/bin/nmap", lambda _data: ((), "xml"),
+            frozenset({"target"}), frozenset({"target"}),
+        )
