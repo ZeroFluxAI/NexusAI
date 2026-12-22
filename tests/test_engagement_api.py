@@ -355,6 +355,15 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert json.loads(response.read()) == []
 
         connection.request(
+            "GET", f"/api/engagements/{engagement_id}/members",
+            headers={"Host": "nexus.example", "Cookie": cookie},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        roster = json.loads(response.read())
+        assert any(member["subject"] == "operator-1" and member["role"] == "owner" for member in roster)
+
+        connection.request(
             "GET", f"/api/engagements/{engagement_id}/jobs",
             headers={"Host": "nexus.example", "Cookie": cookie},
         )
