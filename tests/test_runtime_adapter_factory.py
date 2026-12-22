@@ -10,7 +10,7 @@ from nexusai.runtime.adapter_factory import (
     WorkerAdapterProfile, WorkerAdapterProfileRegistry, build_worker_launch_spec,
 )
 from nexusai.runtime.contracts import (
-    EgressDestination, NetworkEgressPolicy, WorkerLimits,
+    EgressDestination, NetworkEgressPolicy, WorkerContractError, WorkerLimits,
 )
 from nexusai.runtime.dispatch_gate import DispatchAuthorization
 
@@ -163,5 +163,5 @@ def test_worker_profile_registry_is_immutable_unique_and_capability_scoped():
 
 def test_dispatch_authorization_rejects_non_string_scope_digest():
     authorization = make_authorization()
-    with pytest.raises(Exception, match="scope digest"):
+    with pytest.raises(WorkerContractError, match="scope digest"):
         replace(authorization, scope_digest=0)
