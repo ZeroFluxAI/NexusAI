@@ -567,3 +567,14 @@ its vault.
   does not manage encryption keys.
 - Collection scheduling, GitHub polling/webhooks, repository credential
   management, and alert delivery remain separate integration/deployment work.
+
+### Attack-path reporting integration
+
+- JSON reports can include candidate path IDs, entry/target assets, relationship
+  types, observation IDs, evidence IDs, source names, and independent-source
+  status through the optional `attack_paths` argument.
+- Standalone HTML reports embed the escaped static visualization in a sandboxed
+  iframe. The output explicitly states that candidate paths are not proof of
+  exploitability.
+- Callers remain responsible for supplying authorized, evidence-backed path
+  candidates; the report layer does not infer relationships.
