@@ -682,7 +682,7 @@ class PodmanWorkerSupervisor:
             raise PodmanSupervisorError("Encrypted worker output size does not match supervisor metadata.")
         return content
 
-    def read_output_for_job(self, job_id: str, *, max_bytes: int) -> bytes:
+    def read_output_for_job(self, job_id: str, max_bytes: int) -> bytes:
         """Read completed encrypted output using only a durable job ID.
 
         This is the server-side loader intended for WorkerOutputAccessService.
