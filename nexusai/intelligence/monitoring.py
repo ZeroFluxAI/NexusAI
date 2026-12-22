@@ -59,9 +59,9 @@ class RepositorySnapshot:
             raise ValueError("observed_at must include a timezone.")
         if not isinstance(self.findings, tuple) or len(self.findings) > MAX_FINDINGS:
             raise ValueError("findings must be an immutable bounded tuple.")
-        ids = [item.fingerprint for item in self.findings]
         if any(not isinstance(item, SnapshotFinding) for item in self.findings):
             raise TypeError("All findings must be SnapshotFinding instances.")
+        ids = [item.fingerprint for item in self.findings]
         if len(ids) != len(set(ids)):
             raise ValueError("Snapshot finding fingerprints must be unique.")
 
