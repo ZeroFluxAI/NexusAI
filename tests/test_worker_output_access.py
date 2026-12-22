@@ -28,7 +28,7 @@ def make_service(*, role="operator", raw=b"token=secret\nclean", redactor=None, 
     auth = FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1"))
     engagements = FakeEngagements(role)
     return WorkerOutputAccessService(
-        auth, engagements, output_loader=lambda job_id: raw,
+        auth, engagements, output_loader=lambda job_id, max_bytes: raw,
         redactor=redactor or (lambda data: data.replace(b"secret", b"[REDACTED]")),
         max_bytes=max_bytes,
     )
@@ -49,7 +49,7 @@ def test_loader_failure_is_fail_closed():
     service = WorkerOutputAccessService(
         FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1")),
         FakeEngagements(),
-        output_loader=lambda _: (_ for _ in ()).throw(OSError()),
+        output_loader=lambda _job_id, _max_bytes: (_ for _ in ()).throw(OSError()),
         redactor=lambda value: value,
     )
     with pytest.raises(WorkerOutputAccessError):
@@ -75,7 +75,7 @@ def test_non_utf8_output_is_rejected():
 def test_missing_job_is_not_disclosed():
     service = WorkerOutputAccessService(
         FakeAuthorization(error=KeyError("job-1")), FakeEngagements(),
-        output_loader=lambda _: b"never", redactor=lambda value: value,
+        output_loader=lambda _job_id, _max_bytes: b"never", redactor=lambda value: value,
     )
     with pytest.raises(WorkerOutputAccessError):
         service.read(SimpleNamespace(subject="alice"), "job-1")
@@ -85,7 +85,7 @@ def test_missing_job_is_not_disclosed():
 def test_invalid_limits_are_rejected(limit):
     with pytest.raises(ValueError):
         WorkerOutputAccessService(
-            FakeAuthorization(), FakeEngagements(), output_loader=lambda _: b"",
+            FakeAuthorization(), FakeEngagements(), output_loader=lambda _job_id, _max_bytes: b"",
             redactor=lambda value: value, max_bytes=limit,
         )
 
@@ -98,7 +98,7 @@ def test_membership_store_failure_is_fail_closed():
     service = WorkerOutputAccessService(
         FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1")),
         BrokenMembership(),
-        output_loader=lambda _: b"must-not-load",
+        output_loader=lambda _job_id, _max_bytes: b"must-not-load",
         redactor=lambda value: value,
     )
     with pytest.raises(WorkerOutputAccessError, match="not available"):
@@ -113,7 +113,7 @@ def test_malformed_membership_role_is_denied():
     service = WorkerOutputAccessService(
         FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1")),
         MalformedMembership(),
-        output_loader=lambda _: b"must-not-load",
+        output_loader=lambda _job_id, _max_bytes: b"must-not-load",
         redactor=lambda value: value,
     )
     with pytest.raises(WorkerOutputAccessError):
@@ -124,7 +124,7 @@ def test_authorization_backend_failure_is_not_disclosed():
     service = WorkerOutputAccessService(
         FakeAuthorization(error=RuntimeError("sensitive database details")),
         FakeEngagements(),
-        output_loader=lambda _: b"must-not-load",
+        output_loader=lambda _job_id, _max_bytes: b"must-not-load",
         redactor=lambda value: value,
     )
     with pytest.raises(WorkerOutputAccessError, match="not available") as exc:
