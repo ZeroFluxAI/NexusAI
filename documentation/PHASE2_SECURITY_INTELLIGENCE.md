@@ -555,3 +555,15 @@ its vault.
   is linked to the specific finding.
 - A deployment must enforce reviewer authorization and evidence linkage in its
   workflow before recording a separately audited, human-approved resolution.
+
+### Durable repository monitoring snapshots
+
+- Add `SQLiteRepositorySnapshotStore` for deterministic, integrity-checked
+  persistence of immutable repository snapshots, retrieval by digest, latest
+  snapshot selection using timezone-aware timestamps, and comparison against
+  the latest stored snapshot.
+- The store accepts a caller-owned SQLite-compatible connection. Production
+  must supply a SQLCipher connection and deployment-managed key; this class
+  does not manage encryption keys.
+- Collection scheduling, GitHub polling/webhooks, repository credential
+  management, and alert delivery remain separate integration/deployment work.
