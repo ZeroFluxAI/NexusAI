@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from threading import RLock
@@ -40,14 +40,14 @@ class ApprovalGrant:
 
 @dataclass(frozen=True, slots=True)
 class PolicyRequest:
-    engagement_id: str
-    actor: str
+    engagement_id: str = field(repr=False)
+    actor: str = field(repr=False)
     actor_role: str
     actor_authenticated: bool
     capability: CapabilityDescriptor
-    targets: tuple[str, ...]
+    targets: tuple[str, ...] = field(repr=False)
     operations: tuple[str, ...]
-    parameters: dict
+    parameters: dict = field(repr=False)
     budget: ResourceBudget
     engagement_active: bool = True
 
@@ -286,6 +286,10 @@ class PolicyEngine:
         self._lock = RLock()
 
     @property
+    def role_capabilities(self) -> dict[str, frozenset[str]]:
+        return {role: frozenset(values) for role, values in self._role_capabilities.items()}
+
+    @property
     def audit_configured(self) -> bool:
         """Whether policy decisions can be durably/externally recorded by the caller."""
         return self._audit_recorder is not None
@@ -477,6 +481,8 @@ class PolicyEngine:
                         return deny("APPROVAL_ALREADY_USED", tuple(sorted(matched)), tuple(sorted(resolved)))
                     if grant.expires_at <= now:
                         return deny("APPROVAL_EXPIRED", tuple(sorted(matched)), tuple(sorted(resolved)))
+                    if grant.approver == request.actor:
+                        return deny("APPROVER_MUST_DIFFER_FROM_REQUESTER", tuple(sorted(matched)), tuple(sorted(resolved)))
                     if grant.request_digest != digest:
                         return deny("APPROVAL_REQUEST_MISMATCH", tuple(sorted(matched)), tuple(sorted(resolved)))
                     self._consumed_approvals.add(approval_id)

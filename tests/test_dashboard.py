@@ -33,10 +33,10 @@ def test_dashboard_import_endpoint_requires_bearer_token():
     import http.client
     import json
     import threading
-    from http.server import ThreadingHTTPServer
-    from nexusai.web.dashboard import _handler
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler("test-token"))
+    assert server.max_concurrent_requests == 16
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -59,7 +59,41 @@ def test_dashboard_import_endpoint_requires_bearer_token():
         payload = json.loads(response.read())
         assert payload["observations"][0]["tool_id"] == "subfinder"
         connection.close()
+
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+
+def test_dashboard_rejects_requests_when_concurrency_limit_is_reached():
+    import http.client
+    import threading
+
+    from nexusai.web.dashboard import BoundedThreadingHTTPServer, _handler
+
+    server = BoundedThreadingHTTPServer(("127.0.0.1", 0), _handler(None))
+    acquired = 0
+    thread = None
+    try:
+        for _ in range(server.max_concurrent_requests):
+            assert server._request_slots.acquire(blocking=False)
+            acquired += 1
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", server.server_port, timeout=3
+        )
+        connection.request("GET", "/api/health")
+        response = connection.getresponse()
+        assert response.status == 503
+        response.read()
+        connection.close()
+    finally:
+        for _ in range(acquired):
+            server._request_slots.release()
+        server.shutdown()
+        server.server_close()
+        if thread is not None:
+            thread.join(timeout=3)

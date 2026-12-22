@@ -33,14 +33,17 @@ single job through a trusted, injected supervisor.
 
 ## Critical deployment boundary
 
-No Docker, Podman, subprocess, remote worker, firewall or egress-proxy
-implementation is included. A concrete supervisor must enforce controls at
-the OS/container/hypervisor boundary and cryptographically verify attestations.
-The Python protocol is not proof of isolation. The dispatcher applies a
-conservative per-worker host ceiling before provisioning; deployments may
-supply a stricter profile. Aggregate worker concurrency and total host resource
-accounting remain the concrete supervisor/scheduler's responsibility. The
-default per-job operation concurrency is one.
+A concrete rootless Podman supervisor is included for offline-only jobs. It
+creates dormant digest-pinned containers, verifies the resulting Podman
+configuration, denies all network access, applies read-only mounts/root,
+private namespaces, dropped capabilities, no-new-privileges and resource
+ceilings, then starts the exact adapter only after attestation. The supervisor
+is not a microVM and does not yet implement host-enforced egress allowlists.
+The Python protocol and mocked tests are not proof of live host isolation.
+The dispatcher applies a conservative per-worker host ceiling before
+provisioning; deployments may supply a stricter profile. The supervisor also
+enforces aggregate active-worker concurrency locally; multi-host scheduling
+and total cross-host resource accounting remain deployment responsibilities.
 
 The dispatcher requires a job already moved to RUNNING through the
 policy-bound coordinator and an AdapterManifestRegistry (or equivalent
@@ -57,7 +60,7 @@ and output limits, and confirm process-tree termination.
 
 The runtime does not enable any upstream security tool. Pentest-AI remains
 disabled until the user explicitly accepts its AUP and a concrete supervisor
-passes security review. No production readiness or runtime-test claim is made.
+passes security review. No production readiness or live-host runtime-test claim is made.
 
 The policy decision's resolved IP addresses are persisted with the job and
 must contain every worker egress destination. The manifest separately limits
@@ -87,8 +90,7 @@ The manifest registry itself must be built from administrator-controlled
 configuration. Its egress validator must independently ensure the worker
 specification's destination IPs and ports correspond to the policy-approved
 target set; the dispatcher does not infer target authorization from tool
-arguments. No concrete registry configuration or supervisor implementation
-is enabled by default.
+arguments. No concrete registry configuration or supervisor instance is enabled by default; deployment must explicitly configure and verify the rootless Podman backend.
 
 ## Evidence handoff
 

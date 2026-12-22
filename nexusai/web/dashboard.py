@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import os
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -104,6 +105,48 @@ const data=await r.json();$("result").textContent=JSON.stringify(data,null,2)};
 </script></body></html>"""
 
 
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """Loopback dashboard server with bounded request concurrency and reads."""
+
+    daemon_threads = True
+    request_queue_size = 16
+    max_concurrent_requests = 16
+
+    def __init__(self, server_address, RequestHandlerClass):
+        self._request_slots = threading.BoundedSemaphore(self.max_concurrent_requests)
+        super().__init__(server_address, RequestHandlerClass)
+
+    def get_request(self):
+        request, client_address = super().get_request()
+        request.settimeout(10.0)
+        return request, client_address
+
+    def process_request(self, request, client_address):
+        if not self._request_slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Connection: close\r\n"
+                    b"Content-Length: 0\r\n\r\n"
+                )
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._request_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._request_slots.release()
+
+
 def _handler(token: str | None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "NexusAI/0.1"
@@ -190,7 +233,7 @@ def serve(host: str = "127.0.0.1", port: int = 8766) -> None:
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("port must be between 1 and 65535.")
     token = os.environ.get("NEXUSAI_API_TOKEN")
-    server = ThreadingHTTPServer((str(address), port), _handler(token))
+    server = BoundedThreadingHTTPServer((str(address), port), _handler(token))
     server.daemon_threads = True
     print(f"NexusAI local dashboard: http://{address}:{port}")
     print("Scanner execution is not provided by this dashboard.")

@@ -35,7 +35,9 @@ in a URL, source file, screenshot, issue, or report.
   `format`, and `content`.
 
 The server refuses non-loopback bind addresses. Import requests are limited to
-10 MiB, and unsupported or malformed inputs return a bounded error response.
+10 MiB, active request concurrency is capped at 16, and socket reads have a
+10-second timeout. Excess concurrent requests receive HTTP 503. Unsupported or
+malformed inputs return a bounded error response.
 Imported observations remain `tool_reported`; they are not validated findings.
 
 ## Security and scope limitations

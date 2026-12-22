@@ -19,6 +19,11 @@ from threading import RLock
 from typing import Callable, Protocol
 
 from nexusai.core.digests import sha256_digest
+from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
+from nexusai.core.sqlite_security import (
+    backup_sqlite_connection,
+    prepare_private_sqlite_path,
+)
 
 
 class EvidenceKind(StrEnum):
@@ -83,20 +88,23 @@ class EvidenceIntegrityError(ValueError):
 class EvidenceCatalog:
     """SQLite metadata catalog; evidence bytes live in a separate blob backend."""
 
-    def __init__(self, database_path: str | Path) -> None:
+    def __init__(self, database_path: str | Path, *, encryption_key: bytes | None = None) -> None:
         path = str(database_path)
         if not path:
             raise ValueError("database_path must not be empty.")
         if path != ":memory:":
-            path = str(Path(path).expanduser())
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(
-            path, timeout=5.0, isolation_level=None, check_same_thread=False
+            expanded = Path(path).expanduser()
+            expanded.parent.mkdir(parents=True, exist_ok=True)
+            path = prepare_private_sqlite_path(expanded, encrypted=encryption_key is not None)
+        self._database_path = path
+        self._encryption_key = encryption_key
+        self._db = connect_database(
+            path, timeout=5.0, encryption_key=encryption_key, check_same_thread=False
         )
-        self._db.row_factory = sqlite3.Row
         self._lock = RLock()
         with self._lock:
             self._db.execute("PRAGMA foreign_keys = ON")
+            self._db.execute("PRAGMA trusted_schema = OFF")
             self._db.execute("PRAGMA busy_timeout = 5000")
             self._db.execute("PRAGMA synchronous = FULL")
             if path != ":memory:":
@@ -230,6 +238,17 @@ class EvidenceCatalog:
                 (engagement_id,),
             ).fetchall()
         return tuple(self._to_ref(row) for row in rows)
+
+    def backup_to(self, destination: str | Path) -> str:
+        """Write an atomic, integrity-checked snapshot of evidence metadata."""
+        with self._lock:
+            if self._encryption_key is not None:
+                return backup_encrypted_database(
+                    self._database_path, destination, source_key=self._encryption_key
+                )
+            return backup_sqlite_connection(
+                self._db, destination, source_path=self._database_path
+            )
 
     def close(self) -> None:
         with self._lock:

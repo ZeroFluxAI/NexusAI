@@ -6,7 +6,7 @@ policy service; constructing one of these objects never grants permission.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -67,10 +67,10 @@ class ResourceBudget:
 
 @dataclass(frozen=True, slots=True)
 class ScopeRule:
-    engagement_id: str
+    engagement_id: str = field(repr=False)
     rule_id: str
     effect: str
-    target_pattern: str
+    target_pattern: str = field(repr=False)
     operations: tuple[str, ...]
 
     def __post_init__(self) -> None:

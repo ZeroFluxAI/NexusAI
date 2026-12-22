@@ -18,6 +18,25 @@ venv/
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+*.p7b
+*.p7c
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+*.kdbx
+*.ovpn
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.aws/
+.azure/
+.kube/
+.terraform/
 secrets/
 credentials/
 

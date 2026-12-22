@@ -54,7 +54,7 @@ TOOL_CATALOG = (
     ToolDefinition("wafw00f","WAFW00F","web-fingerprinting","https://github.com/EnableSecurity/wafw00f","active",RiskLevel.LOW,("json","text")),
     ToolDefinition("semgrep","Semgrep","sast","https://github.com/semgrep/semgrep","local",RiskLevel.LOW,("sarif","json")),
     ToolDefinition("gitleaks","Gitleaks","secret-detection","https://github.com/gitleaks/gitleaks","local",RiskLevel.LOW,("json","sarif")),
-    ToolDefinition("trufflehog","TruffleHog","secret-detection","https://github.com/trufflesecurity/trufflehog","local",RiskLevel.LOW,("json",)),
+    ToolDefinition("trufflehog","TruffleHog","secret-detection","https://github.com/trufflesecurity/trufflehog","local",RiskLevel.LOW,("jsonl",)),
     ToolDefinition("bandit","Bandit","sast","https://github.com/PyCQA/bandit","local",RiskLevel.LOW,("json",)),
     ToolDefinition("osv-scanner","OSV-Scanner","dependency-security","https://github.com/google/osv-scanner","local",RiskLevel.LOW,("json",)),
     ToolDefinition("trivy","Trivy","supply-chain-and-iac","https://github.com/aquasecurity/trivy","local",RiskLevel.LOW,("json","sarif")),

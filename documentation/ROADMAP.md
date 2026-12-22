@@ -29,21 +29,16 @@ control has been installed or verified.
 - [x] Document explicit Phase 1 completion and release gates.
 
 ### Remaining mandatory work
-- [ ] Implement dedicated executable adapters for each approved tool and
-      supported pinned version; generic report import is not an adapter.
+- [x] Implement 27 dedicated shell-free executable command builders with strict input contracts; exact upstream binary/version conformance remains open.
 - [ ] Complete line-level source, configuration, transitive dependency,
       bundled asset, plugin, template, dataset, and supply-chain audits.
 - [ ] Resolve licensing questions and complete compliance review before
       redistributing or bundling upstream software or content.
 - [ ] Pin reviewed tool versions and immutable artifact/image digests.
-- [ ] Deploy a concrete trusted isolated worker supervisor.
-- [ ] Enforce filesystem, privilege, CPU, memory, process, file-size, time,
-      output, aggregate concurrency, and network-egress controls at the
-      operating-system/network boundary.
-- [ ] Complete signed worker attestation, cancellation, orphan cleanup, and
-      restart-recovery tests.
-- [ ] Implement authenticated engagement CRUD, scope-rule persistence,
-      approval workflow, and job-control API.
+- [x] Implement a concrete rootless Podman supervisor for offline-only workers; deployment-host verification remains open.
+- [x] Enforce filesystem, privilege, CPU, memory, process, file-size, time, output and per-supervisor concurrency limits in the rootless Podman backend.\n- [ ] Implement host-enforced IP/port egress allowlisting; the current supervisor intentionally denies all network access.
+- [x] Implement signed worker attestation, cancellation, orphan cleanup and conservative restart-recovery contracts with mocked supervisor tests.\n- [ ] Complete live Podman crash/restart and host-level isolation tests.
+- [x] Implement persistent engagement membership/RBAC, scope rules, independent approvals, request binding, OIDC ID-token verification and durable job orchestration services.\n- [ ] Implement authenticated HTTP authorization-code/session middleware, engagement CRUD and job-control API.
 - [ ] Implement the full engagement dashboard, scan orchestration, progress,
       cancellation, evidence, finding, and history views.
 - [ ] Complete adapter contract, integration, security, migration, and
@@ -70,18 +65,72 @@ control has been installed or verified.
 - [x] Infrastructure-as-code security: Checkov.
 
 ## Phase 2 — Advanced security domains and intelligence
-- [ ] Network telemetry and detection (Zeek, Suricata, Wireshark).
-- [ ] Cloud posture (Prowler, ScoutSuite).
-- [ ] Kubernetes and runtime security (Kubescape, kube-bench, Falco, Tetragon).
-- [ ] Identity relationship and attack-path analysis (BloodHound).
-- [ ] Threat modeling (OWASP Threat Dragon).
-- [ ] Vulnerability management and case integrations (DefectDojo, Faraday).
-- [ ] Cross-domain asset, dependency, cloud, identity, and vulnerability
-      correlation.
-- [ ] Risk scoring based on exposure, asset criticality, confidence, and
-      evidence quality.
-- [ ] Remediation previews and vulnerability lifecycle tracking.
 
+### Delivered foundation on `feature/phase2-security-intelligence`
+- [x] Exact-key cross-domain observation correlation with source/domain/evidence provenance.
+- [x] Independent-source indicator requiring more than one distinct source.
+- [x] Deterministic, explainable 0-100 triage heuristic with explicit confidence reduction and versioned factors.
+- [x] Bounded graph traversal over explicitly supplied evidence-backed asset relationships; paths retain edge provenance.
+- [x] Typed network/cloud/Kubernetes/identity domain signal contracts with bounded attributes and evidence provenance.
+- [x] Explicit identity/network edge signal conversion into graph edges without inferred relationships.
+- [x] Offline Zeek conn.log and Suricata EVE flow/alert telemetry importers.
+- [x] Offline Prowler OCSF and ScoutSuite cloud posture report importers.
+- [x] Offline kube-bench CIS Kubernetes benchmark report importer.
+- [x] Explicit signal-to-weakness mapping bridge into cross-domain correlation.
+- [x] Conservative asset identity resolution with collision/confidence handling.
+- [x] Append-only finding lifecycle transition validation and replay.
+- [x] Unit tests for parsers, correlation, identity, lifecycle, duplicate rejection, scoring, and input bounds.
+
+### Remaining Phase 2 work
+- [x] Offline network telemetry report ingestion: Zeek conn.log and Suricata EVE flow/alert.
+- [x] Cloud posture report ingestion: Prowler OCSF and ScoutSuite exported reports.
+- [ ] Live cloud posture collection, additional provider/version compatibility fixtures, and richer normalized resource details.
+- [x] Offline Kubernetes posture report ingestion: kube-bench JSON exports.
+- [x] Offline Falco JSON alert ingestion (bounded JSONL import; no live collection).
+- [x] Offline Tetragon process-event JSONL ingestion (bounded import; no live collection).
+- [x] Offline Kubescape posture JSON report importer (failed controls only).
+- [ ] Additional Kubescape versions/formats and live Kubernetes/runtime collection.
+- [x] Offline BloodHound OpenGraph identity-node and explicit relationship importer.
+- [x] Offline SharpHound v3-v6 JSON/ZIP identity, group/primary-group membership, containment, sessions, local groups, domain trusts, and ACE relationships (bounded subset).
+- [ ] Remaining native BloodHound/SharpHound relationship types and live API integration.
+- [x] Evidence-backed attack-path candidates from explicit relationships with per-edge source/evidence provenance.
+- [x] Offline OWASP Threat Dragon v1/v2 threat-model JSON importer.
+- [x] Offline DefectDojo API v2 findings-export importer.
+- [x] Offline Faraday Server API v3 vulnerability-export importer.
+- [x] Bounded read-only DefectDojo API v2 and Faraday API v3 clients (caller-supplied credentials; no write-back).
+- [ ] Optional write-back/workflow integration.
+- [x] Conservative explicit-claim asset identity resolution with conflict and confidence handling.
+- [ ] Live domain-specific adapters and relationship extraction with uncertainty; explicit-edge attack-path candidates are implemented offline.
+- [x] Deterministic evidence-quality scoring with explicit provenance factors and independent-source safeguards.
+- [x] Ordinal risk benchmark evaluator, bounded JSON dataset importer, and reviewed-data threshold proposal utility (accuracy, band error, bias, confusion matrix).
+- [x] Separate evidence-quality-aware triage routing.
+- [ ] Evaluate and approve proposed thresholds using a representative, independently reviewed labeled dataset before production adoption.
+- [x] Append-only finding lifecycle transition validation and event replay.
+- [x] Transactional local SQLite finding persistence, append-only evidence accumulation, and lifecycle event workflows.
+- [x] POSIX owner-only SQLite file permissions, symlink/race-resistant path opening, atomic integrity-checked online backups, and rollback-safe schema-v1 event migration (SQLite and its backups remain plaintext).
+- [x] Optional AES-256-GCM encrypted local evidence blob backend with caller-managed keys, authenticated reads, atomic writes, and POSIX owner-only file modes.
+- [x] Optional SQLCipher encryption for finding, evidence, job, engagement and worker-inventory metadata; encrypted backup/restore, plaintext migration and key rotation.
+- [ ] Wire deployment-owned key vaults, test recovery/rotation drills, enforce production environment settings, and independently verify OS ACLs.
+- [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
+- [x] Persistent engagement RBAC, scope updates, two-person approvals, verifier-issued principal proof and service-layer request binding.
+- [ ] Authenticated HTTP/OIDC/SAML APIs, dashboard integration, remediation previews and deployment-grade operations.
+- [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).
+- [x] Native Okta System Log JSONL, Microsoft Entra sign-in CSV and directory-audit JSON, Windows Security-Auditing XML and AWS CloudTrail IAM/STS JSON importers with PII minimization.
+- [ ] Add further provider formats, broader upstream compatibility fixtures, and authorized lab validation.
+
+See [Phase 2 Security Intelligence](PHASE2_SECURITY_INTELLIGENCE.md).
+
+
+
+## Latest Phase 1/2 code-side implementation
+- [x] 27 dedicated shell-free executable command builders with strict input and output-format validation; upstream binary-version conformance is still open.
+- [x] Concrete rootless Podman supervisor for network-disabled jobs, with read-only mounts/root, namespace and privilege restrictions, resource ceilings, signed attestations, recovery inventory, bounded output capture and cleanup confirmation.
+- [ ] Live Podman host verification and host-enforced IP/port egress allowlisting. Network scanners remain blocked by the supervisor's deny-all network policy.
+- [x] Persistent engagement membership, roles, scope, independent approvals and audited job-service boundary.
+- [x] Strict OIDC ID-token verification module with pinned issuer, audience, nonce, signature, time and authentication-context checks.
+- [ ] Live OIDC authorization-code/session middleware, JWKS rotation tests, SAML if required, and authenticated HTTP API/dashboard integration.
+- [x] SQLCipher support for persistent metadata stores, encrypted backup/restore, plaintext migration and key rotation; deployment vault and recovery drills remain open.
+- [x] Okta, Microsoft Entra, Windows Security-Auditing and AWS CloudTrail native export importers; no live tenant/domain/cloud connection or directory collection has been performed.
 ## Phase 3 — AI-assisted security operations
 - [ ] Local Ollama and optional compatible remote providers.
 - [ ] Model capability detection, routing, and safe fallback.
@@ -99,7 +148,16 @@ integrations/. They are not activated by this catalogue. Each requires its
 documented source/security/licence gates. Pentest-AI's AUP has not been accepted.
 
 ## Validation status
-The existing Phase 1 CI passed for the earlier PR #6 code head. New parser and
-dashboard tests on PR #7 have not yet been observed passing in CI. The remote
-editing workflow has not executed the Python test suite locally. No external
-scanner has been launched, and no end-to-end scan is claimed complete.
+See [Phase 2 implementation notes](PHASE2_SECURITY_INTELLIGENCE.md) and the [authorized lab validation plan](PHASE2_LAB_VALIDATION.md).
+- Phase 1 PR #7 CI was previously verified passing on Python 3.11, 3.12, and
+  3.13.
+- Latest Phase 2 code head `80b4f6de074d60f08f6397b045f5083f7874fc1c` passed all seven CI jobs: Python 3.11, 3.12, and 3.13; Ruff; whole-application Bandit high-severity checks; pip-audit dependency checks; and Gitleaks over all reachable Git history. The test suite reported 268 passed on each Python version, pip-audit reported no known vulnerabilities in the installed environment (including cryptography 50.0.2), and Gitleaks reported no leaks:
+  https://github.com/ZeroFluxAI/NexusAI/actions/runs/50807462753.
+- CI uses current Node 24-compatible GitHub Actions releases and includes
+  whole-application high-severity static analysis, installed-dependency
+  vulnerability audit, and full-reachable-history secret scanning. Live authorized lab
+  validation and representative independently reviewed labeled risk-benchmark
+  evaluation remain external gates and are not claimed complete.
+- Offline integration tests use synthetic fixtures and mocked HTTP. No live
+  DefectDojo/Faraday credentials were supplied, no external scanner has been
+  launched, and no authorized lab validation or end-to-end live scan is claimed.

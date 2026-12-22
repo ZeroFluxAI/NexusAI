@@ -10,12 +10,14 @@ from __future__ import annotations
 import ipaddress
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
 from nexusai.core.digests import sha256_digest
+from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
+from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.core.models import JobStatus, ResourceBudget, RiskLevel
 from nexusai.orchestrator.state_machine import InvalidTransition, validate_transition
 from nexusai.policy.engine import PolicyDecision
@@ -33,39 +35,39 @@ class IdempotencyConflict(ValueError):
 @dataclass(frozen=True, slots=True)
 class JobRecord:
     job_id: str
-    engagement_id: str
+    engagement_id: str = field(repr=False)
     capability_id: str
     adapter_id: str
     adapter_version: str
     capability_version: str
     capability_risk_level: RiskLevel
-    requested_by: str
+    requested_by: str = field(repr=False)
     status: JobStatus
-    request_digest: str
+    request_digest: str = field(repr=False)
     budget: ResourceBudget
     cancel_requested: bool
     policy_decision_id: str | None
-    approval_id: str | None
+    approval_id: str | None = field(repr=False)
     policy_version: str | None
     policy_expires_at: str | None
     created_at: str
     updated_at: str
     finished_at: str | None
-    idempotency_key: str | None
+    idempotency_key: str | None = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class JobEvent:
     sequence: int
     event_id: str
-    engagement_id: str
+    engagement_id: str = field(repr=False)
     job_id: str
     event_type: str
-    actor: str
+    actor: str = field(repr=False)
     occurred_at: str
-    correlation_id: str
-    payload_digest: str
-    previous_event_digest: str | None
+    correlation_id: str = field(repr=False)
+    payload_digest: str = field(repr=False)
+    previous_event_digest: str | None = field(repr=False)
     event_digest: str
 
 
@@ -81,17 +83,19 @@ _TERMINAL = {
 class JobStore:
     """Thread-safe SQLite job store with transactional status audit events."""
 
-    def __init__(self, database_path: str | Path) -> None:
+    def __init__(self, database_path: str | Path, *, encryption_key: bytes | None = None) -> None:
         path = str(database_path)
         if not path:
             raise ValueError("database_path must not be empty.")
         if path != ":memory:":
-            path = str(Path(path).expanduser())
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(
-            path, timeout=5.0, isolation_level=None, check_same_thread=False
+            expanded = Path(path).expanduser()
+            expanded.parent.mkdir(parents=True, exist_ok=True)
+            path = prepare_private_sqlite_path(expanded, encrypted=encryption_key is not None)
+        self._database_path = path
+        self._encryption_key = encryption_key
+        self._connection = connect_database(
+            path, timeout=5.0, encryption_key=encryption_key, check_same_thread=False
         )
-        self._connection.row_factory = sqlite3.Row
         self._lock = RLock()
         with self._lock:
             self._connection.execute("PRAGMA foreign_keys = ON")
@@ -375,6 +379,18 @@ class JobStore:
             except Exception:
                 self._connection.execute("ROLLBACK")
                 raise
+
+    def list_jobs(self, engagement_id: str, *, limit: int = 100) -> tuple[JobRecord, ...]:
+        """Return a bounded, newest-first job page for one engagement."""
+        self._validate_uuid(engagement_id, "engagement_id")
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("Job list limit must be between 1 and 1000.")
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM jobs WHERE engagement_id=? ORDER BY created_at DESC, job_id LIMIT ?",
+                (engagement_id, limit),
+            ).fetchall()
+        return tuple(self._record(row) for row in rows)
 
     def get_job(self, job_id: str) -> JobRecord:
         job_id = self._validate_uuid(job_id, "job_id")
@@ -963,6 +979,16 @@ class JobStore:
                 return False
             previous = event.event_digest
         return True
+
+    def backup_to(self, destination: str | Path) -> str:
+        with self._lock:
+            if self._encryption_key is not None:
+                return backup_encrypted_database(
+                    self._database_path, destination, source_key=self._encryption_key
+                )
+            return backup_sqlite_connection(
+                self._connection, destination, source_path=self._database_path
+            )
 
     def close(self) -> None:
         with self._lock:

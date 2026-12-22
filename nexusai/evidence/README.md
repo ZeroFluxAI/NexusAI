@@ -3,8 +3,10 @@
 NexusAI separates evidence metadata from evidence bytes.
 
 - SQLite stores immutable metadata and opaque storage references.
-- A pluggable blob backend stores bytes; no plaintext filesystem backend is included.
-- A backend must declare encryption-at-rest and access-control support; these declarations are configuration gates, not cryptographic proof. Deployments must independently verify encryption, ACLs, retention, and backup handling.
+- `EncryptedFileBlobStore` provides an optional local AES-256-GCM backend; its key is supplied by the caller and is never written beside the blobs.
+- Install with `pip install -e ".[secure-storage]"` (or include the extra in the application environment).
+- The encrypted backend authenticates each blob, uses random nonces, writes atomically, and applies owner-only directory/file modes on POSIX. The key must be kept in an OS credential store or external secret manager, separately from the evidence directory.
+- SQLite metadata remains unencrypted. Encrypted blob files and their backups still require protected host storage and key backup/rotation procedures. Backend capability declarations are not a substitute for deployment verification.
 - The service requires a job-to-engagement lookup and rejects evidence linked to a job from another engagement.
 - Capture computes SHA-256 and byte size before registering metadata.
 - Reads verify both digest and size and require a successful audit record before bytes are returned.

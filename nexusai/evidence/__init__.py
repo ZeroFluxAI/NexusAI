@@ -1,5 +1,6 @@
 """Evidence catalog and protected blob-store interface."""
 
+from .encrypted_file_store import EncryptedFileBlobStore
 from .service import (
     BlobStore,
     EvidenceAccessDenied,
@@ -14,6 +15,7 @@ from .service import (
 
 __all__ = [
     "BlobStore",
+    "EncryptedFileBlobStore",
     "EvidenceAccessDenied",
     "EvidenceCatalog",
     "EvidenceIntegrityError",
