@@ -46,12 +46,18 @@ class WorkerOutputAccessService:
         try:
             job = self._authorization.get_job(principal, job_id)
             membership = self._engagements.membership(job.engagement_id, principal.subject)
-        except (KeyError, EngagementAccessDenied):
+            role = membership.role
+            durable_job_id = job.job_id
+        except Exception:
+            # Authorization, membership and malformed-store failures must all
+            # deny access without disclosing internal exception details.
             raise WorkerOutputAccessError("Worker output is not available.") from None
-        if membership.role not in self._ALLOWED_ROLES:
+        if not isinstance(role, str) or role not in self._ALLOWED_ROLES:
             raise WorkerOutputAccessError("Engagement role cannot read worker output.")
+        if not isinstance(durable_job_id, str) or not durable_job_id.strip():
+            raise WorkerOutputAccessError("Worker output is not available.")
         try:
-            raw = self._load(job.job_id)
+            raw = self._load(durable_job_id)
         except Exception:
             raise WorkerOutputAccessError("Worker output is unavailable.") from None
         if not isinstance(raw, bytes) or len(raw) > self._max_bytes:
