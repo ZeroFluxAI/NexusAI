@@ -24,20 +24,19 @@ class FakeEngagements:
         return SimpleNamespace(role=self.role)
 
 
-def make_service(*, role="operator", raw=b"token=secret\\nclean", redactor=None, max_bytes=1024):
+def make_service(*, role="operator", raw=b"token=secret\nclean", redactor=None, max_bytes=1024):
     auth = FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1"))
     engagements = FakeEngagements(role)
-    service = WorkerOutputAccessService(
+    return WorkerOutputAccessService(
         auth, engagements, output_loader=lambda job_id: raw,
         redactor=redactor or (lambda data: data.replace(b"secret", b"[REDACTED]")),
         max_bytes=max_bytes,
     )
-    return service
 
 
 def test_output_is_redacted():
     service = make_service()
-    assert service.read(SimpleNamespace(subject="alice"), "job-1") == b"token=[REDACTED]\\nclean"
+    assert service.read(SimpleNamespace(subject="alice"), "job-1") == b"token=[REDACTED]\nclean"
 
 
 @pytest.mark.parametrize("role", ["viewer", "reviewer"])
@@ -70,7 +69,7 @@ def test_oversized_output_is_rejected_before_redaction():
 
 def test_non_utf8_output_is_rejected():
     with pytest.raises(WorkerOutputAccessError):
-        make_service(raw=b"\\xff", redactor=lambda data: data).read(SimpleNamespace(subject="alice"), "job-1")
+        make_service(raw=bytes([255]), redactor=lambda data: data).read(SimpleNamespace(subject="alice"), "job-1")
 
 
 def test_missing_job_is_not_disclosed():
