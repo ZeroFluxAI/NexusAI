@@ -253,7 +253,8 @@ def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
         if unexpected_fields:
             unexpected = ", ".join(sorted(unexpected_fields))
             raise ValueError(
-                f"Risk benchmark case {index} contains unexpected fields: {unexpected}."
+                f"Risk benchmark case {index} must contain exactly case_id, "
+                f"predicted_score, and observed_band; unexpected fields: {unexpected}."
             )
         try:
             parsed.append(RiskBenchmarkCase(
