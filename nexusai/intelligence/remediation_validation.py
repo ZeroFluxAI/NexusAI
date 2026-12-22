@@ -1,7 +1,8 @@
 """Evidence-aware remediation retest assessment.
 
 A clean retest is reported as not-observed, never as proof of remediation.
-A resolved status requires explicit human verification and linked evidence.
+Caller-supplied verifier and evidence labels are recorded as claims only; this
+module does not authenticate the verifier or validate evidence linkage.
 """
 from __future__ import annotations
 
@@ -63,10 +64,12 @@ def validate_remediation_retest(
             status = "still_observed"
             explanation = "The exact baseline finding remains present in the retest."
         elif verified_by is not None and evidence_ids:
-            status = "human_verified_resolved"
+            status = "verification_claim_pending"
             explanation = (
-                "The exact finding was not observed in a complete retest and a human "
-                "verifier supplied linked evidence; retain the evidence for audit."
+                "The exact finding was not observed in a complete retest. A verifier "
+                "identity and evidence IDs were supplied as claims, but this function "
+                "does not authenticate the verifier or validate evidence linkage; "
+                "independent authorized review is still required."
             )
         else:
             status = "not_observed_on_retest"
