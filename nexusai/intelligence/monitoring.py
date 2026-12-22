@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -140,3 +141,134 @@ def compare_repository_snapshots(
         previous.repository_id, previous.revision, current.revision,
         added, removed, changed, digest,
     )
+
+class SQLiteRepositorySnapshotStore:
+    """Persist immutable repository snapshots using a caller-owned SQLite connection.
+
+    Production callers must supply a SQLCipher connection opened with their
+    deployment-managed metadata key. This store does not manage keys or poll
+    repositories; it provides durable snapshots for a separately authorized
+    collector/scheduler.
+    """
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        if not callable(getattr(connection, "execute", None)):
+            raise TypeError("connection must be a SQLite-compatible connection.")
+        self._connection = connection
+        self._lock = __import__("threading").RLock()
+        self._connection.execute("""
+            CREATE TABLE IF NOT EXISTS nexus_repository_snapshots (
+                snapshot_digest TEXT PRIMARY KEY,
+                repository_id TEXT NOT NULL,
+                revision TEXT NOT NULL,
+                observed_at TEXT NOT NULL,
+                observed_epoch REAL NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+        """)
+        self._connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_nexus_snapshots_latest
+            ON nexus_repository_snapshots(repository_id, observed_epoch DESC)
+        """)
+
+    @staticmethod
+    def _payload(snapshot: RepositorySnapshot) -> dict[str, object]:
+        return {
+            "repository_id": snapshot.repository_id,
+            "revision": snapshot.revision,
+            "observed_at": snapshot.observed_at,
+            "findings": [
+                {
+                    "fingerprint": item.fingerprint,
+                    "content_digest": item.content_digest,
+                    "severity": item.severity,
+                }
+                for item in sorted(snapshot.findings, key=lambda item: item.fingerprint)
+            ],
+        }
+
+    @classmethod
+    def _canonical(cls, snapshot: RepositorySnapshot) -> str:
+        return json.dumps(
+            cls._payload(snapshot), ensure_ascii=False,
+            sort_keys=True, separators=(",", ":"),
+        )
+
+    def save(self, snapshot: RepositorySnapshot) -> str:
+        """Store a validated snapshot once and return its deterministic digest."""
+        if not isinstance(snapshot, RepositorySnapshot):
+            raise TypeError("snapshot must be a RepositorySnapshot.")
+        payload = self._canonical(snapshot)
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        observed_epoch = datetime.fromisoformat(
+            snapshot.observed_at.replace("Z", "+00:00")
+        ).timestamp()
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                self._connection.execute(
+                    """INSERT OR IGNORE INTO nexus_repository_snapshots
+                    (snapshot_digest,repository_id,revision,observed_at,observed_epoch,payload_json)
+                    VALUES (?,?,?,?,?,?)""",
+                    (
+                        digest, snapshot.repository_id, snapshot.revision,
+                        snapshot.observed_at, observed_epoch, payload,
+                    ),
+                )
+                self._connection.commit()
+            except Exception:
+                self._connection.rollback()
+                raise
+        return digest
+
+    def get(self, snapshot_digest: str) -> RepositorySnapshot | None:
+        if not isinstance(snapshot_digest, str) or len(snapshot_digest) != 64:
+            raise ValueError("snapshot_digest must be a SHA-256 hex digest.")
+        try:
+            int(snapshot_digest, 16)
+        except ValueError as exc:
+            raise ValueError("snapshot_digest must be a SHA-256 hex digest.") from exc
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT payload_json FROM nexus_repository_snapshots WHERE snapshot_digest=?",
+                (snapshot_digest.lower(),),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            payload = json.loads(row[0])
+            if not isinstance(payload, dict) or set(payload) != {
+                "repository_id", "revision", "observed_at", "findings",
+            } or not isinstance(payload["findings"], list):
+                raise ValueError
+            snapshot = RepositorySnapshot(
+                repository_id=payload["repository_id"],
+                revision=payload["revision"],
+                observed_at=payload["observed_at"],
+                findings=tuple(SnapshotFinding(**item) for item in payload["findings"]),
+            )
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Stored repository snapshot is corrupt.") from exc
+        actual = hashlib.sha256(self._canonical(snapshot).encode("utf-8")).hexdigest()
+        if actual != snapshot_digest.lower():
+            raise RuntimeError("Stored repository snapshot integrity check failed.")
+        return snapshot
+
+    def latest(self, repository_id: str) -> RepositorySnapshot | None:
+        if not isinstance(repository_id, str) or not repository_id.strip() or len(repository_id) > 512:
+            raise ValueError("repository_id must be a non-empty bounded string.")
+        with self._lock:
+            row = self._connection.execute(
+                """SELECT snapshot_digest FROM nexus_repository_snapshots
+                WHERE repository_id=? ORDER BY observed_epoch DESC,snapshot_digest DESC LIMIT 1""",
+                (repository_id,),
+            ).fetchone()
+        return None if row is None else self.get(row[0])
+
+    def compare_latest(self, current: RepositorySnapshot) -> SnapshotComparison | None:
+        """Compare against the latest stored snapshot; None means first observation."""
+        if not isinstance(current, RepositorySnapshot):
+            raise TypeError("current must be a RepositorySnapshot.")
+        previous = self.latest(current.repository_id)
+        return None if previous is None else compare_repository_snapshots(previous, current)
+
