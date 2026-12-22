@@ -276,7 +276,10 @@ def authenticated_api_handler(
                 if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "jobs":
                     params = parse_qs(parsed.query)
                     limit_values = params.get("limit", ["100"])
-                    if len(limit_values) != 1 or not limit_values[0].isascii() or not limit_values[0].isdecimal():
+                    if (
+                        len(limit_values) != 1 or not limit_values[0].isascii()
+                        or not limit_values[0].isdecimal() or len(limit_values[0]) > 3
+                    ):
                         raise ValueError("invalid_limit")
                     jobs = authorization.list_jobs(principal, parts[2], limit=int(limit_values[0]))
                     self._send(200, jobs)
@@ -365,6 +368,8 @@ def authenticated_api_handler(
                     self._send(201, approval)
                     return
                 if parsed.path == "/api/engagements":
+                    if set(payload) - {"name", "status", "scope"}:
+                        raise ValueError("invalid_engagement_fields")
                     name = payload.get("name")
                     status = payload.get("status", "draft")
                     raw_scope = payload.get("scope")
@@ -437,12 +442,16 @@ def authenticated_api_handler(
                     self._send(204, None)
                     return
                 if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "status":
-                    status = payload.get("status")
+                    if set(payload) != {"status"}:
+                        raise ValueError("invalid_engagement_status")
+                    status = payload["status"]
                     record = engagements.set_status(parts[2], status, actor=principal.subject)
                     self._send(200, record)
                     return
                 if len(parts) == 4 and parts[:2] == ["api", "engagements"] and parts[3] == "members":
-                    subject, role = payload.get("subject"), payload.get("role")
+                    if set(payload) != {"subject", "role"}:
+                        raise ValueError("invalid_member_request")
+                    subject, role = payload["subject"], payload["role"]
                     member = engagements.add_member(parts[2], subject, role, actor=principal.subject)
                     self._send(201, member)
                     return
