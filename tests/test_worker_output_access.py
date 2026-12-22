@@ -137,6 +137,27 @@ def test_malformed_membership_role_is_denied():
         service.read(SimpleNamespace(subject="alice"), "job-1")
 
 
+
+def test_role_revocation_during_output_retrieval_prevents_disclosure():
+    class RevokedMembership:
+        calls = 0
+
+        def membership(self, engagement_id, subject):
+            self.calls += 1
+            role = "operator" if self.calls == 1 else "viewer"
+            return SimpleNamespace(role=role)
+
+    engagements = RevokedMembership()
+    service = WorkerOutputAccessService(
+        FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1")),
+        engagements,
+        output_loader=lambda _job_id, _max_bytes: b"secret-output",
+        redactor=lambda value: value,
+    )
+    with pytest.raises(WorkerOutputAccessError):
+        service.read(SimpleNamespace(subject="alice"), "job-1")
+    assert engagements.calls == 2
+
 def test_authorization_backend_failure_is_not_disclosed():
     service = WorkerOutputAccessService(
         FakeAuthorization(error=RuntimeError("sensitive database details")),
