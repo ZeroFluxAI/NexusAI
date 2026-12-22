@@ -37,7 +37,7 @@ class AdapterCommand:
             raise AdapterInputError("argv must be an immutable tuple beginning with the absolute executable.")
         if (
             not isinstance(self.output_format, str) or not self.output_format.strip()
-            or any(not isinstance(arg, str) or not arg or "\\x00" in arg or len(arg) > 4096 for arg in self.argv)
+            or any(not isinstance(arg, str) or not arg or "\x00" in arg or len(arg) > 4096 for arg in self.argv)
         ):
             raise AdapterInputError("Command output format and arguments must be non-empty bounded strings.")
 
