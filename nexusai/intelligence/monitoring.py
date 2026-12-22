@@ -14,6 +14,7 @@ from threading import RLock
 
 
 MAX_FINDINGS = 100_000
+MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,10 +201,16 @@ class SQLiteRepositorySnapshotStore:
         if not isinstance(snapshot, RepositorySnapshot):
             raise TypeError("snapshot must be a RepositorySnapshot.")
         payload = self._canonical(snapshot)
-        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-        observed_epoch = datetime.fromisoformat(
-            snapshot.observed_at.replace("Z", "+00:00")
-        ).timestamp()
+        encoded = payload.encode("utf-8")
+        if len(encoded) > MAX_SNAPSHOT_BYTES:
+            raise ValueError("Serialized repository snapshot exceeds the 64 MiB limit.")
+        digest = hashlib.sha256(encoded).hexdigest()
+        try:
+            observed_epoch = datetime.fromisoformat(
+                snapshot.observed_at.replace("Z", "+00:00")
+            ).timestamp()
+        except (OverflowError, OSError, ValueError) as exc:
+            raise ValueError("observed_at is outside the supported timestamp range.") from exc
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
@@ -236,6 +243,8 @@ class SQLiteRepositorySnapshotStore:
             ).fetchone()
         if row is None:
             return None
+        if not isinstance(row[0], str) or len(row[0].encode("utf-8")) > MAX_SNAPSHOT_BYTES:
+            raise RuntimeError("Stored repository snapshot exceeds the supported size limit.")
         try:
             payload = json.loads(row[0])
             if not isinstance(payload, dict) or set(payload) != {
