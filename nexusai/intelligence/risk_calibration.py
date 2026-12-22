@@ -244,10 +244,16 @@ def parse_risk_benchmark_json(payload: str) -> tuple[RiskBenchmarkCase, ...]:
     for index, value in enumerate(cases):
         if not isinstance(value, Mapping):
             raise ValueError(f"Risk benchmark case {index} must be an object.")
-        if set(value) != {"case_id", "predicted_score", "observed_band"}:
+        required_fields = {"case_id", "predicted_score", "observed_band"}
+        missing_fields = required_fields - set(value)
+        if missing_fields:
+            missing = ", ".join(sorted(missing_fields))
+            raise ValueError(f"Risk benchmark case {index} is missing {missing}.")
+        unexpected_fields = set(value) - required_fields
+        if unexpected_fields:
+            unexpected = ", ".join(sorted(unexpected_fields))
             raise ValueError(
-                f"Risk benchmark case {index} must contain exactly case_id, "
-                "predicted_score, and observed_band."
+                f"Risk benchmark case {index} contains unexpected fields: {unexpected}."
             )
         try:
             parsed.append(RiskBenchmarkCase(
