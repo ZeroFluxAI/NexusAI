@@ -31,3 +31,11 @@ quality depends on the configured implementation and must be validated with
 representative secrets and adversarial output in the deployment environment.
 Production loader/redactor wiring, independent review, and live output-store
 verification remain deployment gates.
+
+The rootless Podman supervisor now provides
+`read_output_for_job(job_id, max_bytes=...)`, which resolves the opaque
+encrypted-output reference internally and enforces the size cap before
+returning decrypted bytes. A deployment can bind this method as the service's
+loader, for example with a small server-owned callback that forwards the
+`job_id` and `max_bytes` arguments. The deployment must still provide and
+review its redactor and compose the API handler with the service.
