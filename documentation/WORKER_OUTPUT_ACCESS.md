@@ -40,3 +40,8 @@ loader, for example with a small server-owned callback that forwards the
 `job_id` and `max_bytes` arguments. The bound method can be passed directly as the service's `output_loader`
 callback. The deployment must still provide and review its redactor and
 compose the API handler with the service.
+
+Authorization and membership are checked again after output retrieval and
+redaction, immediately before returning bytes. This narrows the role-revocation
+race window; it does not provide a distributed transaction across the identity,
+engagement, and encrypted-output stores.
