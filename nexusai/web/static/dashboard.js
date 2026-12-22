@@ -89,7 +89,11 @@
   async function loadScope() {
     if (!state.engagementId) throw new Error("Select an engagement first");
     const rules = await api("/api/engagements/" + encodeURIComponent(state.engagementId) + "/scope");
-    byId("scope-json").value = JSON.stringify(rules, null, 2);
+    const editable = rules.map((rule) => ({
+      rule_id: rule.rule_id, effect: rule.effect,
+      target_pattern: rule.target_pattern, operations: rule.operations
+    }));
+    byId("scope-json").value = JSON.stringify(editable, null, 2);
   }
   async function refresh() {
     if (state.busy) return;
