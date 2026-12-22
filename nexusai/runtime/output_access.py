@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from nexusai.engagements.service import EngagementAuthorizationService
-from nexusai.engagements.store import EngagementAccessDenied, EngagementStore
+from nexusai.engagements.store import EngagementStore
 
 
 class WorkerOutputAccessError(PermissionError):
