@@ -93,6 +93,15 @@ The repository CI additionally runs Python 3.11/3.12/3.13, Ruff intelligence lin
 5. Rotate credentials/keys through the deployment key provider if compromise is suspected. Preserve required old keys only under incident-response custody so evidence remains decryptable.
 6. Re-enable a profile only after the cause is understood and the relevant security checks pass.
 
+## Troubleshooting
+
+- **Encrypted database backend unavailable:** confirm the `encrypted-db` extra and compatible SQLCipher runtime are installed. Do not fall back to plaintext metadata in production; fail-closed behavior is intentional.
+- **Dashboard assets return unavailable:** reinstall the package from the current checkout so the packaged `nexusai/web/static/` assets match the application code.
+- **Mutation rejected with a CSRF/origin error:** use the same HTTPS origin that issued the session, retain the CSRF cookie, and send the matching CSRF header. Do not disable Origin/Host validation to work around a proxy misconfiguration.
+- **Worker profile rejected:** verify that the administrator-supplied profile, adapter manifest, capability and immutable image digest agree. Do not bypass profile verification or enable an unreviewed image.
+- **Network scanner cannot connect:** the network-disabled supervisor is operating as designed. Do not switch it to host networking; network execution requires a separately implemented and verified host-enforced egress backend.
+- **A job remains in a non-terminal state:** inspect bounded job audit events and the trusted supervisor's recovery state. Do not delete worker metadata or encrypted output until cleanup and evidence preservation are confirmed.
+
 ## Known limitations and release gates
 
 - Live Podman host/kernel/cgroup enforcement, orphan-worker recovery and fault injection have not been verified here.
