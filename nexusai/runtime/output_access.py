@@ -78,15 +78,17 @@ class WorkerOutputAccessService:
         # change or job revocation does not disclose output after access loss.
         try:
             current_job = self._authorization.get_job(principal, durable_job_id)
+            current_job_id = current_job.job_id
+            current_engagement_id = current_job.engagement_id
             current_membership = self._engagements.membership(
-                current_job.engagement_id, principal.subject,
+                current_engagement_id, principal.subject,
             )
             current_role = current_membership.role
         except Exception:
             raise WorkerOutputAccessError("Worker output is not available.") from None
         if (
-            current_job.job_id != durable_job_id
-            or current_job.engagement_id != job.engagement_id
+            current_job_id != durable_job_id
+            or current_engagement_id != job.engagement_id
             or not isinstance(current_role, str)
             or current_role not in self._ALLOWED_ROLES
         ):
