@@ -27,7 +27,7 @@ class WorkerOutputAccessService:
         authorization: EngagementAuthorizationService,
         engagements: EngagementStore,
         *,
-        output_loader: Callable[[str], bytes],
+        output_loader: Callable[[str, int], bytes],
         redactor: Callable[[bytes], bytes],
         max_bytes: int = 1_048_576,
     ) -> None:
@@ -57,7 +57,9 @@ class WorkerOutputAccessService:
         if not isinstance(durable_job_id, str) or not durable_job_id.strip():
             raise WorkerOutputAccessError("Worker output is not available.")
         try:
-            raw = self._load(durable_job_id)
+            # The storage callback receives the cap so it can enforce the
+            # bound while reading/decrypting, before allocating the full blob.
+            raw = self._load(durable_job_id, self._max_bytes)
         except Exception:
             raise WorkerOutputAccessError("Worker output is unavailable.") from None
         if not isinstance(raw, bytes) or len(raw) > self._max_bytes:
