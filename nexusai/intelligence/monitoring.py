@@ -147,8 +147,9 @@ def compare_repository_snapshots(
 class SQLiteRepositorySnapshotStore:
     """Persist immutable repository snapshots using a caller-owned SQLite connection.
 
-    Production callers must supply a SQLCipher connection opened with their
-    deployment-managed metadata key. This store does not manage keys or poll
+    Production callers must supply a dedicated SQLCipher connection opened
+    with their deployment-managed metadata key. Save operations commit or roll
+    back that connection's transaction. This store does not manage keys or poll
     repositories; it provides durable snapshots for a separately authorized
     collector/scheduler.
     """
