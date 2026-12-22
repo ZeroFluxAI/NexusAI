@@ -88,3 +88,45 @@ def test_invalid_limits_are_rejected(limit):
             FakeAuthorization(), FakeEngagements(), output_loader=lambda _: b"",
             redactor=lambda value: value, max_bytes=limit,
         )
+
+
+def test_membership_store_failure_is_fail_closed():
+    class BrokenMembership(FakeEngagements):
+        def membership(self, engagement_id, subject):
+            raise RuntimeError("internal database detail")
+
+    service = WorkerOutputAccessService(
+        FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1")),
+        BrokenMembership(),
+        output_loader=lambda _: b"must-not-load",
+        redactor=lambda value: value,
+    )
+    with pytest.raises(WorkerOutputAccessError, match="not available"):
+        service.read(SimpleNamespace(subject="alice"), "job-1")
+
+
+def test_malformed_membership_role_is_denied():
+    class MalformedMembership(FakeEngagements):
+        def membership(self, engagement_id, subject):
+            return SimpleNamespace(role=None)
+
+    service = WorkerOutputAccessService(
+        FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1")),
+        MalformedMembership(),
+        output_loader=lambda _: b"must-not-load",
+        redactor=lambda value: value,
+    )
+    with pytest.raises(WorkerOutputAccessError):
+        service.read(SimpleNamespace(subject="alice"), "job-1")
+
+
+def test_authorization_backend_failure_is_not_disclosed():
+    service = WorkerOutputAccessService(
+        FakeAuthorization(error=RuntimeError("sensitive database details")),
+        FakeEngagements(),
+        output_loader=lambda _: b"must-not-load",
+        redactor=lambda value: value,
+    )
+    with pytest.raises(WorkerOutputAccessError, match="not available") as exc:
+        service.read(SimpleNamespace(subject="alice"), "job-1")
+    assert "sensitive database details" not in str(exc.value)
