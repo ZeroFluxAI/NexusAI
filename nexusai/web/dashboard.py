@@ -253,8 +253,10 @@ def _handler(token: str | None):
                     raise ValueError("tool_id, format and content must be strings")
                 report = import_report(tool_id, output_format, content)
                 self._send(200, report.encode("utf-8"), "application/json; charset=utf-8")
-            except (UnicodeError, json.JSONDecodeError, ValueError, KeyError) as exc:
-                self._json(400, {"error": str(exc)[:500]})
+            except (UnicodeError, json.JSONDecodeError, ValueError, KeyError):
+                # Parser exceptions may contain attacker-controlled report
+                # fragments. Return a stable code instead of reflecting input.
+                self._json(400, {"error": "invalid_report_request"})
 
         def log_message(self, format: str, *args: object) -> None:
             # Do not log request headers or report content.
