@@ -53,3 +53,26 @@ def test_snapshot_requires_timezone_aware_timestamp_and_immutable_findings():
         RepositorySnapshot("repo:one", "a", "2026-12-21T10:00:00", ())
     with pytest.raises(ValueError, match="immutable"):
         RepositorySnapshot("repo:one", "a", "2026-12-21T10:00:00Z", [])
+
+
+
+def test_comparison_digest_binds_finding_content_and_severity():
+    previous = RepositorySnapshot(
+        "repo:one", "rev-a", "2026-12-21T10:00:00Z",
+        (finding("changed", "a", "high"),),
+    )
+    content_changed = RepositorySnapshot(
+        "repo:one", "rev-b", "2026-12-21T11:00:00Z",
+        (finding("changed", "b", "high"),),
+    )
+    severity_changed = RepositorySnapshot(
+        "repo:one", "rev-b", "2026-12-21T11:00:00Z",
+        (finding("changed", "a", "critical"),),
+    )
+
+    content_result = compare_repository_snapshots(previous, content_changed)
+    severity_result = compare_repository_snapshots(previous, severity_changed)
+
+    assert content_result.comparison_digest != severity_result.comparison_digest
+    assert content_result.changed[0].current_digest == "b" * 64
+    assert severity_result.changed[0].current_severity == "critical"
