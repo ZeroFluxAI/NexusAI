@@ -112,6 +112,36 @@ def authenticated_api_handler(
             if body:
                 self.wfile.write(body)
 
+        def _send_static(self, name: str, content_type: str) -> None:
+            assets = {
+                "dashboard.html": "text/html; charset=utf-8",
+                "dashboard.css": "text/css; charset=utf-8",
+                "dashboard.js": "text/javascript; charset=utf-8",
+            }
+            if name not in assets or assets[name] != content_type:
+                self._send(404, {"error": "not_found"})
+                return
+            asset_path = Path(__file__).with_name("static") / name
+            try:
+                body = asset_path.read_bytes()
+            except OSError:
+                self._send(503, {"error": "dashboard_asset_unavailable"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self'; style-src 'self'; "
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(body)
+
         def _read_json(self):
             if self.headers.get_all("Transfer-Encoding", []):
                 raise ValueError("transfer_encoding_not_supported")
@@ -198,6 +228,15 @@ def authenticated_api_handler(
 
         def do_GET(self):
             parsed = urlsplit(self.path)
+            if parsed.path == "/":
+                self._send_static("dashboard.html", "text/html; charset=utf-8")
+                return
+            if parsed.path == "/assets/dashboard.css":
+                self._send_static("dashboard.css", "text/css; charset=utf-8")
+                return
+            if parsed.path == "/assets/dashboard.js":
+                self._send_static("dashboard.js", "text/javascript; charset=utf-8")
+                return
             if parsed.path == "/auth/login":
                 try:
                     binding = secrets.token_urlsafe(32)
