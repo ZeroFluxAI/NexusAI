@@ -38,7 +38,7 @@ def test_report_priority_is_stable_and_html_disclaims_compliance():
 
     observations = normalize_nuclei_jsonl(
         '{"template-id":"z","matched-at":"https://z.test",'
-        '"info":{"name":"Low issue","severity":"low"} }\\n'
+        '"info":{"name":"Low issue","severity":"low"} }\n'
         '{"template-id":"a","matched-at":"https://a.test",'
         '"info":{"name":"High issue","severity":"high"} }'
     )
