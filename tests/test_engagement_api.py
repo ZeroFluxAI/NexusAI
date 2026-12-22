@@ -122,6 +122,8 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         script = response.read().decode("utf-8")
         assert response.status == 200
         assert "credentials: \"same-origin\"" in script
+        assert "__Host-nexusai_csrf" in script
+        assert "X-CSRF-Token" in script
         assert "innerHTML" not in script
 
         connection.request("GET", "/assets/dashboard.css", headers={"Host": "nexus.example"})
