@@ -141,3 +141,28 @@ def test_domain_signal_correlation_rejects_missing_or_extra_weakness_keys():
         correlate_domain_signals((item,), weakness_keys={})
     with pytest.raises(ValueError, match="exactly one"):
         correlate_domain_signals((item,), weakness_keys={"sig-1": "CWE-1", "extra": "CWE-2"})
+
+
+def test_domain_signals_reject_control_characters_in_evidence_and_attributes():
+    with pytest.raises(ValueError, match="Evidence references"):
+        DomainSignal(
+            signal_id="signal-1", domain=SecurityDomain.NETWORK,
+            kind=SignalKind.DETECTION, source="sensor", asset_key="asset-1",
+            summary="Finding", evidence_ids=("evidence\nforged",),
+        )
+    with pytest.raises(ValueError, match="Attribute values"):
+        DomainSignal(
+            signal_id="signal-2", domain=SecurityDomain.NETWORK,
+            kind=SignalKind.DETECTION, source="sensor", asset_key="asset-1",
+            summary="Finding", evidence_ids=("evidence-1",),
+            attributes=(("note", "safe\r\nInjected: value"),),
+        )
+
+
+def test_domain_signal_evidence_reference_count_is_bounded():
+    with pytest.raises(ValueError, match="at most 64"):
+        DomainSignal(
+            signal_id="signal-many", domain=SecurityDomain.NETWORK,
+            kind=SignalKind.DETECTION, source="sensor", asset_key="asset-1",
+            summary="Finding", evidence_ids=tuple(f"evidence-{i}" for i in range(65)),
+        )

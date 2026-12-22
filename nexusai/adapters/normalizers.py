@@ -9,6 +9,25 @@ from nexusai.core.findings import Confidence, Severity
 class OutputParseError(ValueError):
     """Malformed or oversized scanner output."""
 
+def _reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object key.")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value):
+    raise ValueError("Non-standard JSON constant.")
+
+
+def _strict_json_loads(content: str):
+    return json.loads(
+        content, object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_constant,
+    )
+
 @dataclass(frozen=True, slots=True)
 class ToolObservation:
     tool_id: str
@@ -77,8 +96,8 @@ def parse_jsonl(content: str, *, max_bytes: int=10*1024*1024, max_records: int=1
     for line_no,line in enumerate(content.splitlines(),1):
         if not line.strip(): continue
         if len(records)>=max_records: raise OutputParseError("JSONL output exceeds the record limit.")
-        try: value=json.loads(line)
-        except json.JSONDecodeError as exc: raise OutputParseError(f"Malformed JSONL record at line {line_no}.") from exc
+        try: value=_strict_json_loads(line)
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc: raise OutputParseError(f"Malformed JSONL record at line {line_no}.") from exc
         if not isinstance(value,dict): raise OutputParseError(f"JSONL record at line {line_no} must be an object.")
         records.append(value)
     return tuple(records)
@@ -104,8 +123,8 @@ def normalize_httpx_jsonl(content: str, *, max_bytes: int=10*1024*1024) -> tuple
 def normalize_sarif(content: str, *, tool_id: str, max_bytes: int=10*1024*1024) -> tuple[ToolObservation,...]:
     if not isinstance(content,str): raise TypeError("content must be text.")
     if len(content.encode("utf-8"))>max_bytes: raise OutputParseError("SARIF output exceeds the byte limit.")
-    try: doc=json.loads(content)
-    except json.JSONDecodeError as exc: raise OutputParseError("SARIF document is malformed JSON.") from exc
+    try: doc=_strict_json_loads(content)
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc: raise OutputParseError("SARIF document is malformed JSON.") from exc
     if not isinstance(doc,dict) or doc.get("version")!="2.1.0": raise OutputParseError("Only SARIF 2.1.0 is supported.")
     runs=doc.get("runs")
     if not isinstance(runs,list) or len(runs)>100: raise OutputParseError("SARIF runs must be a bounded array.")
@@ -129,8 +148,8 @@ def normalize_sarif(content: str, *, tool_id: str, max_bytes: int=10*1024*1024) 
 def normalize_gitleaks_json(content: str, *, max_bytes: int=10*1024*1024) -> tuple[ToolObservation,...]:
     if not isinstance(content,str): raise TypeError("content must be text.")
     if len(content.encode("utf-8"))>max_bytes: raise OutputParseError("Gitleaks output exceeds the byte limit.")
-    try: records=json.loads(content)
-    except json.JSONDecodeError as exc: raise OutputParseError("Gitleaks output is malformed JSON.") from exc
+    try: records=_strict_json_loads(content)
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc: raise OutputParseError("Gitleaks output is malformed JSON.") from exc
     if not isinstance(records,list) or len(records)>100000: raise OutputParseError("Gitleaks output must be a bounded array.")
     out=[]
     for item in records:
@@ -146,7 +165,7 @@ def normalize_trivy_json(content: str, *, max_bytes: int=10*1024*1024) -> tuple[
     if not isinstance(content,str): raise TypeError("content must be text.")
     if len(content.encode("utf-8"))>max_bytes: raise OutputParseError("Trivy output exceeds the byte limit.")
     try: doc=json.loads(content)
-    except json.JSONDecodeError as exc: raise OutputParseError("Trivy output is malformed JSON.") from exc
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc: raise OutputParseError("Trivy output is malformed JSON.") from exc
     if not isinstance(doc,dict) or not isinstance(doc.get("Results",[]),list): raise OutputParseError("Trivy Results must be an array.")
     out=[]
     for result in doc.get("Results",[]):

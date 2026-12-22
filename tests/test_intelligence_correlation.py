@@ -85,3 +85,29 @@ def test_observation_rejects_mutable_or_untyped_evidence():
         SecurityObservation("x", "src", "web", "asset", "weakness", "title", evidence_ids=["ev"])
     with pytest.raises(ValueError, match="Evidence IDs"):
         SecurityObservation("x", "src", "web", "asset", "weakness", "title", evidence_ids=(None,))
+
+
+def test_correlation_bounds_per_observation_and_aggregate_provenance():
+    with pytest.raises(ValueError, match="at most 64"):
+        SecurityObservation(
+            "bad-evidence", "src", "web", "asset", "weakness", "title",
+            evidence_ids=tuple(f"ev-{i}" for i in range(65)),
+        )
+    with pytest.raises(ValueError, match="control characters"):
+        SecurityObservation(
+            "bad-control", "src", "web", "asset", "weakness", "title\nforged",
+        )
+    with pytest.raises(ValueError, match="source/evidence metadata"):
+        correlate_observations([
+            observation(str(index), f"scanner-{index}")
+            for index in range(257)
+        ])
+
+
+def test_correlation_rejects_more_than_ten_thousand_observations_in_one_group():
+    def records():
+        for index in range(10_001):
+            yield observation(f"obs-{index}", "same-source")
+
+    with pytest.raises(ValueError, match="10000 observations"):
+        correlate_observations(records())

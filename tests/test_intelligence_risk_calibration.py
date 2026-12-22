@@ -131,3 +131,19 @@ def test_evaluates_proposed_thresholds_on_separate_holdout_cases():
     assert report.mean_absolute_band_error == 0.0
     with pytest.raises(ValueError, match="three increasing"):
         evaluate_risk_calibration(holdout, thresholds=(60, 40, 80))
+
+
+def test_threshold_calibration_bounds_generator_before_materializing():
+    from nexusai.intelligence.risk_calibration import calibrate_risk_thresholds
+
+    def excessive():
+        for index in range(100_001):
+            yield RiskBenchmarkCase(f"case-{index}", 10, "low")
+
+    with pytest.raises(ValueError, match="exceeds 100000"):
+        calibrate_risk_thresholds(excessive())
+
+
+def test_risk_benchmark_case_id_rejects_control_characters():
+    with pytest.raises(ValueError, match="without controls"):
+        RiskBenchmarkCase("case\nforged", 10, "low")

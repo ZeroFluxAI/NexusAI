@@ -421,16 +421,22 @@ The finding and evidence metadata SQLite catalogs are not encrypted by this appl
 - Human or independent-tool validation requirements in the finding lifecycle
   remain unchanged.
 
-## Planned Phase 2 increments
-1. Domain-specific ingestion contracts for network telemetry, cloud posture,
-   Kubernetes/runtime, and identity relationship data.
-2. Asset identity resolution with explicit confidence and collision handling.
-3. Evidence-backed relationship graph and attack-path candidates with
-   provenance and uncertainty.
-4. Risk model calibration, explainable remediation prioritization, and
-   lifecycle integration.
-5. Cross-domain fixtures, migration/security tests, and authorized lab
-   validation once an isolated execution environment is available.
+## Phase 2 implementation status
+
+The code-side Phase 2 foundation is implemented across the sections above:
+domain ingestion and offline provider importers; explicit asset identity
+resolution; provenance-preserving relationship graphs and attack-path
+candidates; explainable risk/evidence scoring and offline calibration;
+persistent finding lifecycle and four-eyes approval primitives; and bounded
+cross-domain integration tests.
+
+This is not a claim of live product integration or production readiness.
+Outstanding verification includes current upstream schema/version conformance,
+representative cross-domain fixtures from real deployments, performance
+profiling at documented upper bounds, independent security review, and
+authorized lab validation. Live cloud, Kubernetes, identity-provider and
+scanner collection remains opt-in and is not performed by the offline
+importers. No automatic remediation is enabled.
 
 
 ## Additional Phase 1/2 implementation
@@ -446,9 +452,95 @@ The finding and evidence metadata SQLite catalogs are not encrypted by this appl
 - Persistent engagement authorization supports owner/admin/operator/reviewer/
   viewer roles, scope replacement, member revocation, two-person approvals,
   request-digest binding and a service boundary that derives roles from
-  authenticated principals. A strict OIDC ID-token verifier is implemented with a deployment-supplied JWKS callback; live OIDC session flow, SAML and HTTP APIs remain open.
+  authenticated principals. A strict OIDC ID-token verifier, PKCE authorization flow, encrypted browser sessions, CSRF middleware and authenticated engagement/job HTTP APIs are implemented; live issuer/JWKS/reverse-proxy verification and SAML remain open.
 - Native identity importers support Okta System Log JSONL, Microsoft Entra sign-in CSV and directory audit JSON, Windows Security-Auditing XML, and AWS CloudTrail IAM/STS JSON exports. User principal names, IAM names, and raw IP addresses are not copied into normalized signals. IPs are omitted by default; caller-supplied 32-byte pseudonymization keys enable HMAC-SHA256 correlation. The AWS CloudTrail importer requires that key and HMAC-pseudonymizes principal/user/group identifiers. Membership/role edges are emitted only for successful provider events. Live identity-provider connections are not implemented.
 - SQLCipher can encrypt core metadata stores. AES-GCM evidence blobs remain
   separately encrypted. Key-vault wiring, external audit anchoring, production
   restore drills, upstream source/license audits and authorized lab testing
   remain outstanding.
+
+
+## Additional Phase 2 resource and parser hardening
+
+The latest development branch adds explicit resource ceilings and strict parsing
+to the offline intelligence path:
+
+- Relationship ingestion is capped at 10,000 edges and 10,000 start/target
+  identifiers; evidence fanout is capped at 64 references per edge; DFS uses
+  a separate 100,000-expansion budget in addition to depth/path limits.
+- Attack-path analysis caps relationships, source mappings and start/target
+  sequences before materialization; it still reports candidates only.
+- Cross-domain correlation caps input at 100,000 observations, each evidence
+  list at 64 references, each normalized group at 10,000 observations and
+  aggregate source/evidence provenance.
+- Risk-threshold calibration now bounds generator materialization at 100,000
+  reviewed cases before creating the in-memory dataset.
+- Zeek/Suricata JSONL ingestion caps records at 1 MiB, total input at 50 MiB by
+  default, and batches at 100,000 records; duplicate JSON keys, non-standard
+  constants and non-finite timestamps are rejected.
+- The shared scanner normalizers reject duplicate JSON keys and non-standard
+  constants across JSONL, SARIF, Gitleaks, Trivy, Bandit and additional tool
+  formats. Read-only DefectDojo/Faraday clients now validate response media
+  types, duplicate JSON keys, safe base paths, redirects and bounded responses.
+- Normalized evidence IDs and attribute text reject control characters and
+  bounded evidence fanout prevents metadata amplification.
+
+These are offline parser/analysis controls. They do not establish that every
+upstream report version is supported, and they do not replace live integration
+tests against pinned upstream releases.
+
+## Additional runtime and confidentiality hardening
+
+- The job database now stores an opaque encrypted request-blob reference and
+  request digest, not raw targets/parameters. AES-256-GCM encrypted request
+  payloads are bound to job ID and digest; API responses redact blob references.
+- Worker adapter profiles are selected only by a frozen administrator-owned
+  capability registry. Per-tool target and operation extractors must prove that
+  argv inputs are subsets of the originally authorized request.
+- Current engagement membership, role and active status are checked at job
+  start, dispatch authorization, request-payload decryption and each execution
+  guard poll. A role change, member removal or closed engagement causes
+  execution to fail closed.
+- Engagement and job audit chains use incremental append verification and
+  trigger a full verification when another database connection changes the
+  database version. This avoids a full history scan on every local append while
+  retaining detection of external database modifications.
+
+The latest branch-head CI run (GitHub Actions 50967998229, commit
+`6f0638dcf95e77122de075e455ea2c2fee7cd804`) passed 462 tests on Python 3.11,
+3.12 and 3.13, together with Ruff, Bandit, pip-audit and Gitleaks. Live IdP,
+TLS proxy, vault ACL, Podman host/kernel, upstream tool and authorized lab
+tests remain separate gates.
+
+
+## Encrypted blob key rotation
+
+EncryptedFileBlobStore now supports staged re-encryption to a fresh destination
+under a different AES-256-GCM key while preserving every opaque blob reference.
+It decrypts each source blob with no-follow bounded file reads, re-encrypts with
+a fresh nonce, verifies the destination by decrypting it again, and leaves the
+source untouched. EncryptedJobRequestStore exposes the same operation and can
+resolve its active key through a deployment key provider. Operators must retain
+the old root and key until the new root is fully verified and the application
+configuration has been switched; this is a staged migration, not an automatic
+multi-store transaction.
+
+
+## OIDC/JWT parser and key-rotation performance
+
+OIDC ID-token compact header and claims segments are now pre-parsed with strict
+UTF-8 JSON handling before signature verification; duplicate keys and
+non-standard numeric constants are rejected, and unsupported JOSE header
+parameters are not accepted. Issuer JWKS are cached with a bounded configurable
+TTL (default five minutes), protected by a lock, and refreshed once for an
+unknown key ID with a 30-second forced-refresh cooldown to support normal key
+rotation without allowing unbounded refresh amplification. Token endpoint
+responses require exactly one JSON Content-Type and strict JSON parsing.
+Confidential OIDC clients can use HTTP Basic client authentication so secrets
+are not sent in the form body; the deployment must source those secrets from
+its vault.
+
+- Job authorization now binds the canonical engagement scope-rule digest into
+  durable job metadata and the dispatch audit record. Scope replacement causes
+  the live worker authorization guard to fail closed, alongside membership
+  revocation and engagement closure.

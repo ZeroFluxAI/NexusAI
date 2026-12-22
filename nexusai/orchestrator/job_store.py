@@ -10,7 +10,7 @@ from __future__ import annotations
 import ipaddress
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -42,8 +42,11 @@ class JobRecord:
     capability_version: str
     capability_risk_level: RiskLevel
     requested_by: str
+    requested_by_role: str
     status: JobStatus
     request_digest: str
+    request_ref: str | None = field(repr=False)
+    scope_digest: str
     budget: ResourceBudget
     cancel_requested: bool
     policy_decision_id: str | None
@@ -97,6 +100,9 @@ class JobStore:
             path, timeout=5.0, encryption_key=encryption_key, check_same_thread=False
         )
         self._lock = RLock()
+        self._audit_cache_sequence = -1
+        self._audit_cache_digest = None
+        self._audit_cache_data_version = None
         with self._lock:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA busy_timeout = 5000")
@@ -107,7 +113,7 @@ class JobStore:
 
     def _initialize(self) -> None:
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 4:
+        if version > 7:
             raise RuntimeError(f"Job database schema version {version} is newer than this application.")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS jobs (
@@ -124,6 +130,7 @@ class JobStore:
                     'succeeded','failed','cancelled','denied','timed_out'
                 )),
                 request_digest TEXT NOT NULL CHECK (length(request_digest) = 64),
+                request_ref TEXT,
                 timeout_seconds INTEGER NOT NULL CHECK (timeout_seconds > 0),
                 max_operations INTEGER NOT NULL CHECK (max_operations > 0),
                 max_output_bytes INTEGER NOT NULL CHECK (max_output_bytes > 0),
@@ -187,7 +194,18 @@ class JobStore:
             ):
                 if name not in columns:
                     self._connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
-        self._connection.execute("PRAGMA user_version = 4")
+        columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")}
+        if "request_ref" not in columns:
+            self._connection.execute("ALTER TABLE jobs ADD COLUMN request_ref TEXT")
+        if "requested_by_role" not in columns:
+            self._connection.execute(
+                "ALTER TABLE jobs ADD COLUMN requested_by_role TEXT NOT NULL DEFAULT 'operator'"
+            )
+        if "scope_digest" not in columns:
+            self._connection.execute(
+                "ALTER TABLE jobs ADD COLUMN scope_digest TEXT NOT NULL DEFAULT ''"
+            )
+        self._connection.execute("PRAGMA user_version = 7")
 
     @staticmethod
     def _validate_uuid(value: str, field: str) -> str:
@@ -222,7 +240,7 @@ class JobStore:
         # an already-corrupt chain and make the corruption harder to diagnose.
         # Callers invoke _append_event inside their write transaction; raising
         # here rolls their preceding state update back atomically.
-        if not self.verify_audit_chain():
+        if not self._audit_chain_valid_for_write():
             raise InvalidTransition(
                 "Job-event audit chain is invalid; refusing to append an event."
             )
@@ -265,8 +283,11 @@ class JobStore:
             capability_version=row["capability_version"],
             capability_risk_level=RiskLevel(row["capability_risk_level"]),
             requested_by=row["requested_by"],
+            requested_by_role=row["requested_by_role"],
             status=JobStatus(row["status"]),
             request_digest=row["request_digest"],
+            request_ref=row["request_ref"],
+            scope_digest=row["scope_digest"],
             budget=ResourceBudget(
                 timeout_seconds=row["timeout_seconds"],
                 max_operations=row["max_operations"],
@@ -295,9 +316,12 @@ class JobStore:
         capability_risk_level: RiskLevel,
         requested_by: str,
         request_digest: str,
+        requested_by_role: str = "operator",
+        scope_digest: str = "",
         budget: ResourceBudget,
         idempotency_key: str | None = None,
         job_id: str | None = None,
+        request_ref: str | None = None,
     ) -> JobRecord:
         engagement_id = self._validate_uuid(engagement_id, "engagement_id")
         job_id = self._validate_uuid(job_id or str(uuid.uuid4()), "job_id")
@@ -309,6 +333,26 @@ class JobStore:
             raise ValueError("Capability, adapter, version and actor identifiers are required.")
         if not isinstance(capability_risk_level, RiskLevel):
             raise TypeError("capability_risk_level must be a RiskLevel.")
+        if (
+            not isinstance(requested_by_role, str)
+            or requested_by_role not in {"owner", "admin", "operator", "reviewer", "viewer"}
+        ):
+            raise ValueError("requested_by_role is not a supported engagement role.")
+        if (
+            not isinstance(scope_digest, str)
+            or (scope_digest and (
+                len(scope_digest) != 64
+                or any(char not in "0123456789abcdef" for char in scope_digest)
+            ))
+        ):
+            raise ValueError("scope_digest must be an empty value or a lowercase SHA-256 digest.")
+        if request_ref is not None:
+            try:
+                parsed_ref = uuid.UUID(hex=request_ref)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValueError("request_ref must be an opaque UUID-hex reference.") from exc
+            if parsed_ref.hex != request_ref:
+                raise ValueError("request_ref must be canonical lowercase UUID hex.")
         if idempotency_key is not None and (
             not isinstance(idempotency_key, str)
             or not idempotency_key.strip()
@@ -326,6 +370,10 @@ class JobStore:
                         (engagement_id, idempotency_key),
                     ).fetchone()
                     if existing:
+                        if request_ref is not None and not existing["request_ref"]:
+                            raise IdempotencyConflict(
+                                "Existing idempotent job has no encrypted request payload."
+                            )
                         if (
                             existing["request_digest"] != request_digest
                             or existing["capability_id"] != capability_id
@@ -334,6 +382,8 @@ class JobStore:
                             or existing["capability_version"] != capability_version
                             or existing["capability_risk_level"] != capability_risk_level.value
                             or existing["requested_by"] != requested_by
+                            or existing["requested_by_role"] != requested_by_role
+                            or existing["scope_digest"] != scope_digest
                             or existing["timeout_seconds"] != budget.timeout_seconds
                             or existing["max_operations"] != budget.max_operations
                             or existing["max_output_bytes"] != budget.max_output_bytes
@@ -348,16 +398,16 @@ class JobStore:
                 self._connection.execute(
                     """INSERT INTO jobs (
                         job_id, engagement_id, capability_id, adapter_id, adapter_version,
-                        capability_version, capability_risk_level, requested_by, status,
-                        request_digest, timeout_seconds, max_operations,
+                        capability_version, capability_risk_level, requested_by, requested_by_role, status,
+                        request_digest, request_ref, scope_digest, timeout_seconds, max_operations,
                         max_output_bytes, max_concurrency, cancel_requested,
                         policy_decision_id, approval_id, policy_version, policy_expires_at,
                         created_at, updated_at, finished_at, idempotency_key
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, NULL, ?)""",
                     (
                         job_id, engagement_id, capability_id, adapter_id, adapter_version,
-                        capability_version, capability_risk_level.value, requested_by,
-                        request_digest, budget.timeout_seconds, budget.max_operations,
+                        capability_version, capability_risk_level.value, requested_by, requested_by_role,
+                        request_digest, request_ref, scope_digest, budget.timeout_seconds, budget.max_operations,
                         budget.max_output_bytes, budget.max_concurrency, now, now,
                         idempotency_key,
                     ),
@@ -368,7 +418,11 @@ class JobStore:
                     event_type="job.created",
                     actor=requested_by,
                     correlation_id=job_id,
-                    payload_digest=request_digest,
+                    payload_digest=sha256_digest({
+                        "request_digest": request_digest,
+                        "request_ref": request_ref,
+                        "scope_digest": scope_digest,
+                    }),
                     occurred_at=now,
                 )
                 row = self._connection.execute(
@@ -389,6 +443,21 @@ class JobStore:
         if row is None:
             raise JobNotFound(job_id)
         return self._record(row)
+
+    def list_jobs_for_engagement(
+        self, engagement_id: str, *, limit: int = 100,
+    ) -> tuple[JobRecord, ...]:
+        """Return a bounded newest-first job page for one engagement."""
+        engagement_id = self._validate_uuid(engagement_id, "engagement_id")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        with self._lock:
+            rows = self._connection.execute(
+                """SELECT * FROM jobs WHERE engagement_id=?
+                   ORDER BY created_at DESC, job_id DESC LIMIT ?""",
+                (engagement_id, limit),
+            ).fetchall()
+        return tuple(self._record(row) for row in rows)
 
     def list_running_jobs(self) -> tuple[JobRecord, ...]:
         """List non-terminal jobs requiring supervisor ownership or recovery."""
@@ -440,6 +509,8 @@ class JobStore:
             raise JobNotFound(job_id)
         if row["status"] != JobStatus.RUNNING.value or row["cancel_requested"]:
             raise InvalidTransition("Only a non-cancelled running job can be dispatched.")
+        if not row["request_ref"]:
+            raise InvalidTransition("Job has no encrypted immutable request payload.")
         if not row["policy_decision_id"] or not row["policy_version"] or not row["policy_expires_at"]:
             raise InvalidTransition("Job has no persisted policy authorization.")
         if row["policy_version"] != policy_version:
@@ -470,6 +541,8 @@ class JobStore:
             policy_version=row["policy_version"],
             policy_expires_at=expires_at,
             approval_id=row["approval_id"],
+            request_ref=row["request_ref"],
+            scope_digest=row["scope_digest"],
         )
         expected_digest = sha256_digest({
             "decision_id": authorization.policy_decision_id,
@@ -477,6 +550,8 @@ class JobStore:
             "policy_version": authorization.policy_version,
             "expires_at": authorization.policy_expires_at.astimezone(timezone.utc).isoformat(),
             "resolved_addresses": list(authorization.approved_addresses),
+            "request_ref": authorization.request_ref,
+            "scope_digest": authorization.scope_digest,
         })
         if authorized_event is None or authorized_event["payload_digest"] != expected_digest:
             raise InvalidTransition(
@@ -640,6 +715,8 @@ class JobStore:
                     "policy_version": decision.policy_version,
                     "expires_at": expires_text,
                     "resolved_addresses": list(addresses),
+                    "request_ref": row["request_ref"],
+                    "scope_digest": row["scope_digest"],
                 })
                 self._connection.execute(
                     """UPDATE jobs SET status=?, policy_decision_id=?, approval_id=?,
@@ -921,6 +998,26 @@ class JobStore:
             job.job_id, JobStatus.CANCELLED, actor=actor, reason="Cancellation requested before execution."
         )
 
+    def list_events_for_job(self, job_id: str, *, limit: int = 100) -> tuple[JobEvent, ...]:
+        job_id = self._validate_uuid(job_id, "job_id")
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        with self._lock:
+            rows = self._connection.execute(
+                """SELECT * FROM job_events WHERE job_id=?
+                   ORDER BY sequence DESC LIMIT ?""",
+                (job_id, limit),
+            ).fetchall()
+        return tuple(JobEvent(
+            sequence=row["sequence"], event_id=row["event_id"],
+            engagement_id=row["engagement_id"], job_id=row["job_id"],
+            event_type=row["event_type"], actor=row["actor"],
+            occurred_at=row["occurred_at"], correlation_id=row["correlation_id"],
+            payload_digest=row["payload_digest"],
+            previous_event_digest=row["previous_event_digest"],
+            event_digest=row["event_digest"],
+        ) for row in rows)
+
     def list_events(self, job_id: str | None = None) -> tuple[JobEvent, ...]:
         query = "SELECT * FROM job_events"
         args: tuple[str, ...] = ()
@@ -947,8 +1044,41 @@ class JobStore:
             for row in rows
         )
 
+    def _audit_chain_valid_for_write(self) -> bool:
+        with self._lock:
+            data_version = self._connection.execute("PRAGMA data_version").fetchone()[0]
+            latest = self._connection.execute(
+                "SELECT sequence,event_digest FROM job_events ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+            sequence = int(latest["sequence"]) if latest else 0
+            digest = latest["event_digest"] if latest else None
+            if data_version == self._audit_cache_data_version:
+                if sequence == self._audit_cache_sequence and digest == self._audit_cache_digest:
+                    return True
+                if sequence == self._audit_cache_sequence + 1:
+                    row = self._connection.execute(
+                        "SELECT * FROM job_events WHERE sequence=?", (sequence,)
+                    ).fetchone()
+                    fields = {
+                        "event_id": row["event_id"], "engagement_id": row["engagement_id"],
+                        "job_id": row["job_id"], "event_type": row["event_type"],
+                        "actor": row["actor"], "occurred_at": row["occurred_at"],
+                        "correlation_id": row["correlation_id"],
+                        "payload_digest": row["payload_digest"],
+                        "previous_event_digest": self._audit_cache_digest,
+                    }
+                    if (
+                        row["previous_event_digest"] == self._audit_cache_digest
+                        and sha256_digest(fields) == row["event_digest"]
+                    ):
+                        self._audit_cache_sequence = sequence
+                        self._audit_cache_digest = row["event_digest"]
+                        return True
+            return self.verify_audit_chain()
+
     def verify_audit_chain(self) -> bool:
         previous = None
+        sequence = 0
         for event in self.list_events():
             fields = {
                 "event_id": event.event_id,
@@ -961,11 +1091,17 @@ class JobStore:
                 "payload_digest": event.payload_digest,
                 "previous_event_digest": previous,
             }
-            if event.previous_event_digest != previous:
-                return False
-            if sha256_digest(fields) != event.event_digest:
+            if event.previous_event_digest != previous or sha256_digest(fields) != event.event_digest:
+                self._audit_cache_sequence = -1
+                self._audit_cache_digest = None
+                self._audit_cache_data_version = None
                 return False
             previous = event.event_digest
+            sequence = event.sequence
+        with self._lock:
+            self._audit_cache_sequence = sequence
+            self._audit_cache_digest = previous
+            self._audit_cache_data_version = self._connection.execute("PRAGMA data_version").fetchone()[0]
         return True
 
     def backup_to(self, destination: str | Path) -> str:

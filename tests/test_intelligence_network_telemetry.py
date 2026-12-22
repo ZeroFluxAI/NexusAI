@@ -120,3 +120,18 @@ def test_suricata_jsonl_importer_normalizes_multiple_flow_records():
     parsed = parse_suricata_eve_jsonl(rows, max_records=2)
     assert len(parsed) == 2
     assert all(item.source == "suricata.eve" for item in parsed)
+
+
+def test_network_telemetry_rejects_duplicate_json_keys_and_total_byte_overflow():
+    with pytest.raises(ValueError, match="Invalid JSON"):
+        list(iter_jsonl_records(['{"uid":"one","uid":"two"}']))
+    row = json.dumps(zeek_record())
+    with pytest.raises(ValueError, match="total byte limit"):
+        list(iter_jsonl_records([row], max_total_bytes=10))
+
+
+def test_zeek_timestamp_rejects_nan_without_accepting_nonfinite_values():
+    with pytest.raises(ValueError, match="ts must"):
+        parse_zeek_conn_record(zeek_record(ts=float("nan")))
+    with pytest.raises(ValueError):
+        parse_zeek_conn_record(zeek_record(ts=10 ** 1000))

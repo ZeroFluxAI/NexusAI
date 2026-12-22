@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>NexusAI — Engagement Console</title>
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <script src="/assets/dashboard.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div><p class="eyebrow">SECURITY OPERATIONS PLATFORM</p><h1>NexusAI</h1><p class="muted">Authenticated engagement console</p></div>
+      <div class="actions"><button id="login" class="primary">Sign in</button><button id="refresh" disabled>Refresh</button><button id="logout" disabled>Sign out</button></div>
+    </header>
+    <section class="panel identity"><div><span class="eyebrow">SESSION</span><p id="identity">Checking authentication…</p></div><p id="status" class="status" role="status">Connecting</p></section>
+    <section class="grid">
+      <article class="panel"><div class="section-head"><h2>Engagements</h2><span id="engagement-count" class="count">—</span></div><div id="engagements" class="items"><p class="muted">Sign in to view engagements.</p></div></article>
+      <article class="panel"><div class="section-head"><h2>Approval inbox</h2><span id="approval-count" class="count">—</span></div><div id="approvals" class="items"><p class="muted">Sign in to view approvals.</p></div></article>
+    </section>
+    <section class="panel"><div class="section-head"><h2>Selected engagement jobs</h2><span id="job-count" class="count">—</span></div><p id="job-hint" class="muted">Select an engagement to inspect its recent jobs.</p><div id="jobs" class="items"></div></section>
+    <footer>Read-only browser console · Actions remain subject to server-side policy and approval checks.</footer>
+  </main>
+</body>
+</html>

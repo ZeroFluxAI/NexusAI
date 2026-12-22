@@ -23,8 +23,12 @@ class RiskBenchmarkCase:
     observed_band: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.case_id, str) or not self.case_id.strip() or len(self.case_id) > 128:
-            raise ValueError("case_id must be a non-empty string up to 128 characters.")
+        if (
+            not isinstance(self.case_id, str) or not self.case_id.strip()
+            or len(self.case_id) > 128
+            or any(ord(char) < 32 for char in self.case_id)
+        ):
+            raise ValueError("case_id must be a non-empty string up to 128 characters without controls.")
         if type(self.predicted_score) is not int or not 0 <= self.predicted_score <= 100:
             raise ValueError("predicted_score must be an integer from 0 to 100.")
         if not isinstance(self.observed_band, str) or self.observed_band not in _LABEL_TO_INDEX:
@@ -130,7 +134,12 @@ def calibrate_risk_thresholds(
     Requires at least 20 cases and representation of all five observed bands.
     The result is a proposal only; it never changes production scoring rules.
     """
-    dataset = tuple(cases)
+    bounded_cases: list[RiskBenchmarkCase] = []
+    for case in cases:
+        if len(bounded_cases) >= 100_000:
+            raise ValueError("Benchmark dataset exceeds 100000 cases.")
+        bounded_cases.append(case)
+    dataset = tuple(bounded_cases)
     baseline = evaluate_risk_calibration(dataset)
     if len(dataset) < 20:
         raise ValueError("At least 20 labeled cases are required for threshold calibration.")

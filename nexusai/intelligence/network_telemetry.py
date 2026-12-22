@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
@@ -18,6 +19,20 @@ from nexusai.intelligence.domain_signals import (
 )
 
 MAX_RECORD_BYTES = 1_048_576
+MAX_TOTAL_BYTES = 50 * 1024 * 1024
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object key in network telemetry.")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value: str):
+    raise ValueError("Non-standard JSON constant in network telemetry.")
 
 
 def _ip(value: Any, field: str) -> str:
@@ -81,7 +96,7 @@ def parse_zeek_conn_record(record: Mapping[str, Any]) -> DomainSignal:
         extra.append(("service", _text(service, "service", limit=128)))
     ts = record.get("ts")
     if ts is not None:
-        if type(ts) not in (int, float) or ts < 0:
+        if type(ts) not in (int, float) or ts < 0 or (isinstance(ts, float) and not math.isfinite(ts)):
             raise ValueError("ts must be a non-negative number when present.")
         extra.append(("timestamp_unix", str(ts)))
     return _edge_signal(
@@ -136,24 +151,37 @@ def parse_suricata_eve_record(record: Mapping[str, Any]) -> DomainSignal:
     )
 
 
-def iter_jsonl_records(lines: Iterable[str], *, max_records: int = 100_000) -> Iterator[dict[str, Any]]:
+def iter_jsonl_records(
+    lines: Iterable[str], *, max_records: int = 100_000,
+    max_total_bytes: int = MAX_TOTAL_BYTES,
+) -> Iterator[dict[str, Any]]:
     """Yield bounded JSON objects from caller-supplied JSONL lines."""
     if type(max_records) is not int or not 1 <= max_records <= 100_000:
         raise ValueError("max_records must be an integer from 1 to 100000.")
+    if type(max_total_bytes) is not int or not 1 <= max_total_bytes <= 256 * 1024 * 1024:
+        raise ValueError("max_total_bytes must be from 1 byte to 256 MiB.")
     count = 0
+    total_bytes = 0
     for line_number, line in enumerate(lines, start=1):
         if not isinstance(line, str):
             raise TypeError("JSONL input must contain strings.")
-        if len(line.encode("utf-8")) > MAX_RECORD_BYTES:
+        line_bytes = len(line.encode("utf-8"))
+        if line_bytes > MAX_RECORD_BYTES:
             raise ValueError(f"JSONL record at line {line_number} exceeds 1 MiB.")
+        total_bytes += line_bytes
+        if total_bytes > max_total_bytes:
+            raise ValueError("JSONL telemetry exceeds the total byte limit.")
         if not line.strip():
             continue
         count += 1
         if count > max_records:
             raise ValueError("JSONL input exceeds max_records.")
         try:
-            value = json.loads(line)
-        except json.JSONDecodeError as exc:
+            value = json.loads(
+                line, object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_constant,
+            )
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise ValueError(f"Invalid JSON at line {line_number}.") from exc
         if not isinstance(value, dict):
             raise ValueError(f"JSONL record at line {line_number} must be an object.")

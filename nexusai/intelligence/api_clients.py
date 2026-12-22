@@ -10,7 +10,7 @@ import ipaddress
 import json
 from collections.abc import Mapping
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 from urllib.request import (
     HTTPRedirectHandler, Request, build_opener,
 )
@@ -29,14 +29,36 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("API response contains duplicate JSON object keys.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value: str):
+    raise ValueError("API response contains a non-standard JSON constant.")
+
+
 def _validate_base_url(value: str) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 2048:
         raise ValueError("base_url must be a non-empty URL up to 2048 characters.")
     parsed = urlsplit(value.strip())
-    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
-        raise ValueError("base_url must use HTTPS (or loopback HTTP for local labs).")
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise ValueError("base_url must not contain credentials, query parameters, or fragments.")
+    try:
+        parsed.port
+    except ValueError as exc:
+        raise ValueError("base_url port is invalid.") from exc
+    if (
+        parsed.scheme not in {"https", "http"} or not parsed.hostname
+        or parsed.username or parsed.password or parsed.query or parsed.fragment
+        or (parsed.path and not parsed.path.startswith("/")) or parsed.path.startswith("//")
+        or "\\" in value or "\\" in unquote(parsed.path)
+        or any(part in {".", ".."} for part in unquote(parsed.path).split("/"))
+        or any(ord(char) < 33 for char in value)
+    ):
+        raise ValueError("base_url must be a safe HTTPS origin/path (or loopback HTTP for local labs).")
     if parsed.scheme == "http":
         host = parsed.hostname.casefold()
         is_loopback = host == "localhost"
@@ -57,6 +79,12 @@ def _read_json(url: str, headers: Mapping[str, str], timeout: float) -> tuple[ob
             status = response.getcode()
             if status != 200:
                 raise RuntimeError(f"Read-only integration returned HTTP {status}.")
+            content_types = response.headers.get_all("Content-Type", [])
+            if len(content_types) != 1:
+                raise ValueError("API response must contain exactly one Content-Type header.")
+            content_type = response.headers.get_content_type().lower()
+            if content_type != "application/json" and not content_type.endswith("+json"):
+                raise ValueError("Read-only integration response is not JSON.")
             raw = response.read(MAX_PAGE_BYTES + 1)
     except HTTPError as exc:
         raise RuntimeError(f"Read-only integration returned HTTP {exc.code}.") from exc
@@ -65,8 +93,11 @@ def _read_json(url: str, headers: Mapping[str, str], timeout: float) -> tuple[ob
     if len(raw) > MAX_PAGE_BYTES:
         raise ValueError("API response exceeds the 10 MiB per-page limit.")
     try:
-        return json.loads(raw.decode("utf-8")), len(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        return json.loads(
+            raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_json_constant,
+        ), len(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
         raise ValueError("API response must be valid UTF-8 JSON.") from exc
 
 

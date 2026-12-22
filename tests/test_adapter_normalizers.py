@@ -37,3 +37,19 @@ def test_trivy_finding_and_fix_version():
 
 def test_sarif_rejects_other_versions():
     with pytest.raises(OutputParseError): normalize_sarif('{"version":"1.0","runs":[]}',tool_id="semgrep")
+
+
+def test_all_normalizer_families_reject_duplicate_json_keys_and_nan():
+    from nexusai.adapters.normalizers_additional import normalize_generic_json
+    from nexusai.adapters.normalizers_extended import normalize_bandit_json
+
+    with pytest.raises(OutputParseError):
+        parse_jsonl('{"finding":1,"finding":2}')
+    with pytest.raises(OutputParseError):
+        normalize_gitleaks_json('[{"RuleID":"a","RuleID":"b"}]')
+    with pytest.raises(OutputParseError):
+        normalize_sarif('{"version":"2.1.0","version":"1.0","runs":[]}', tool_id="semgrep")
+    with pytest.raises(OutputParseError):
+        normalize_generic_json("whatweb", '{"results":[],"results":[{}]}')
+    with pytest.raises(OutputParseError):
+        normalize_bandit_json('{"results":[{"issue_confidence":NaN}]}')

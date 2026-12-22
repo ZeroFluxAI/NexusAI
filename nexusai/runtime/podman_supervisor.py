@@ -27,7 +27,9 @@ from threading import RLock
 from typing import Callable, Mapping
 
 from nexusai.adapters.executable import EXECUTABLE_ADAPTERS
-from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
+from nexusai.core.encrypted_sqlite import (
+    DatabaseKeyProvider, backup_encrypted_database, connect_database,
+)
 from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.evidence.encrypted_file_store import EncryptedFileBlobStore
 from nexusai.runtime.contracts import (
@@ -54,9 +56,13 @@ class PodmanWorkerSupervisor:
         state_path: str | Path,
         *,
         supervisor_id: str,
-        signing_key: bytes,
-        output_key: bytes,
+        signing_key: bytes | None = None,
+        output_key: bytes | None = None,
         database_key: bytes | None = None,
+        key_provider: DatabaseKeyProvider | None = None,
+        signing_key_id: str | None = None,
+        output_key_id: str | None = None,
+        database_key_id: str | None = None,
         mount_resolver: Callable[[str], str | Path] | None = None,
         podman_binary: str = "podman",
         command_timeout: int = 15,
@@ -69,10 +75,41 @@ class PodmanWorkerSupervisor:
             raise PodmanSupervisorError("The rootless Podman supervisor requires a POSIX host.")
         if not isinstance(supervisor_id, str) or not supervisor_id.strip() or len(supervisor_id) > 256:
             raise ValueError("supervisor_id must be a bounded non-empty string.")
-        if not isinstance(signing_key, bytes) or len(signing_key) != 32:
-            raise ValueError("signing_key must contain exactly 32 bytes.")
-        if not isinstance(output_key, bytes) or len(output_key) != 32:
-            raise ValueError("output_key must contain exactly 32 bytes.")
+        if key_provider is None:
+            if any(value is not None for value in (signing_key_id, output_key_id, database_key_id)):
+                raise ValueError("Key IDs require a configured key_provider.")
+            if not isinstance(signing_key, bytes) or len(signing_key) != 32:
+                raise ValueError("signing_key must contain exactly 32 bytes.")
+            if not isinstance(output_key, bytes) or len(output_key) != 32:
+                raise ValueError("output_key must contain exactly 32 bytes.")
+        else:
+            if not callable(getattr(key_provider, "get_key", None)):
+                raise TypeError("key_provider must implement get_key(key_id).")
+            if any(value is not None for value in (signing_key, output_key, database_key)):
+                raise ValueError("Use either raw key bytes or key_provider, not both.")
+            key_ids = (signing_key_id, output_key_id, database_key_id)
+            if any(not isinstance(value, str) or not value.strip() or len(value) > 128 for value in key_ids):
+                raise ValueError("Signing, output and database key IDs are all required with key_provider.")
+            if len(set(key_ids)) != 3:
+                raise ValueError("Signing, output and database key IDs must be distinct.")
+            try:
+                signing_key, output_key, database_key = (
+                    key_provider.get_key(value) for value in key_ids
+                )
+            except Exception:
+                raise PodmanSupervisorError("Deployment key provider could not resolve worker keys.") from None
+            if any(not isinstance(value, bytes) or len(value) != 32 for value in (
+                signing_key, output_key, database_key,
+            )):
+                raise PodmanSupervisorError("Deployment key provider returned invalid worker key material.")
+            if len({signing_key, output_key, database_key}) != 3:
+                raise PodmanSupervisorError("Worker signing, output and database keys must be independent.")
+        if len({signing_key, output_key, *([database_key] if database_key is not None else [])}) != (3 if database_key is not None else 2):
+            raise ValueError("Worker signing, output and database keys must be independent.")
+        if run_factory is subprocess.run and popen_factory is subprocess.Popen and database_key is None:
+            raise PodmanSupervisorError(
+                "Production worker metadata requires a SQLCipher key from the deployment vault."
+            )
         if not isinstance(podman_binary, str) or not podman_binary:
             raise ValueError("podman_binary is required.")
         if type(command_timeout) is not int or not 1 <= command_timeout <= 120:
@@ -145,8 +182,11 @@ class PodmanWorkerSupervisor:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise PodmanSupervisorError("Podman command failed or timed out.") from exc
         if check and result.returncode != 0:
-            detail = (result.stderr or "").strip()[:512]
-            raise PodmanSupervisorError(f"Podman rejected a required operation: {detail}")
+            # stderr can contain host paths, image references and runtime metadata;
+            # keep it out of API-visible exceptions and durable audit records.
+            raise PodmanSupervisorError(
+                f"Podman command failed with exit status {result.returncode}."
+            )
         return result
 
     def _verify_rootless_runtime(self) -> None:

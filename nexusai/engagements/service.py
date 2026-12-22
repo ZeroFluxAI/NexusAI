@@ -130,6 +130,25 @@ class EngagementAuthorizationService:
         self._jobs = coordinator
         self._role_capabilities = normalized
         self._trusted_issuers = trusted_issuers
+        self._jobs.set_authorization_guard(self._job_membership_guard)
+
+    def _job_membership_guard(self, job) -> bool:
+        """Fail closed if membership, role or engagement state changed mid-run."""
+        try:
+            if not self._store.active_membership_matches(
+                job.engagement_id, job.requested_by, job.requested_by_role,
+            ):
+                return False
+            current_scope_digest = JobCoordinator.scope_digest(
+                self._store.scope_rules(job.engagement_id, actor=job.requested_by)
+            )
+            return current_scope_digest == job.scope_digest
+        except Exception:
+            return False
+
+    @property
+    def request_storage_ready(self) -> bool:
+        return self._jobs.request_storage_ready
 
     def _trusted_principal(self, principal: object) -> bool:
         return (
@@ -157,6 +176,22 @@ class EngagementAuthorizationService:
         rules = self._store.scope_rules(request.engagement_id, actor=principal.subject)
         return AuthorizedRequest(trusted_request, engagement, membership.role, rules)
 
+    @staticmethod
+    def _safe_approval_target(target: str) -> str:
+        if target.lower().startswith(("https://", "http://")):
+            try:
+                parsed = urlsplit(target)
+                if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+                    return "<redacted-url>"
+                host = parsed.hostname
+                if ":" in host and not host.startswith("["):
+                    host = f"[{host}]"
+                port = f":{parsed.port}" if parsed.port is not None else ""
+                return f"{parsed.scheme}://{host}{port}"
+            except ValueError:
+                return "<redacted-url>"
+        return target
+
     def request_approval(
         self,
         principal: AuthenticatedPrincipal,
@@ -174,10 +209,40 @@ class EngagementAuthorizationService:
             raise EngagementAccessDenied(
                 f"Request is not eligible for approval: {preview.reason_code}."
             )
+        request_payload = bound.request.digest_payload()
+        safe_parameter_names = {
+            "ports", "protocols", "method", "depth", "severity", "format",
+            "include_subdomains", "rate_limit", "timeout", "extensions",
+            "max_pages", "recursive", "follow_redirects", "max_depth",
+        }
+        safe_parameters = {
+            key: value for key, value in bound.request.parameters.items()
+            if key in safe_parameter_names
+            and (
+                isinstance(value, (str, int, float, bool))
+                or (
+                    isinstance(value, (list, tuple)) and len(value) <= 64
+                    and all(isinstance(item, str) and len(item) <= 256 for item in value)
+                )
+            )
+        }
+        summary = {
+            "capability_id": bound.request.capability.capability_id,
+            "adapter_id": bound.request.capability.adapter_id,
+            "adapter_version": bound.request.capability.adapter_version,
+            "risk_level": bound.request.capability.risk_level.value,
+            "targets": [
+                self._safe_approval_target(target) for target in bound.request.targets
+            ],
+            "operations": list(bound.request.operations),
+            "side_effects": list(bound.request.capability.side_effects),
+            "budget": dict(request_payload["budget"]),
+            "parameters": safe_parameters,
+        }
         return self._store.request_approval(
             bound.request.engagement_id, bound.request.request_digest,
             requester=principal.subject, designated_approver=designated_approver,
-            reason=reason, ttl_seconds=ttl_seconds,
+            reason=reason, ttl_seconds=ttl_seconds, request_summary=summary,
         )
 
     def decide_approval(
@@ -233,9 +298,105 @@ class EngagementAuthorizationService:
             approval_id=approval_id, idempotency_key=idempotency_key,
         )
 
-    def get_job(self, principal: AuthenticatedPrincipal, job_id: str):
-        if not isinstance(principal, AuthenticatedPrincipal) or principal.authenticated is not True:
+    def get_approval(
+        self, principal: AuthenticatedPrincipal, approval_id: str,
+    ) -> ApprovalRequest:
+        if not self._trusted_principal(principal):
             raise EngagementAccessDenied("A verified authenticated principal is required.")
-        job = self._jobs.get_job(job_id)
-        self._store.membership(job.engagement_id, principal.subject)
+        approval = self._store.get_approval(approval_id)
+        if principal.subject not in {approval.requester, approval.designated_approver}:
+            raise EngagementAccessDenied("Approval is not visible to this principal.")
+        try:
+            self._store.membership(approval.engagement_id, principal.subject)
+        except Exception:
+            raise EngagementAccessDenied("Current engagement membership is required.") from None
+        return approval
+
+    def list_pending_approvals(
+        self, principal: AuthenticatedPrincipal, *, limit: int = 100,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.list_pending_approvals(principal.subject, limit=limit)
+
+    def change_member_role(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+        subject: str, role: str,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.change_member_role(
+            engagement_id, subject, role, actor=principal.subject,
+        )
+
+    def remove_member(
+        self, principal: AuthenticatedPrincipal, engagement_id: str, subject: str,
+    ) -> None:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.remove_member(
+            engagement_id, subject, actor=principal.subject,
+        )
+
+    def get_scope_rules(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+    ):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.membership(engagement_id, principal.subject)
+        return self._store.scope_rules(engagement_id, actor=principal.subject)
+
+    def replace_scope(
+        self, principal: AuthenticatedPrincipal, engagement_id: str,
+        scope: tuple[ScopeRule, ...],
+    ) -> None:
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        self._store.replace_scope(engagement_id, scope, actor=principal.subject)
+
+    def list_engagements(self, principal: AuthenticatedPrincipal, *, limit: int = 100):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        return self._store.list_for_member(principal.subject, limit=limit)
+
+    def get_job(self, principal: AuthenticatedPrincipal, job_id: str):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        try:
+            job = self._jobs.get_job(job_id)
+            self._store.membership(job.engagement_id, principal.subject)
+        except (KeyError, EngagementAccessDenied):
+            # Do not disclose whether an inaccessible job identifier exists.
+            raise EngagementAccessDenied("Job is not available to this principal.") from None
         return job
+
+    def list_job_events(self, principal: AuthenticatedPrincipal, job_id: str, *, limit: int = 100):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        try:
+            job = self._jobs.get_job(job_id)
+            self._store.membership(job.engagement_id, principal.subject)
+            return self._jobs.list_job_events(job_id, limit=limit)
+        except (KeyError, ValueError):
+            raise EngagementAccessDenied("Job is not available to this principal.") from None
+
+    def list_jobs(self, principal: AuthenticatedPrincipal, engagement_id: str, *, limit: int = 100):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        try:
+            self._store.membership(engagement_id, principal.subject)
+            return self._jobs.list_jobs_for_engagement(engagement_id, limit=limit)
+        except (KeyError, ValueError):
+            raise EngagementAccessDenied("Engagement is not available to this principal.") from None
+
+    def cancel_job(self, principal: AuthenticatedPrincipal, job_id: str):
+        if not self._trusted_principal(principal):
+            raise EngagementAccessDenied("A verified authenticated principal is required.")
+        try:
+            job = self._jobs.get_job(job_id)
+            membership = self._store.membership(job.engagement_id, principal.subject)
+            if membership.role not in {"owner", "admin", "operator"}:
+                raise EngagementAccessDenied("Engagement role cannot cancel jobs.")
+            return self._jobs.cancel(job_id, actor=principal.subject)
+        except KeyError:
+            raise EngagementAccessDenied("Job is not available to this principal.") from None

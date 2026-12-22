@@ -76,6 +76,11 @@ class WorkerDispatcher:
         self._host_limits = host_resource_ceiling
         self._actor = actor
 
+    @property
+    def actor(self) -> str:
+        """Configured runtime service identity used for lifecycle audit events."""
+        return self._actor
+
     def dispatch(self, spec: WorkerLaunchSpec) -> DispatchOutcome:
         """Validate, attest, start, wait, validate and finalize one job.
 

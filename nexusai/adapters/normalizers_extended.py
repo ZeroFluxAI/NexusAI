@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET
 from typing import Any
-from nexusai.adapters.normalizers import OutputParseError, ToolObservation, _make, parse_jsonl
+from nexusai.adapters.normalizers import OutputParseError, ToolObservation, _make, _strict_json_loads, parse_jsonl
 
 def normalize_bandit_json(content: str, *, max_bytes: int=10*1024*1024) -> tuple[ToolObservation,...]:
     doc=_json_document(content,max_bytes,"Bandit")
@@ -135,5 +135,5 @@ def normalize_nmap_xml(content: str, *, max_bytes: int=10*1024*1024, max_ports: 
 def _json_document(content: str, max_bytes: int, tool: str) -> Any:
     if not isinstance(content,str): raise TypeError("content must be text.")
     if len(content.encode("utf-8"))>max_bytes: raise OutputParseError(f"{tool} output exceeds the byte limit.")
-    try: return json.loads(content)
-    except json.JSONDecodeError as exc: raise OutputParseError(f"{tool} output is malformed JSON.") from exc
+    try: return _strict_json_loads(content)
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc: raise OutputParseError(f"{tool} output is malformed JSON.") from exc

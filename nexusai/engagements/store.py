@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
 
-from nexusai.core.digests import sha256_digest
+from nexusai.core.digests import canonical_json_bytes, sha256_digest
 from nexusai.core.encrypted_sqlite import backup_encrypted_database, connect_database
 from nexusai.core.sqlite_security import backup_sqlite_connection, prepare_private_sqlite_path
 from nexusai.core.models import ScopeRule
@@ -73,6 +74,7 @@ class ApprovalRequest:
     expires_at: str
     decided_at: str | None
     decision_reason_digest: str
+    request_summary: dict[str, object] = field(default_factory=dict, repr=False)
 
 
 class EngagementStore:
@@ -91,6 +93,9 @@ class EngagementStore:
         self._encryption_key = encryption_key
         self._db = connect_database(path, timeout=5, encryption_key=encryption_key, check_same_thread=False)
         self._lock = RLock()
+        self._audit_cache_sequence = -1
+        self._audit_cache_digest = None
+        self._audit_cache_data_version = None
         with self._lock:
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.execute("PRAGMA trusted_schema=OFF")
@@ -139,6 +144,8 @@ class EngagementStore:
                     expires_at TEXT NOT NULL,
                     decided_at TEXT,
                     decision_reason_digest TEXT NOT NULL DEFAULT '',
+                    request_summary_json TEXT NOT NULL DEFAULT '{}',
+                    request_summary_digest TEXT NOT NULL DEFAULT '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a',
                     FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
                 );
                 CREATE TABLE IF NOT EXISTS engagement_events (
@@ -153,8 +160,20 @@ class EngagementStore:
                     event_digest TEXT NOT NULL CHECK(length(event_digest)=64),
                     FOREIGN KEY(engagement_id) REFERENCES engagements(engagement_id)
                 );
-                PRAGMA user_version=1;
+                PRAGMA user_version=2;
             """)
+            approval_columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(approvals)")
+            }
+            if "request_summary_json" not in approval_columns:
+                self._db.execute(
+                    "ALTER TABLE approvals ADD COLUMN request_summary_json TEXT NOT NULL DEFAULT '{}'"
+                )
+            if "request_summary_digest" not in approval_columns:
+                self._db.execute(
+                    "ALTER TABLE approvals ADD COLUMN request_summary_digest TEXT NOT NULL DEFAULT '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'"
+                )
+            self._db.execute("PRAGMA user_version=2")
 
     @staticmethod
     def _uuid(value: str, field: str) -> str:
@@ -183,7 +202,7 @@ class EngagementStore:
         return value
 
     def _event(self, engagement_id: str, actor: str, event_type: str, payload: object) -> None:
-        if not self.verify_audit_chain():
+        if not self._audit_chain_valid_for_write():
             raise EngagementConflict("Engagement audit chain is invalid; refusing writes.")
         now = datetime.now(timezone.utc).isoformat()
         digest = sha256_digest(payload)
@@ -205,9 +224,40 @@ class EngagementStore:
             (fields["event_id"], engagement_id, actor, event_type, digest, now, previous, event_digest),
         )
 
+    def _audit_chain_valid_for_write(self) -> bool:
+        with self._lock:
+            data_version = self._db.execute("PRAGMA data_version").fetchone()[0]
+            latest = self._db.execute(
+                "SELECT sequence,event_digest FROM engagement_events ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+            sequence = int(latest["sequence"]) if latest else 0
+            digest = latest["event_digest"] if latest else None
+            if data_version == self._audit_cache_data_version:
+                if sequence == self._audit_cache_sequence and digest == self._audit_cache_digest:
+                    return True
+                if sequence == self._audit_cache_sequence + 1:
+                    row = self._db.execute(
+                        "SELECT * FROM engagement_events WHERE sequence=?", (sequence,)
+                    ).fetchone()
+                    fields = {
+                        "event_id": row["event_id"], "engagement_id": row["engagement_id"],
+                        "actor": row["actor"], "event_type": row["event_type"],
+                        "payload_digest": row["payload_digest"], "occurred_at": row["occurred_at"],
+                        "previous_digest": self._audit_cache_digest,
+                    }
+                    if (
+                        row["previous_digest"] == self._audit_cache_digest
+                        and sha256_digest(fields) == row["event_digest"]
+                    ):
+                        self._audit_cache_sequence = sequence
+                        self._audit_cache_digest = row["event_digest"]
+                        return True
+            return self.verify_audit_chain()
+
     def verify_audit_chain(self) -> bool:
         with self._lock:
             previous = None
+            sequence = 0
             for row in self._db.execute("SELECT * FROM engagement_events ORDER BY sequence"):
                 fields = {
                     "event_id": row["event_id"], "engagement_id": row["engagement_id"],
@@ -216,8 +266,15 @@ class EngagementStore:
                     "previous_digest": previous,
                 }
                 if row["previous_digest"] != previous or sha256_digest(fields) != row["event_digest"]:
+                    self._audit_cache_sequence = -1
+                    self._audit_cache_digest = None
+                    self._audit_cache_data_version = None
                     return False
                 previous = row["event_digest"]
+                sequence = int(row["sequence"])
+            self._audit_cache_sequence = sequence
+            self._audit_cache_digest = previous
+            self._audit_cache_data_version = self._db.execute("PRAGMA data_version").fetchone()[0]
             return True
 
     def _member(self, engagement_id: str, subject: str) -> Membership:
@@ -279,6 +336,23 @@ class EngagementStore:
                 raise
         return self.get(engagement_id)
 
+    def list_for_member(self, subject: str, *, limit: int = 100) -> tuple[EngagementRecord, ...]:
+        subject = self._subject(subject)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT e.* FROM engagements e
+                   JOIN memberships m ON m.engagement_id=e.engagement_id
+                   WHERE m.subject=?
+                   ORDER BY e.updated_at DESC,e.engagement_id DESC LIMIT ?""",
+                (subject, limit),
+            ).fetchall()
+        return tuple(EngagementRecord(*(row[key] for key in (
+            "engagement_id","name","owner","status","policy_profile",
+            "approval_policy","created_at","updated_at",
+        ))) for row in rows)
+
     def get(self, engagement_id: str) -> EngagementRecord:
         self._uuid(engagement_id, "engagement_id")
         row = self._db.execute("SELECT * FROM engagements WHERE engagement_id=?", (engagement_id,)).fetchone()
@@ -288,6 +362,23 @@ class EngagementStore:
             "engagement_id","name","owner","status","policy_profile","approval_policy","created_at","updated_at"
         )))
 
+    def active_membership_matches(
+        self, engagement_id: str, subject: str, expected_role: str,
+    ) -> bool:
+        """One-query execution guard for current engagement state and RBAC role."""
+        self._uuid(engagement_id, "engagement_id")
+        subject = self._subject(subject)
+        if expected_role not in {"owner", "admin", "operator", "reviewer", "viewer"}:
+            return False
+        with self._lock:
+            row = self._db.execute(
+                """SELECT e.status,m.role FROM engagements e
+                   JOIN memberships m ON m.engagement_id=e.engagement_id
+                   WHERE e.engagement_id=? AND m.subject=?""",
+                (engagement_id, subject),
+            ).fetchone()
+        return row is not None and row["status"] == "active" and row["role"] == expected_role
+
     def membership(self, engagement_id: str, subject: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
         return self._member(engagement_id, self._subject(subject))
@@ -295,7 +386,7 @@ class EngagementStore:
     def add_member(self, engagement_id: str, subject: str, role: str, *, actor: str) -> Membership:
         self._uuid(engagement_id, "engagement_id")
         actor, subject = self._subject(actor), self._subject(subject)
-        if role not in ROLES - {"owner"}:
+        if not isinstance(role, str) or role not in ROLES - {"owner"}:
             raise ValueError("Only admin, operator, reviewer or viewer roles may be assigned.")
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
@@ -359,6 +450,37 @@ class EngagementStore:
             operations=tuple(json.loads(row["operations_json"])),
         ) for row in rows)
 
+    def change_member_role(
+        self, engagement_id: str, subject: str, role: str, *, actor: str,
+    ) -> Membership:
+        self._uuid(engagement_id, "engagement_id")
+        actor, subject = self._subject(actor), self._subject(subject)
+        if role not in ROLES - {"owner"}:
+            raise ValueError("Only admin, operator, reviewer or viewer roles may be assigned.")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                actor_role = self._member(engagement_id, actor).role
+                target_role = self._member(engagement_id, subject).role
+                if target_role == "owner":
+                    raise EngagementAccessDenied("The engagement owner role cannot be changed.")
+                if actor_role not in _ADMIN_ROLES or (role == "admin" and actor_role != "owner"):
+                    raise EngagementAccessDenied("Actor cannot assign this engagement role.")
+                self._db.execute(
+                    "UPDATE memberships SET role=? WHERE engagement_id=? AND subject=?",
+                    (role, engagement_id, subject),
+                )
+                if role != target_role:
+                    self._event(engagement_id, actor, "membership.role_changed", {
+                        "subject": subject, "previous_role": target_role, "new_role": role,
+                    })
+                self._db.commit()
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
+        return self.membership(engagement_id, subject)
+
     def remove_member(self, engagement_id: str, subject: str, *, actor: str) -> None:
         self._uuid(engagement_id, "engagement_id")
         subject, actor = self._subject(subject), self._subject(actor)
@@ -416,6 +538,7 @@ class EngagementStore:
         self, engagement_id: str, request_digest: str, *,
         requester: str, designated_approver: str, reason: str,
         ttl_seconds: int = 900,
+        request_summary: Mapping[str, object] | None = None,
     ) -> ApprovalRequest:
         self._uuid(engagement_id, "engagement_id")
         request_digest = self._digest(request_digest)
@@ -427,6 +550,50 @@ class EngagementStore:
             raise ValueError("Approval reason must be 1..1000 characters.")
         if type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 86_400:
             raise ValueError("Approval TTL must be between 60 and 86400 seconds.")
+        if request_summary is not None and not isinstance(request_summary, Mapping):
+            raise ValueError("Approval request summary must be a mapping.")
+        summary = dict(request_summary or {})
+        allowed_summary_fields = {
+            "capability_id", "adapter_id", "adapter_version", "risk_level",
+            "targets", "operations", "side_effects", "budget", "parameters",
+        }
+        if set(summary) - allowed_summary_fields:
+            raise ValueError("Approval request summary contains unsupported fields.")
+        if (
+            not isinstance(summary.get("capability_id", ""), str)
+            or not 1 <= len(summary.get("capability_id", "")) <= 128
+            or not isinstance(summary.get("adapter_id", ""), str)
+            or not 1 <= len(summary.get("adapter_id", "")) <= 128
+            or not isinstance(summary.get("adapter_version", ""), str)
+            or not 1 <= len(summary.get("adapter_version", "")) <= 128
+            or not isinstance(summary.get("risk_level", ""), str)
+            or not 1 <= len(summary.get("risk_level", "")) <= 32
+            or not isinstance(summary.get("targets", []), list)
+            or len(summary.get("targets", [])) > 256
+            or not isinstance(summary.get("operations", []), list)
+            or len(summary.get("operations", [])) > 64
+            or not isinstance(summary.get("side_effects", []), list)
+            or len(summary.get("side_effects", [])) > 64
+            or not isinstance(summary.get("budget", {}), dict)
+            or not isinstance(summary.get("parameters", {}), dict)
+            or len(summary.get("parameters", {})) > 32
+            or any(
+                not isinstance(key, str) or not 1 <= len(key) <= 128
+                or not isinstance(value, (str, int, float, bool, list, tuple))
+                for key, value in summary.get("parameters", {}).items()
+            )
+            or any(
+                not isinstance(value, str) or not value or len(value) > 256
+                or any(ord(char) < 32 or ord(char) == 127 for char in value)
+                for field_name in ("targets", "operations", "side_effects")
+                for value in summary.get(field_name, [])
+            )
+        ):
+            raise ValueError("Approval request summary is malformed or oversized.")
+        summary_json = canonical_json_bytes(summary)
+        if len(summary_json) > 32_768:
+            raise ValueError("Approval request summary exceeds 32 KiB.")
+        summary_digest = sha256_digest(summary)
         now = datetime.now(timezone.utc)
         expires = now + timedelta(seconds=ttl_seconds)
         approval_id = str(uuid.uuid4())
@@ -438,12 +605,18 @@ class EngagementStore:
                 if self._member(engagement_id, designated_approver).role not in _REVIEW_ROLES:
                     raise EngagementAccessDenied("Designated approver must be a reviewer or administrator.")
                 self._db.execute(
-                    "INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    """INSERT INTO approvals(
+                        approval_id,engagement_id,request_digest,requester,designated_approver,
+                        status,reason_digest,created_at,expires_at,decided_at,
+                        decision_reason_digest,request_summary_json,request_summary_digest
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (approval_id, engagement_id, request_digest, requester, designated_approver,
-                     "pending", sha256_digest(reason.strip()), now.isoformat(), expires.isoformat(), None, ""),
+                     "pending", sha256_digest(reason.strip()), now.isoformat(), expires.isoformat(),
+                     None, "", summary_json.decode("utf-8"), summary_digest),
                 )
                 self._event(engagement_id, requester, "approval.requested", {
                     "approval_id": approval_id, "request_digest": request_digest,
+                    "request_summary_digest": summary_digest,
                     "designated_approver": designated_approver,
                 })
                 self._db.commit()
@@ -539,15 +712,71 @@ class EngagementStore:
                 raise
         return self.get_approval(approval_id)
 
+    @staticmethod
+    def _approval_from_row(row) -> ApprovalRequest:
+        try:
+            summary = json.loads(
+                row["request_summary_json"],
+                object_pairs_hook=EngagementStore._strict_object,
+                parse_constant=EngagementStore._reject_json_constant,
+            )
+        except (TypeError, ValueError):
+            raise EngagementConflict("Approval request summary is malformed.") from None
+        if not isinstance(summary, dict) or sha256_digest(summary) != row["request_summary_digest"]:
+            raise EngagementConflict("Approval request summary integrity check failed.")
+        return ApprovalRequest(
+            approval_id=row["approval_id"],
+            engagement_id=row["engagement_id"],
+            request_digest=row["request_digest"],
+            requester=row["requester"],
+            designated_approver=row["designated_approver"],
+            status=row["status"],
+            reason_digest=row["reason_digest"],
+            created_at=row["created_at"],
+            expires_at=row["expires_at"],
+            decided_at=row["decided_at"],
+            decision_reason_digest=row["decision_reason_digest"],
+            request_summary=summary,
+        )
+
+    @staticmethod
+    def _strict_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate approval summary key.")
+            result[key] = value
+        return result
+
+    @staticmethod
+    def _reject_json_constant(_value):
+        raise ValueError("Non-standard approval summary JSON constant.")
+
+    def list_pending_approvals(
+        self, approver: str, *, limit: int = 100,
+    ) -> tuple[ApprovalRequest, ...]:
+        approver = self._subject(approver)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Approval list limit must be between 1 and 100.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT a.* FROM approvals a
+                   JOIN memberships m ON m.engagement_id=a.engagement_id
+                   WHERE a.designated_approver=? AND a.status='pending'
+                     AND a.expires_at>? AND m.subject=?
+                     AND m.role IN ('reviewer','admin')
+                   ORDER BY a.created_at,a.approval_id LIMIT ?""",
+                (approver, now, approver, limit),
+            ).fetchall()
+        return tuple(self._approval_from_row(row) for row in rows)
+
     def get_approval(self, approval_id: str) -> ApprovalRequest:
         self._uuid(approval_id, "approval_id")
         row = self._db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
         if row is None:
             raise EngagementNotFound(approval_id)
-        return ApprovalRequest(*(row[key] for key in (
-            "approval_id","engagement_id","request_digest","requester","designated_approver",
-            "status","reason_digest","created_at","expires_at","decided_at","decision_reason_digest"
-        )))
+        return self._approval_from_row(row)
 
     def record_policy_event(self, engagement_id: str, actor: str, event_type: str, payload_digest: str) -> None:
         self._uuid(engagement_id, "engagement_id")

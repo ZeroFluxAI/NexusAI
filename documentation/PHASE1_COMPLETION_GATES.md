@@ -28,12 +28,16 @@ authorized lab validation.
 - [ ] Pin and verify reviewed upstream versions and immutable image digests.
 
 The CSV records root license observations only. It is not legal advice or a
-complete SBOM or license-compliance conclusion.
+complete SBOM or license-compliance conclusion. The new profile registry does
+not enable any scanner by default; each profile still requires a matching
+manifest, pinned image and reviewed upstream tool version.
 
 ### 2. Executable adapters
 - [x] Dedicated shell-free argv builder for each of the 27 catalog tools.
 - [x] Strict required/optional parameter validation and declared output format.
 - [x] Unit tests for command construction, malformed targets, ports and paths.
+- [x] Immutable capability-to-profile registry and WorkerAdapterProfile bridge from durable job authorization to WorkerLaunchSpec.
+- [x] Encrypted immutable request payload storage bound to job digest; adapter target/operation extractors reject argv arguments outside the original policy request.
 - [x] Curated executable path lookup; supervisor refuses mismatched executable.
 - [ ] Verify every command against its exact upstream pinned version and image.
 - [ ] Test real tool output, cancellation, timeout, partial results and failures.
@@ -48,12 +52,18 @@ complete SBOM or license-compliance conclusion.
 - [x] Strict OIDC ID-token verifier with issuer/audience/nonce/signature/time/ACR/AMR checks and deployment-supplied JWKS callback.
 - [x] OIDC authorization-code transaction coordinator with PKCE S256, state/nonce binding, one-time state consumption, TTL, bounded pending transactions and exact HTTPS redirect allowlisting.
 - [x] SQLCipher-only OIDC session metadata store with hashed session/CSRF tokens, expiry, revocation and Secure/HttpOnly/SameSite cookie helpers.
-- [ ] Implement the deployment HTTPS token-exchange callback and shared transaction storage; wire cookie/CSRF helpers into HTTP middleware with Origin checks, logout/revocation routes, authenticated HTTP APIs and provider-failure integration tests.
+- [x] Bounded HTTPS OIDC authorization-code token exchange with redirect refusal, timeout and response-size limits.
+- [x] SQLCipher-backed shared OIDC transaction storage with atomic one-time consumption and browser-binding cookie.
+- [x] SQLCipher-backed browser sessions, hashed tokens, key-provider support, CSRF cookie/header verification, exact Origin/Host checks, logout and revocation.
+- [x] Authenticated TLS HTTP handler for engagement create/list/read, membership/status management, policy-bound job submit/read/list/events and role-checked cancellation.
+- [x] Encrypted request blob references are retained only in durable metadata and redacted from all HTTP job responses.
+- [x] Execution-time membership/role, active-engagement status and canonical scope digest are rechecked before start, dispatch authorization, request decryption and every worker execution poll; scope replacement revokes existing jobs.
+- [ ] Live issuer/JWKS rotation, production reverse-proxy, key-vault ACL and browser-flow integration tests.
 - [ ] SAML support if required by the deployment.
-- [ ] Expose authenticated engagement/job APIs and connect dashboard.
+- [x] Expose authenticated engagement/job HTTP API handler; frontend dashboard integration remains open.
 - [ ] Prove end-to-end idempotency, cancellation, lease expiry and restart recovery.
 
-AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. OIDC ID-token verification and a process-local PKCE/state/nonce transaction coordinator are implemented. The coordinator delegates HTTPS token exchange to deployment code and its pending transaction state is process-local. A SQLCipher-only session store now persists hashed session/CSRF tokens and revocation metadata, but browser cookie parsing, Origin/CSRF enforcement, logout routes, shared transaction storage, JWKS refresh and authenticated HTTP routes remain deployment/API work. The service must not be exposed directly to untrusted clients.
+AuthenticatedPrincipal instances created directly by callers are rejected; only a verifier-issued principal carries the in-process proof accepted by the service. The HTTP integration provides bounded HTTPS token exchange, SQLCipher-backed cross-process OIDC transactions, browser-binding cookie, encrypted sessions, Secure/HttpOnly session cookies, double-submit CSRF, exact Origin/Host checks, logout/revocation and authenticated engagement/job routes. Sensitive job parameters and targets are stored in a separate AES-256-GCM blob store bound to the durable job digest; the job database keeps only an opaque reference, which is never returned by the API. The executable adapter factory retrieves that exact request and checks the tool's target/operation extraction against the authorized request before building argv. A live membership/role guard is polled throughout execution. The handler is a composition factory and must be deployed behind its TLS listener or a correctly configured TLS reverse proxy. Live issuer/JWKS, reverse-proxy and production key-vault verification remain open. The service must not be exposed directly to untrusted clients.
 
 ### 4. Isolation and evidence
 - [x] Concrete rootless Podman supervisor for network-disabled workers.
@@ -68,7 +78,10 @@ AuthenticatedPrincipal instances created directly by callers are rejected; only 
 - [ ] Live Podman host and kernel/cgroup verification.
 - [ ] Host-enforced IP/port egress allowlist, redirect/DNS-rebinding controls.
       Current supervisor denies all network egress.
-- [ ] Deployment key-vault wiring, ACL validation and restore/rotation drills.
+- [x] Deployment key-provider interfaces and vault-backed encrypted backup/restore/offline SQLCipher key-rotation helper.
+- [x] Staged AES-256-GCM blob-store re-encryption preserves opaque references and verifies every destination blob before cutover.
+- [x] Podman supervisor accepts distinct vault-managed signing, output-encryption and SQLCipher metadata keys; production process mode fails closed without encrypted supervisor metadata.
+- [ ] Validate real key-vault ACLs, multi-database recovery and restore/rotation drills in the deployment environment.
 - [ ] Fault-injection tests against real supervisor crashes and orphan workers.
 
 Python protocols and mocked runtime tests do not prove live host isolation.
@@ -76,21 +89,25 @@ Python protocols and mocked runtime tests do not prove live host isolation.
 ### 5. Interface and reporting
 - [x] Offline JSON and standalone HTML report export.
 - [x] Loopback-only catalogue and offline report-import dashboard with token gate.
-- [ ] Authenticated engagement API and dashboard for roles, scope, approvals,
-      job controls, progress and bounded logs.
+- [x] Authenticated engagement/job API for membership, scope creation, status, job submission/read/cancel and bounded audit events.
+- [ ] Complete browser dashboard integration for role/scope administration, live progress refresh and bounded worker logs.
+- [x] Same-origin authenticated browser console for OIDC sign-in, session status/logout, engagement listing, approval inbox/detail, and engagement job listing/detail; static assets are packaged and served with a restrictive same-origin CSP.
 - [ ] Asset, finding, evidence and scan-history views.
 - [ ] Report export and access-control validation.
 
 ### 6. Validation and release
 - [x] CI runs Python 3.11/3.12/3.13, Ruff, Bandit, pip-audit and Gitleaks.
 - [x] Automated tests cover synthetic imports, mocked APIs, offline pipeline,
-      SQLCipher, encrypted evidence, engagement approvals and mocked Podman.
-- [x] Latest branch-head CI passed on commit `4a07a1875a48f7b118ae701c55130b1ae54b4219`: 376 tests passed on Python 3.11, 3.12 and 3.13; Ruff, Bandit/security-static, dependency audit, secret scan and CodeQL passed.
+      SQLCipher, encrypted evidence, encrypted job requests, engagement approvals,
+      browser CSRF/session flows, incremental audit integrity and mocked Podman.
+- [x] Incremental engagement/job audit-chain verification avoids a full history scan on every append while forcing a full recheck after external database changes.
+- [x] Latest verified code CI passed on commit `6f0638dcf95e77122de075e455ea2c2fee7cd804`: 462 tests passed on Python 3.11, 3.12 and 3.13; Ruff, Bandit/security-static, pip-audit and Gitleaks passed (GitHub Actions run 50967998229).
 - [ ] Adapter contract/integration tests against pinned disposable tools.
 - [ ] Security tests for scope bypass, redirects, DNS rebinding, metadata access,
       argv injection, secret leakage, mount escape, output overflow, orphan
       processes and audit failure.
 - [ ] Complete dependency, SBOM, secret and license compliance review.
+- [ ] Review newly added HTTP integration with independent security review and production configuration tests.
 - [ ] Authorized lab validation and performance profiling.
 - [ ] Installation, operations, backup, recovery and troubleshooting guides.
 - [ ] Reproducible release build and independent release-readiness review.

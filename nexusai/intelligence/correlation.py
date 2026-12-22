@@ -34,6 +34,10 @@ _SEVERITY_POINTS = {
     SignalSeverity.HIGH: 40,
     SignalSeverity.CRITICAL: 50,
 }
+MAX_CORRELATION_OBSERVATIONS = 100_000
+MAX_OBSERVATIONS_PER_GROUP = 10_000
+MAX_EVIDENCE_PER_GROUP = 10_000
+
 _CONFIDENCE_MULTIPLIER = {
     SignalConfidence.UNKNOWN: 0.50,
     SignalConfidence.LOW: 0.60,
@@ -69,10 +73,18 @@ class SecurityObservation:
             raise ValueError("Observation identity or title exceeds its size limit.")
         if not isinstance(self.confidence, SignalConfidence):
             raise TypeError("confidence must be a SignalConfidence.")
+        if any(ord(char) < 32 for field in (
+            "observation_id", "source", "domain", "asset_key", "weakness_key", "title",
+        ) for char in getattr(self, field)):
+            raise ValueError("Observation text must not contain control characters.")
         if not isinstance(self.evidence_ids, tuple):
             raise TypeError("evidence_ids must be an immutable tuple.")
-        if any(not isinstance(item, str) or not item.strip() or len(item) > 128 for item in self.evidence_ids):
-            raise ValueError("Evidence IDs must be non-empty strings up to 128 characters.")
+        if len(self.evidence_ids) > 64 or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 128
+            or any(ord(char) < 32 for char in item)
+            for item in self.evidence_ids
+        ):
+            raise ValueError("Evidence IDs must be at most 64 non-empty strings up to 128 characters without controls.")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("evidence_ids must be unique.")
 
@@ -94,25 +106,33 @@ def correlate_observations(
     """Group exact asset/weakness matches without upgrading their trust state."""
     groups: dict[tuple[str, str], list[SecurityObservation]] = {}
     seen_ids: set[str] = set()
-    for item in observations:
+    for count, item in enumerate(observations, start=1):
+        if count > MAX_CORRELATION_OBSERVATIONS:
+            raise ValueError(f"Correlation input exceeds {MAX_CORRELATION_OBSERVATIONS} observations.")
         if not isinstance(item, SecurityObservation):
             raise TypeError("All inputs must be SecurityObservation instances.")
         if item.observation_id in seen_ids:
             raise ValueError("Duplicate observation_id in correlation input.")
         seen_ids.add(item.observation_id)
         key = (item.asset_key.strip().casefold(), item.weakness_key.strip().casefold())
-        groups.setdefault(key, []).append(item)
+        bucket = groups.setdefault(key, [])
+        if len(bucket) >= MAX_OBSERVATIONS_PER_GROUP:
+            raise ValueError("Correlation group exceeds 10000 observations.")
+        bucket.append(item)
 
     result = []
     for (asset_key, weakness_key), items in sorted(groups.items()):
         sources = tuple(sorted({item.source for item in items}))
+        evidence_ids = tuple(sorted({e for item in items for e in item.evidence_ids}))
+        if len(sources) > 256 or len(evidence_ids) > MAX_EVIDENCE_PER_GROUP:
+            raise ValueError("Correlation group exceeds its source/evidence metadata limit.")
         result.append(CorrelationGroup(
             asset_key=asset_key,
             weakness_key=weakness_key,
             observation_ids=tuple(sorted(item.observation_id for item in items)),
             sources=sources,
             domains=tuple(sorted({item.domain for item in items})),
-            evidence_ids=tuple(sorted({e for item in items for e in item.evidence_ids})),
+            evidence_ids=evidence_ids,
             independently_sourced=len(sources) > 1,
         ))
     return tuple(result)

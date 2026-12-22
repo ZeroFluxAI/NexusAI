@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from nexusai.intelligence.relationships import (
     AssetRelationship, RelationshipPath, enumerate_explicit_paths,
+    MAX_RELATIONSHIPS, MAX_START_TARGETS,
 )
 
 
@@ -49,7 +50,24 @@ def analyze_evidence_backed_attack_paths(
         raise TypeError("relationships must be a sequence of AssetRelationship objects.")
     if not isinstance(source_by_observation_id, Mapping):
         raise TypeError("source_by_observation_id must be a mapping.")
-    edges = tuple(relationships)
+    if len(relationships) > MAX_RELATIONSHIPS:
+        raise ValueError(f"Attack-path input exceeds {MAX_RELATIONSHIPS} relationships.")
+    if not isinstance(start_assets, Sequence) or isinstance(start_assets, (str, bytes)):
+        raise TypeError("start_assets must be a sequence, not a string.")
+    if len(start_assets) > MAX_START_TARGETS:
+        raise ValueError(f"start_assets exceeds {MAX_START_TARGETS} identifiers.")
+    if not isinstance(target_assets, Sequence) or isinstance(target_assets, (str, bytes)):
+        raise TypeError("target_assets must be a sequence, not a string.")
+    if len(target_assets) > MAX_START_TARGETS:
+        raise ValueError(f"target_assets exceeds {MAX_START_TARGETS} identifiers.")
+    if len(source_by_observation_id) > MAX_RELATIONSHIPS:
+        raise ValueError(f"Source mapping exceeds {MAX_RELATIONSHIPS} entries.")
+    edges_list = []
+    for edge in relationships:
+        if len(edges_list) >= MAX_RELATIONSHIPS:
+            raise ValueError(f"Attack-path input exceeds {MAX_RELATIONSHIPS} relationships.")
+        edges_list.append(edge)
+    edges = tuple(edges_list)
     observation_ids = [edge.observation_id for edge in edges if isinstance(edge, AssetRelationship)]
     if len(observation_ids) != len(edges):
         raise TypeError("All relationships must be AssetRelationship instances.")
@@ -58,8 +76,11 @@ def analyze_evidence_backed_attack_paths(
     if set(source_by_observation_id) != set(observation_ids):
         raise ValueError("Source mapping must contain exactly one entry for every relationship observation ID.")
     for observation_id, source in source_by_observation_id.items():
-        if not isinstance(source, str) or not source.strip() or len(source) > 128:
-            raise ValueError(f"Source for {observation_id!r} must be a non-empty string up to 128 characters.")
+        if (
+            not isinstance(source, str) or not source.strip() or len(source) > 128
+            or any(ord(char) < 32 for char in source)
+        ):
+            raise ValueError("Relationship sources must be non-empty strings up to 128 characters without controls.")
 
     paths: tuple[RelationshipPath, ...] = enumerate_explicit_paths(
         edges, start_assets=start_assets, target_assets=target_assets,

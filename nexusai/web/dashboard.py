@@ -26,6 +26,19 @@ from nexusai.adapters.normalizers_additional import (
 from nexusai.reporting import render_json_report
 
 MAX_REQUEST_BYTES = 10 * 1024 * 1024
+
+
+def _strict_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object key.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value):
+    raise ValueError("Non-standard JSON constants are not accepted.")
 PARSERS = {
     "nuclei-jsonl": normalize_nuclei_jsonl,
     "httpx-jsonl": normalize_httpx_jsonl,
@@ -232,7 +245,7 @@ def _handler(token: str | None):
                 if len(raw_body) != length:
                     self._json(400, {"error": "incomplete_request_body"})
                     return
-                payload = json.loads(raw_body)
+                payload = json.loads(raw_body.decode("utf-8"), object_pairs_hook=_strict_object, parse_constant=_reject_json_constant)
                 if not isinstance(payload, dict):
                     raise ValueError("request body must be an object")
                 tool_id, output_format, content = payload.get("tool_id"), payload.get("format"), payload.get("content")
@@ -240,8 +253,10 @@ def _handler(token: str | None):
                     raise ValueError("tool_id, format and content must be strings")
                 report = import_report(tool_id, output_format, content)
                 self._send(200, report.encode("utf-8"), "application/json; charset=utf-8")
-            except (UnicodeError, json.JSONDecodeError, ValueError, KeyError) as exc:
-                self._json(400, {"error": str(exc)[:500]})
+            except (UnicodeError, json.JSONDecodeError, ValueError, KeyError):
+                # Parser exceptions may contain attacker-controlled report
+                # fragments. Return a stable code instead of reflecting input.
+                self._json(400, {"error": "invalid_report_request"})
 
         def log_message(self, format: str, *args: object) -> None:
             # Do not log request headers or report content.

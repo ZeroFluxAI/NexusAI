@@ -12,6 +12,7 @@ from nexusai.adapters.normalizers import (
     OutputParseError,
     ToolObservation,
     _make,
+    _strict_json_loads,
     parse_jsonl,
 )
 
@@ -31,8 +32,8 @@ def _bounded_json(content: str, *, max_bytes: int, tool_id: str) -> Any:
     if len(content.encode("utf-8")) > max_bytes:
         raise OutputParseError(f"{tool_id} output exceeds the byte limit.")
     try:
-        return json.loads(content)
-    except json.JSONDecodeError as exc:
+        return _strict_json_loads(content)
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise OutputParseError(f"{tool_id} output is malformed JSON.") from exc
 
 
