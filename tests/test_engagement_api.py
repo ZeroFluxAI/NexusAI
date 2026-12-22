@@ -109,6 +109,27 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
     thread.start()
     connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
     try:
+        connection.request("GET", "/", headers={"Host": "nexus.example"})
+        response = connection.getresponse()
+        html = response.read().decode("utf-8")
+        assert response.status == 200
+        assert "Authenticated engagement console" in html
+        assert "/assets/dashboard.js" in html
+        assert "script-src 'self'" in response.getheader("Content-Security-Policy")
+
+        connection.request("GET", "/assets/dashboard.js", headers={"Host": "nexus.example"})
+        response = connection.getresponse()
+        script = response.read().decode("utf-8")
+        assert response.status == 200
+        assert "credentials: \"same-origin\"" in script
+        assert "innerHTML" not in script
+
+        connection.request("GET", "/assets/dashboard.css", headers={"Host": "nexus.example"})
+        response = connection.getresponse()
+        assert response.status == 200
+        assert "text/css" in response.getheader("Content-Type")
+        response.read()
+
         connection.request("GET", "/api/me", headers={"Cookie": cookie, "Host": "nexus.example"})
         response = connection.getresponse()
         assert response.status == 200
