@@ -38,9 +38,10 @@ control has been installed or verified.
 - [x] Implement a concrete rootless Podman supervisor for offline-only workers; deployment-host verification remains open.
 - [x] Enforce filesystem, privilege, CPU, memory, process, file-size, time, output and per-supervisor concurrency limits in the rootless Podman backend.\n- [ ] Implement host-enforced IP/port egress allowlisting; the current supervisor intentionally denies all network access.
 - [x] Implement signed worker attestation, cancellation, orphan cleanup and conservative restart-recovery contracts with mocked supervisor tests.\n- [ ] Complete live Podman crash/restart and host-level isolation tests.
-- [x] Implement persistent engagement membership/RBAC, scope rules, independent approvals, request binding, OIDC ID-token verification and durable job orchestration services.\n- [ ] Implement authenticated HTTP authorization-code/session middleware, engagement CRUD and job-control API.
-- [ ] Implement the full engagement dashboard, scan orchestration, progress,
-      cancellation, evidence, finding, and history views.
+- [x] Implement persistent engagement membership/RBAC, scope rules, independent approvals, request binding, OIDC ID-token verification and durable job orchestration services.\n- [x] Implement authenticated OIDC authorization-code/session middleware, engagement membership/scope/status APIs, policy-bound job submission/read/cancel, approvals, and bounded audit-event views.
+- [x] Implement the authenticated engagement console for sign-in, membership/role administration, scope/status management, approval inbox, job progress refresh, and bounded job event inspection.
+- [x] Integrate an optional role-gated, redacted, size-bounded worker-output API and dashboard viewer; production encrypted-store/redactor wiring remains deployment-specific.
+- [ ] Complete scan orchestration UI, evidence/finding/history views, and production output-store/redactor configuration.
 - [ ] Complete adapter contract, integration, security, migration, and
       end-to-end tests.
 - [ ] Complete explicitly authorized lab validation and performance profiling.
@@ -113,7 +114,8 @@ control has been installed or verified.
 - [ ] Wire deployment-owned key vaults, test recovery/rotation drills, enforce production environment settings, and independently verify OS ACLs.
 - [x] Auditable four-eyes approval requests, decisions, cancellations, and schema-v1-to-v2 migration.
 - [x] Persistent engagement RBAC, scope updates, two-person approvals, verifier-issued principal proof and service-layer request binding.
-- [ ] Authenticated HTTP/OIDC/SAML APIs, dashboard integration, remediation previews and deployment-grade operations.
+- [x] Authenticated HTTP/OIDC APIs and dashboard integration for engagement, approval, membership, scope, job, and audit-event workflows.
+- [ ] SAML support if required, remediation preview workflow integration, and deployment-grade operations.
 - [x] Offline Wireshark/TShark packet field-export ingestion (bounded TSV, IPv4/IPv6, explicit packet edges).
 - [x] Native Okta System Log JSONL, Microsoft Entra sign-in CSV and directory-audit JSON, Windows Security-Auditing XML and AWS CloudTrail IAM/STS JSON importers with PII minimization.
 - [ ] Add further provider formats, broader upstream compatibility fixtures, and authorized lab validation.
