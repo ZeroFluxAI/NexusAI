@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from threading import RLock
