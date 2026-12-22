@@ -421,16 +421,22 @@ The finding and evidence metadata SQLite catalogs are not encrypted by this appl
 - Human or independent-tool validation requirements in the finding lifecycle
   remain unchanged.
 
-## Planned Phase 2 increments
-1. Domain-specific ingestion contracts for network telemetry, cloud posture,
-   Kubernetes/runtime, and identity relationship data.
-2. Asset identity resolution with explicit confidence and collision handling.
-3. Evidence-backed relationship graph and attack-path candidates with
-   provenance and uncertainty.
-4. Risk model calibration, explainable remediation prioritization, and
-   lifecycle integration.
-5. Cross-domain fixtures, migration/security tests, and authorized lab
-   validation once an isolated execution environment is available.
+## Phase 2 implementation status
+
+The code-side Phase 2 foundation is implemented across the sections above:
+domain ingestion and offline provider importers; explicit asset identity
+resolution; provenance-preserving relationship graphs and attack-path
+candidates; explainable risk/evidence scoring and offline calibration;
+persistent finding lifecycle and four-eyes approval primitives; and bounded
+cross-domain integration tests.
+
+This is not a claim of live product integration or production readiness.
+Outstanding verification includes current upstream schema/version conformance,
+representative cross-domain fixtures from real deployments, performance
+profiling at documented upper bounds, independent security review, and
+authorized lab validation. Live cloud, Kubernetes, identity-provider and
+scanner collection remains opt-in and is not performed by the offline
+importers. No automatic remediation is enabled.
 
 
 ## Additional Phase 1/2 implementation
