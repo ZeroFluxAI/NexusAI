@@ -46,7 +46,7 @@ GitHub Actions runs the Python 3.11/3.12/3.13 test matrix, Ruff intelligence lin
 - The 27 command builders are not proof of compatibility with exact upstream versions. Each tool still needs pinned image/version conformance, source/dependency/license review, and real output/cancellation/timeout tests.
 - Real Podman host/kernel/cgroup/seccomp/AppArmor/SELinux enforcement and orphan-worker recovery have not been proven on a deployment host.
 - Production reverse-proxy behavior, issuer/JWKS rotation, vault ACLs, multi-store recovery, encrypted backup restore and key-rotation drills require deployment tests.
-- The authenticated API has a server handler and documented endpoints; browser UI integration and complete asset/finding/evidence/history views remain release work.
+- The authenticated browser console now supports engagement/member/status/scope administration, periodic job-list refresh and bounded job audit-event inspection. Raw worker logs remain intentionally unavailable until a separately authorized, redacted and size-bounded API can read the encrypted output store; asset/finding/evidence/history views and report export remain release work.
 - Offline intelligence importers do not prove live connector compatibility. Representative current exports, upstream schema drift and high-volume performance need validation.
 - SAML is not implemented. Automatic remediation is intentionally not enabled.
 - Authorized lab testing, independent penetration testing and external security review remain outstanding.
