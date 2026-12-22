@@ -10,6 +10,7 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
+from threading import RLock
 
 
 MAX_FINDINGS = 100_000
@@ -155,7 +156,7 @@ class SQLiteRepositorySnapshotStore:
         if not callable(getattr(connection, "execute", None)):
             raise TypeError("connection must be a SQLite-compatible connection.")
         self._connection = connection
-        self._lock = __import__("threading").RLock()
+        self._lock = RLock()
         self._connection.execute("""
             CREATE TABLE IF NOT EXISTS nexus_repository_snapshots (
                 snapshot_digest TEXT PRIMARY KEY,
