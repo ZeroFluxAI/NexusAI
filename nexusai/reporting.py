@@ -131,7 +131,7 @@ def build_report(observations: Iterable[ToolObservation]) -> dict[str, object]:
 def render_json_report(observations: Iterable[ToolObservation]) -> str:
     return json.dumps(
         build_report(observations), indent=2, ensure_ascii=False, sort_keys=True
-    ) + "\\n"
+    ) + "\n"
 
 
 def render_html_report(observations: Iterable[ToolObservation]) -> str:
@@ -144,10 +144,10 @@ def render_html_report(observations: Iterable[ToolObservation]) -> str:
                 for key in ("severity", "title", "tool_id", "target", "confidence", "trust")
             ) + "</tr>"
         )
-    body = "\\n".join(rows) or '<tr><td colspan="6">No observations imported.</td></tr>'
+    body = "\n".join(rows) or '<tr><td colspan="6">No observations imported.</td></tr>'
     summary = report["executive_summary"]
     return (
-        "<!doctype html>\\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         "<title>NexusAI Security Report</title><style>"
         ":root{color-scheme:dark}body{font:15px system-ui,sans-serif;background:#101820;"
@@ -164,5 +164,5 @@ def render_html_report(observations: Iterable[ToolObservation]) -> str:
         f"<div class=\"notice\">{html.escape(str(report['assurance']['note']))}</div>"
         "<table><thead><tr><th>Severity</th><th>Title</th><th>Tool</th><th>Target</th>"
         "<th>Confidence</th><th>Trust</th></tr></thead><tbody>"
-        + body + "</tbody></table></main></body></html>\\n"
+        + body + "</tbody></table></main></body></html>\n"
     )
