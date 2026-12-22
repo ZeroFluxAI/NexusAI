@@ -34,6 +34,23 @@ def make_service(*, role="operator", raw=b"token=secret\nclean", redactor=None, 
     )
 
 
+
+def test_loader_receives_limit_for_bounded_storage_read():
+    observed = {}
+
+    def load(job_id, max_bytes):
+        observed["job_id"] = job_id
+        observed["max_bytes"] = max_bytes
+        return b"safe"
+
+    service = WorkerOutputAccessService(
+        FakeAuthorization(SimpleNamespace(job_id="job-1", engagement_id="eng-1")),
+        FakeEngagements(), output_loader=load, redactor=lambda value: value,
+        max_bytes=16,
+    )
+    assert service.read(SimpleNamespace(subject="alice"), "job-1") == b"safe"
+    assert observed == {"job_id": "job-1", "max_bytes": 16}
+
 def test_output_is_redacted():
     service = make_service()
     assert service.read(SimpleNamespace(subject="alice"), "job-1") == b"token=[REDACTED]\nclean"
