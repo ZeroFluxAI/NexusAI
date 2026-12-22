@@ -150,6 +150,24 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert response.status == 200
         scope_rules = json.loads(response.read())
         assert any(rule["rule_id"] == "allow-test" for rule in scope_rules)
+        scope_body = json.dumps({"rules": [{
+            "rule_id": "allow-test", "effect": "allow",
+            "target_pattern": "8.8.8.8", "operations": ["inventory", "scan"],
+        }]})
+        connection.request(
+            "POST", f"/api/engagements/{engagement_id}/scope",
+            body=scope_body,
+            headers={
+                "Cookie": cookie, "Host": "nexus.example",
+                "Origin": "https://nexus.example",
+                "X-CSRF-Token": credentials.csrf_token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(scope_body.encode())),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 204
+        response.read()
 
         payload = {
             "engagement_id": engagement_id,
