@@ -142,6 +142,15 @@ def test_authenticated_engagement_and_job_http_routes(tmp_path):
         assert response.status == 200
         assert any(item["engagement_id"] == engagement_id for item in json.loads(response.read()))
 
+        connection.request(
+            "GET", f"/api/engagements/{engagement_id}/scope",
+            headers={"Cookie": cookie, "Host": "nexus.example"},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        scope_rules = json.loads(response.read())
+        assert any(rule["rule_id"] == "allow-test" for rule in scope_rules)
+
         payload = {
             "engagement_id": engagement_id,
             "capability_id": "asset.inventory",
