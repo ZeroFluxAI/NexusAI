@@ -506,9 +506,11 @@ tests against pinned upstream releases.
   database version. This avoids a full history scan on every local append while
   retaining detection of external database modifications.
 
-The latest CI run for the current branch is still required before treating
-these changes as verified. Live IdP, TLS proxy, vault ACL, Podman host/kernel,
-upstream tool and authorized lab tests remain separate gates.
+The latest branch-head CI run (GitHub Actions 50967998229, commit
+`6f0638dcf95e77122de075e455ea2c2fee7cd804`) passed 462 tests on Python 3.11,
+3.12 and 3.13, together with Ruff, Bandit, pip-audit and Gitleaks. Live IdP,
+TLS proxy, vault ACL, Podman host/kernel, upstream tool and authorized lab
+tests remain separate gates.
 
 
 ## Encrypted blob key rotation
