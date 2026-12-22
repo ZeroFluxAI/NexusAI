@@ -47,9 +47,15 @@ See [Phase 1 Integration Matrix](documentation/PHASE1_INTEGRATION_MATRIX.md),
 ## Security boundary
 
 Active testing requires explicit authorized scope, policy approval, resource
-limits, and a trusted isolated worker supervisor. The repository currently
-defines supervisor contracts but does not ship a concrete production
-supervisor. Do not assess systems without explicit authorization.
+limits, and a trusted isolated worker supervisor. The repository includes a
+rootless Podman supervisor implementation for **network-disabled jobs only**;
+its host/kernel/cgroup enforcement still requires live deployment verification.
+The 27 executable command builders are not enabled automatically: each tool
+requires a reviewed adapter profile, manifest, pinned image and upstream
+version conformance before activation. Network-dependent tools remain blocked
+by the fail-closed `--network=none` policy until a separate host-enforced
+egress backend is independently verified. Do not assess systems without
+explicit authorization.
 
 The four source repositories under `integrations/` are pinned references,
 not activated adapters. See their individual integration reviews.
