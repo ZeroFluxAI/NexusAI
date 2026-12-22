@@ -19,8 +19,40 @@
       <article class="panel"><div class="section-head"><h2>Engagements</h2><span id="engagement-count" class="count">—</span></div><div id="engagements" class="items"><p class="muted">Sign in to view engagements.</p></div></article>
       <article class="panel"><div class="section-head"><h2>Approval inbox</h2><span id="approval-count" class="count">—</span></div><div id="approvals" class="items"><p class="muted">Sign in to view approvals.</p></div></article>
     </section>
-    <section class="panel"><div class="section-head"><h2>Selected engagement jobs</h2><span id="job-count" class="count">—</span></div><p id="job-hint" class="muted">Select an engagement to inspect its recent jobs.</p><div id="jobs" class="items"></div></section>
-    <footer>Read-only browser console · Actions remain subject to server-side policy and approval checks.</footer>
+    <section class="panel">
+      <div class="section-head"><h2>Selected engagement jobs</h2><span id="job-count" class="count">—</span></div>
+      <p id="selected-engagement" class="muted">No engagement selected.</p>
+      <p id="job-hint" class="muted">Select an engagement to inspect recent jobs and bounded audit events.</p>
+      <div id="jobs" class="items"></div>
+    </section>
+    <section class="grid">
+      <article class="panel">
+        <h2>Membership administration</h2>
+        <p class="muted">Enter the exact identity-provider subject. Server-side owner/admin checks remain authoritative.</p>
+        <label for="member-subject">Identity subject</label>
+        <input id="member-subject" autocomplete="off" maxlength="128" placeholder="Exact OIDC subject">
+        <label for="member-role">Role</label>
+        <select id="member-role"><option value="viewer">Viewer</option><option value="reviewer">Reviewer</option><option value="operator">Operator</option><option value="admin">Admin (owner only)</option></select>
+        <div class="actions wrap">
+          <button data-member-action="add">Add member</button>
+          <button data-member-action="role">Change role</button>
+          <button data-member-action="remove" class="danger">Remove member</button>
+        </div>
+      </article>
+      <article class="panel">
+        <h2>Engagement status</h2>
+        <p class="muted">Status transitions are validated and audited by the server.</p>
+        <label for="engagement-status">New status</label>
+        <select id="engagement-status"><option value="active">Active</option><option value="paused">Paused</option><option value="closed">Closed</option></select>
+        <button id="set-status">Update status</button>
+      </article>
+    </section>
+    <section class="panel">
+      <div class="section-head"><h2>Scope rules</h2><div class="actions"><button id="load-scope">Load current</button><button id="save-scope" class="primary">Replace scope</button></div></div>
+      <p class="muted">JSON array of rules. Replacement invalidates active job authorizations at the next execution guard. Review carefully before saving.</p>
+      <textarea id="scope-json" rows="12" spellcheck="false" placeholder='[{"rule_id":"rule-1","effect":"allow","target_pattern":"example.org","operations":["http.get"]}]'></textarea>
+    </section>
+    <footer>All mutations require authenticated CSRF-protected requests and server-side authorization. Job events are audit metadata, not raw worker logs.</footer>
   </main>
 </body>
 </html>
