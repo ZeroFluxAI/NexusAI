@@ -27,6 +27,11 @@
     else button.disabled = true;
     return button;
   };
+  const cookieValue = (name) => {
+    const prefix = name + "=";
+    const match = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix));
+    return match ? decodeURIComponent(match.slice(prefix.length)) : "";
+  };
   const api = async (path) => {
     const response = await fetch(path, {
       credentials: "same-origin",
@@ -68,6 +73,7 @@
     try {
       const me = await api("/api/me");
       byId("identity").textContent = me.subject + " · " + me.issuer;
+      byId("logout").disabled = false;
       const [engagements, approvals] = await Promise.all([
         api("/api/engagements"),
         api("/api/approvals?limit=100")
@@ -93,6 +99,7 @@
       setStatus("Authenticated");
     } catch (error) {
       byId("identity").textContent = "No authenticated session";
+      byId("logout").disabled = true;
       setStatus(error.message, true);
       if (error.message === "Sign-in required") {
         byId("engagements").replaceChildren();
@@ -105,6 +112,22 @@
     }
   }
   byId("login").addEventListener("click", () => { window.location.assign("/auth/login"); });
+  byId("logout").addEventListener("click", async () => {
+    const csrf = cookieValue("__Host-nexusai_csrf");
+    if (!csrf) { setStatus("CSRF cookie unavailable", true); return; }
+    try {
+      const response = await fetch("/auth/logout", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "X-CSRF-Token": csrf }
+      });
+      if (!response.ok) throw new Error("Logout request failed (" + response.status + ")");
+      byId("logout").disabled = true;
+      await refresh();
+      setStatus("Signed out");
+    } catch (error) {
+      setStatus(error.message, true);
+    }
+  });
   byId("refresh").addEventListener("click", refresh);
   refresh();
 })();
