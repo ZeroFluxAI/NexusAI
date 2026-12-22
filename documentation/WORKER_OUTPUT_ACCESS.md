@@ -11,7 +11,8 @@ requires valid UTF-8 text.
 
 The authenticated API can expose this service at
 `GET /api/jobs/{job_id}/output` when a deployment supplies it to
-`authenticated_api_handler(worker_output_access=...)`. The route uses the
+`authenticated_api_handler(worker_output_access=...)`. The browser console
+offers a button to request the output for the selected job. The route uses the
 existing authenticated browser session, returns non-cacheable plain text, and
 maps authorization/output denial to a generic 404 to avoid disclosing job or
 output existence. When no service is configured, the route is unavailable.
