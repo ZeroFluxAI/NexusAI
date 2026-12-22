@@ -229,3 +229,20 @@ def test_oidc_consume_rejects_malformed_state_and_browser_binding(tmp_path):
         assert store.consume("short", browser_binding="") is None
     finally:
         store.close()
+
+
+
+def test_oidc_transaction_rejects_invalid_redirect_port(tmp_path):
+    store = OIDCTransactionStore(
+        tmp_path / "transactions-invalid-port.db", encryption_key=b"q" * 32,
+    )
+    transaction = OIDCTransaction(
+        state="s" * 43, nonce="n" * 43, code_verifier="v" * 64,
+        redirect_uri="https://app.example:99999/callback",
+        expires_at=4_000_000_000.0,
+    )
+    try:
+        with pytest.raises(ValueError, match="invalid port"):
+            store.put(transaction)
+    finally:
+        store.close()
