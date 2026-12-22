@@ -45,3 +45,23 @@ Authorization and membership are checked again after output retrieval and
 redaction, immediately before returning bytes. This narrows the role-revocation
 race window; it does not provide a distributed transaction across the identity,
 engagement, and encrypted-output stores.
+
+Example composition (the redactor is deployment-owned and must be reviewed):
+
+```python
+output_access = WorkerOutputAccessService(
+    authorization,
+    engagements,
+    output_loader=supervisor.read_output_for_job,
+    redactor=reviewed_redactor,
+)
+handler = authenticated_api_handler(
+    authorization_flow=authorization_flow,
+    session_store=session_store,
+    sessions=sessions,
+    authorization=authorization,
+    engagements=engagements,
+    capabilities=capabilities,
+    worker_output_access=output_access,
+)
+```
