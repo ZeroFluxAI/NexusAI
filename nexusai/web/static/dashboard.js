@@ -37,6 +37,16 @@
     if (!response.ok) throw new Error("Request failed (" + response.status + ")");
     return response.status === 204 ? null : response.json();
   };
+  async function showDetails(path, label) {
+    const node = byId("jobs");
+    clear(node);
+    byId("job-hint").textContent = label;
+    const detail = await api(path);
+    const pre = document.createElement("pre");
+    pre.className = "item";
+    pre.textContent = JSON.stringify(detail, null, 2);
+    node.appendChild(pre);
+  }
   async function loadJobs(engagementId) {
     state.engagementId = engagementId;
     const node = byId("jobs");
@@ -49,7 +59,7 @@
     jobs.forEach((job) => node.appendChild(item(
       job.capability_id + " · " + job.status,
       "Job " + job.job_id + " · " + job.created_at,
-      () => { window.location.hash = "job-" + encodeURIComponent(job.job_id); }
+      () => showDetails("/api/jobs/" + encodeURIComponent(job.job_id), "Job details").catch((error) => setStatus(error.message, true))
     )));
   }
   async function refresh() {
@@ -78,7 +88,7 @@
       approvals.forEach((approval) => approvalNode.appendChild(item(
         approval.status + " · " + approval.reason,
         "Approval " + approval.approval_id + " · Engagement " + approval.engagement_id,
-        () => { window.location.hash = "approval-" + encodeURIComponent(approval.approval_id); }
+        () => showDetails("/api/approvals/" + encodeURIComponent(approval.approval_id), "Approval details").catch((error) => setStatus(error.message, true))
       )));
       setStatus("Authenticated");
     } catch (error) {
